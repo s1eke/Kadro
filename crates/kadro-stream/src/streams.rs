@@ -13,7 +13,7 @@ use tokio::{runtime::Handle, sync::watch};
 
 use crate::{
     Config, Descriptor, Disk, Error, Goal, HttpFile, Index, Opening, Pace, Result, Role, Session,
-    descriptor::{GULP, enough},
+    descriptor::{BEYOND, start},
     server::{Address, Server},
     source::{FileInfo, RemoteFile},
 };
@@ -21,9 +21,6 @@ use crate::{
 /// The seconds after the place aimed at that are fetched with it: enough for
 /// a player to start on.
 const AIM: f64 = 2.0;
-/// How much faster than it is played a film has to come for a player to begin
-/// with the least it can.
-const FAST: f64 = 2.0;
 /// How many seconds after a keyframe a player can begin and still have
 /// picture and sound together.
 const CLOSE: f64 = 1.0;
@@ -386,15 +383,15 @@ impl Stream {
             return;
         };
         let goal = self.exact().map(|index| {
-            let rate = *self.rate.lock().unwrap();
-            let slow = session.headroom().is_some_and(|headroom| headroom < FAST);
+            let start = start(session, *self.rate.lock().unwrap());
             // At a keyframe it waits for what it needs by itself. Further on
             // it would begin with the sound, and skip the picture until that
             // has caught up.
             let far = time - index.point(time).time > CLOSE;
+            let needed = index.stretch(time, start.film);
             Goal {
-                range: index.stretch(time, if slow { enough(rate) } else { GULP }),
-                pause: far || slow,
+                range: needed.start..needed.end + BEYOND,
+                pause: far || start.pause,
             }
         });
         session.go(range, goal);

@@ -286,7 +286,8 @@ async fn goes_to_the_keyframe_where_the_rest_would_take_long() {
     streams.go(id, streams.landing(id, 74.0, 10.0));
     assert!(!*held.borrow());
     file.read(second(70), &mut film[..200_000]).await.unwrap();
-    assert!(begun.elapsed() < Duration::from_millis(700), "{:?}", begun.elapsed());
+    // All it needs to begin is 0.6 MB, and comes side by side.
+    assert!(begun.elapsed() < Duration::from_millis(800), "{:?}", begun.elapsed());
 
     // Further on it pauses until all from the keyframe on is here, and what
     // it begins with.

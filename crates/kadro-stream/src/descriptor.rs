@@ -35,19 +35,62 @@ const PLACES: usize = 3;
 /// A place nobody read for this long, while others were, is left.
 const FORGOTTEN: Duration = Duration::from_secs(10);
 
-/// The seconds of film a player takes in at a time. It does not begin with
-/// less, and waits for that by itself.
-pub(crate) const GULP: f64 = 1.5;
-/// The seconds of playing it is to have on top of that when it goes on after
-/// a pause.
-const REFILL: f64 = 1.5;
+/// The seconds of film a player begins with at the most, when it has them: it
+/// takes in 1.4 at a time. It does not begin with less than that, and waits
+/// for it by itself.
+const GULP: f64 = 1.7;
+/// The seconds of film it has taken in soon after it began, to have sound in
+/// hand. At its usual speed that is after so many of them, at a higher one at
+/// once.
+const SOON: f64 = 4.1;
+const AFTER: f64 = 0.45;
+/// How long it takes to begin, in seconds.
+const BEGINS: f64 = 0.25;
+/// How much of what the line brings meanwhile is the next that is needed:
+/// several requests are answered side by side.
+const IN_ORDER: f64 = 0.9;
+/// A line that brings less than this many times what is used up is tight. The
+/// player then has up to a second of playing more in hand.
+const TIGHT: f64 = 1.6;
+/// How much further than the player the system reads, in bytes.
+pub(crate) const BEYOND: u64 = 128 * 1024;
 /// How long the picture lasts while the player waits.
 const PATIENCE: Duration = Duration::from_millis(120);
 
-/// The seconds of film a player at the speed `rate` needs in hand to go on
-/// for a while.
-pub(crate) fn enough(rate: f64) -> f64 {
-    GULP + REFILL * rate
+/// What a player needs in hand to go on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Start {
+    /// The seconds of film.
+    pub film: f64,
+    /// It would begin with less, and has to be told to pause until then.
+    pub pause: bool,
+}
+
+/// What a player at the speed `rate` needs of the stream to begin and to go
+/// on without a wait. Nothing is known of the line at first: it gets the
+/// benefit of the doubt.
+pub fn start(session: &Session, rate: f64) -> Start {
+    let headroom = session.headroom().unwrap_or(10.0);
+    let film = needs(rate, headroom, session.link().delay);
+    Start {
+        film,
+        pause: film > GULP,
+    }
+}
+
+/// The seconds of film a player at the speed `rate` needs in hand on a line
+/// that brings `headroom` times what it uses up, `delay` after it was asked.
+///
+/// The numbers are those with which a player simulated after the real one
+/// (`tests/android`) does not have to wait again.
+fn needs(rate: f64, headroom: f64, delay: Duration) -> f64 {
+    // What is asked for once it has that comes after another round trip.
+    let gap = delay.as_secs_f64() * rate;
+    let after = AFTER + BEGINS * rate - gap;
+    let after = after.max(0.0) * ((1.3 - rate) / 0.3).clamp(0.0, 1.0);
+    let tight = ((TIGHT - headroom) * 2.0).clamp(0.0, 1.0);
+    let film = SOON + gap - headroom * after * IN_ORDER;
+    film.max(GULP) + tight * rate.clamp(1.0, 2.0)
 }
 
 /// A stream open as a file.
@@ -127,8 +170,9 @@ impl Descriptor {
                 // It arrived: nobody goes on where it was.
                 self.places.retain(|place| !place.reader.is_leaving());
                 let reader = self.session.read(range, self.role);
-                if self.role == Role::Player {
-                    reader.begins(GULP);
+                if let Some(pace) = self.pace() {
+                    let start = start(&self.session, pace.rate);
+                    reader.begins(start.film, start.pause);
                 }
                 Place {
                     reader,
@@ -180,8 +224,8 @@ impl Patience {
                 Ok(data) => return data,
                 Err(_) if reader.is_leaving() => {}
                 Err(_) => {
-                    // While it has not begun to play, it does not pause.
-                    reader.hold(enough(pace.rate));
+                    // The line does not keep up, whatever it did before.
+                    reader.hold(needs(pace.rate, 1.0, Duration::ZERO));
                     self.late = Duration::ZERO;
                 }
             }

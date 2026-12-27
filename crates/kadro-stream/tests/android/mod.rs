@@ -1,0 +1,257 @@
+//! Android's player, as far as the file it plays is concerned. Its habits
+//! were measured (API 36): what it reads when, and what comes of a wait.
+
+use std::{
+    collections::HashSet,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering::Relaxed},
+    },
+    time::{Duration, Instant},
+};
+
+use kadro_stream::{Descriptor, Goal, Pace, Role, Session};
+use tokio::{
+    sync::{mpsc, watch},
+    task::JoinHandle,
+    time::sleep,
+};
+
+use crate::read;
+
+/// What the system asks for at a time.
+const PART: u64 = 128 * 1024;
+
+/// Milliseconds of film in a picture, and in a piece of sound.
+const PICTURE: u64 = 40;
+const SOUND: u64 = 21;
+/// How many of them it takes in at a time.
+const PICTURES: u64 = 8;
+const SOUNDS: u64 = 64;
+/// It takes in more pictures when less than this is left.
+const PICTURES_LEFT: u64 = 200;
+/// How much more it has of the sound, on its way to the loudspeaker, once it
+/// was filled up.
+const SOUND_FULL: u64 = 1400;
+/// From having what it begins with to the first sound.
+const BEGINS: Duration = Duration::from_millis(250);
+
+/// A film, and how it is played.
+#[derive(Clone, Copy, Debug)]
+pub struct Film {
+    /// Bytes a second, at its usual speed.
+    pub bitrate: u64,
+    pub rate: f64,
+    /// Where the sound is, when it is not next to the picture.
+    pub sound_at: Option<u64>,
+}
+
+impl Film {
+    /// Played as it is meant to be.
+    pub fn new(bitrate: u64) -> Self {
+        Film {
+            bitrate,
+            rate: 1.0,
+            sound_at: None,
+        }
+    }
+
+    pub fn pace(&self) -> Pace {
+        Pace {
+            bitrate: self.bitrate as f64,
+            rate: self.rate,
+        }
+    }
+
+    /// The place of a moment, in milliseconds.
+    pub fn picture(&self, time: u64) -> u64 {
+        self.bitrate * time / 1000
+    }
+
+    /// It takes in more sound when less than this is left, in milliseconds.
+    fn sound_left(&self) -> u64 {
+        900 + (1500.0 * (self.rate.clamp(1.0, 2.0) - 1.0)) as u64
+    }
+
+    fn sound(&self, time: u64) -> u64 {
+        match self.sound_at {
+            Some(start) => start + 32 * 1024 * time / 1000,
+            None => self.picture(time),
+        }
+    }
+}
+
+/// What came of playing for a while.
+#[derive(Clone, Debug, Default)]
+pub struct Played {
+    /// How long it took to begin.
+    pub begun: Duration,
+    /// How long the picture stood still while the sound went on.
+    pub frozen: Duration,
+    /// How long there was no sound either, though nobody paused it.
+    pub silent: Duration,
+    /// The pauses it was told to make after it began.
+    pub pauses: Vec<Duration>,
+    /// The seconds of film it played.
+    pub seconds: f64,
+}
+
+pub struct Player {
+    session: Session,
+    film: Film,
+    file: Pages,
+    held: watch::Receiver<bool>,
+    reading: Option<JoinHandle<()>>,
+}
+
+impl Player {
+    pub fn new(session: &Session, film: Film) -> Self {
+        Player {
+            file: Pages::of(Descriptor::new(session.clone(), Role::Player)),
+            held: session.held(),
+            session: session.clone(),
+            film,
+            reading: None,
+        }
+    }
+
+    /// Goes to a keyframe at `time`, as the app does, and plays on from there
+    /// for `wall`. It is told of `film` seconds it needs.
+    pub async fn go(&mut self, time: f64, film: f64, pause: bool, wall: Duration) -> Played {
+        let start = self.film.picture((time * 1000.0) as u64);
+        let range = |film: f64| start..start + (self.film.bitrate as f64 * film) as u64;
+        let goal = Goal {
+            range: start..range(film).end + PART,
+            pause,
+        };
+        self.session.go(range(2.0), Some(goal));
+        self.play(time, wall).await
+    }
+
+    /// Plays from `time` on for `wall`: one thread takes in picture and sound
+    /// by turns, and the clock goes with the sound.
+    pub async fn play(&mut self, time: f64, wall: Duration) -> Played {
+        if let Some(reading) = self.reading.take() {
+            reading.abort();
+        }
+        let start = (time * 1000.0) as u64;
+        let clock = Arc::new(AtomicU64::new(start));
+        // Until when there is picture, and sound.
+        let picture = Arc::new(AtomicU64::new(start));
+        let sound = Arc::new(AtomicU64::new(start));
+        self.reading = Some(tokio::spawn({
+            let (mut file, film) = (self.file.clone(), self.film);
+            let (clock, picture, sound) = (clock.clone(), picture.clone(), sound.clone());
+            async move {
+                let mut filling = false;
+                loop {
+                    let now = clock.load(Relaxed);
+                    let (pictures, sounds) = (picture.load(Relaxed), sound.load(Relaxed));
+                    let more = if filling { SOUND_FULL } else { 0 };
+                    filling = sounds < now + film.sound_left() + more;
+                    if pictures < now + PICTURES_LEFT {
+                        for n in 0..PICTURES {
+                            let time = pictures + n * PICTURE;
+                            let len = film.bitrate * PICTURE / 1000;
+                            file.touch(film.picture(time), len).await;
+                            picture.store(time + PICTURE, Relaxed);
+                        }
+                    } else if filling {
+                        for n in 0..SOUNDS {
+                            let time = sounds + n * SOUND;
+                            file.touch(film.sound(time), 4096).await;
+                            sound.store(time + SOUND, Relaxed);
+                        }
+                    } else {
+                        sleep(Duration::from_millis(5)).await;
+                    }
+                }
+            }
+        }));
+
+        // It begins once it has taken in some of both, and is not paused.
+        let asked = Instant::now();
+        while sound.load(Relaxed) < start + SOUNDS * SOUND || *self.held.borrow() {
+            sleep(Duration::from_millis(5)).await;
+        }
+        sleep(BEGINS).await;
+        // The app knows how it is played by now.
+        self.session.set_pace(self.film.pace());
+        let mut done = Played {
+            begun: asked.elapsed(),
+            ..Played::default()
+        };
+        let (begun, mut time) = (Instant::now(), start as f64);
+        let (mut before, mut paused) = (begun, None);
+        while begun.elapsed() < wall {
+            sleep(Duration::from_millis(10)).await;
+            let gone = before.elapsed();
+            before = Instant::now();
+            if *self.held.borrow() {
+                paused.get_or_insert(before);
+                continue;
+            }
+            if let Some(since) = paused.take() {
+                done.pauses.push(before - since);
+            }
+            if time >= sound.load(Relaxed) as f64 {
+                done.silent += gone;
+                continue;
+            }
+            time += gone.as_secs_f64() * 1000.0 * self.film.rate;
+            clock.store(time as u64, Relaxed);
+            if time >= picture.load(Relaxed) as f64 {
+                done.frozen += gone;
+            }
+        }
+        done.pauses.extend(paused.map(|since| before - since));
+        done.seconds = (time - start as f64) / 1000.0;
+        done
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        if let Some(reading) = self.reading.take() {
+            reading.abort();
+        }
+    }
+}
+
+/// The file as the player has it: the system asks for one part at a time,
+/// keeps it, and asks for the next one as soon as the player is in it.
+#[derive(Clone)]
+struct Pages {
+    ask: mpsc::UnboundedSender<u64>,
+    here: watch::Receiver<HashSet<u64>>,
+}
+
+impl Pages {
+    fn of(mut file: Descriptor) -> Self {
+        let (ask, mut asked) = mpsc::unbounded_channel();
+        let (tell, here) = watch::channel(HashSet::new());
+        tokio::spawn(async move {
+            while let Some(part) = asked.recv().await {
+                if !tell.borrow().contains(&part) {
+                    read(&mut file, part * PART, PART).await;
+                    tell.send_modify(|here| {
+                        here.insert(part);
+                    });
+                }
+            }
+        });
+        Pages { ask, here }
+    }
+
+    async fn touch(&mut self, pos: u64, len: u64) {
+        for part in pos / PART..=(pos + len - 1) / PART {
+            if !self.here.borrow().contains(&part) {
+                let _ = self.ask.send(part);
+                let _ = self.here.wait_for(|here| here.contains(&part)).await;
+            }
+            if !self.here.borrow().contains(&(part + 1)) {
+                let _ = self.ask.send(part + 1);
+            }
+        }
+    }
+}

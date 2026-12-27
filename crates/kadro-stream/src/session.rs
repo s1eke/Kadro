@@ -25,6 +25,7 @@ use tokio::{
 use crate::{
     Error, Result,
     bits::Bits,
+    descriptor::BEYOND,
     disk::{Disk, FileKey},
     plan::{self, BLOCK, Link, Need, Window},
     source::{FileInfo, Opened, RemoteFile},
@@ -47,6 +48,9 @@ const GIVE_UP: Duration = Duration::from_secs(60);
 /// Blocks after a goal that a player may ask for before it is reached, only to
 /// be ahead: 4 MiB.
 const GOAL_NEAR: u32 = 32;
+/// How long what a player took in lasts, at the least, once its goal is
+/// reached. At twice the speed it is half as long.
+const LASTS: Duration = Duration::from_millis(500);
 /// The time after which what a reader took counts for half as much.
 const TAKEN_OVER: Duration = Duration::from_secs(2);
 /// The time the download speed is averaged over.
@@ -123,8 +127,10 @@ struct State {
     heading: Option<Range<u64>>,
     /// Only the player knows where exactly that is, and has not read there yet.
     unsure: bool,
-    /// What has to be here before the player goes on.
+    /// What has to be here before the player goes on, and when the last such
+    /// goal was reached.
     goal: Option<Goal>,
+    reached: Option<Instant>,
     /// Nobody watches any more: players get nothing.
     let_go: bool,
     jobs: Vec<Job>,
@@ -319,6 +325,7 @@ impl Session {
             heading: None,
             unsure: false,
             goal: None,
+            reached: None,
             let_go: false,
             jobs: Vec::new(),
             next_id: 0,
@@ -599,18 +606,25 @@ impl Reader {
     }
 
     /// Its player begins to read here. When that is where it was sent, it
-    /// needs so many seconds of `film` to go on.
-    pub fn begins(&self, film: f64) {
+    /// needs so many seconds of `film` to go on, and has to `pause` until then
+    /// if it would not wait by itself.
+    pub fn begins(&self, film: f64, pause: bool) {
         let mut state = self.inner.lock();
         if std::mem::take(&mut state.unsure) {
-            self.inner.aspire(&mut state, self.id, film, false);
+            self.inner.aspire(&mut state, self.id, film, pause);
         }
     }
 
     /// Its player runs dry, and had better pause until so many seconds of
-    /// `film` are here.
+    /// `film` are here. Not when it just got what it asked for: then it only
+    /// takes in more, and has not begun to use that up.
     pub fn hold(&self, film: f64) {
-        self.inner.aspire(&mut self.inner.lock(), self.id, film, true);
+        let mut state = self.inner.lock();
+        let rate = state.pace.map_or(1.0, |pace| pace.rate.max(1.0));
+        let fresh = |reached: Instant| reached.elapsed() < LASTS.div_f64(rate);
+        if !state.reached.is_some_and(fresh) {
+            self.inner.aspire(&mut state, self.id, film, true);
+        }
     }
 
     /// Whether its player is sent elsewhere.
@@ -853,12 +867,32 @@ impl Inner {
         for (pos, _) in &state.left {
             want(Need::Left, *pos, seconds(4.0).max(8));
         }
-        if state.goal.is_some() {
+        if goal.is_some_and(|goal| !self.nearly_here(state, goal)) {
             // Anything else would only take the line from it.
             windows.retain(|window| window.need <= Need::Goal);
         }
         windows.sort_by_key(|window| window.need);
         windows
+    }
+
+    /// Whether what is missing of `blocks` comes sooner than the answer to a
+    /// new request would. What follows is asked for by then: the line is not
+    /// to stand idle for a round trip.
+    fn nearly_here(&self, state: &State, blocks: Range<u32>) -> bool {
+        let end = blocks.end.min(state.have.len());
+        let missing: u64 = (blocks.start..end)
+            .filter(|block| !state.have.contains(*block))
+            .map(|block| {
+                let begun = match state.blocks.get(&block) {
+                    Some(Block::Partial(data)) => data.len(),
+                    _ => 0,
+                };
+                (self.block_len(block) - begun) as u64
+            })
+            .sum();
+        let link = &state.link;
+        let speed = state.capacity.unwrap_or(link.speed * link.connections as f64);
+        missing as f64 <= speed * link.delay.as_secs_f64()
     }
 
     /// Bytes to have in hand in front of a player.
@@ -882,7 +916,7 @@ impl Inner {
         };
         let cursor = &state.readers[&reader];
         let bytes = pace.bitrate * film * state.share(cursor, Instant::now());
-        let range = cursor.pos..cursor.pos + bytes as u64;
+        let range = cursor.pos..cursor.pos + bytes as u64 + BEYOND;
         state.goal = Some(Goal { range, pause });
         self.judge(state);
         self.pump(state);
@@ -895,7 +929,9 @@ impl Inner {
             let end = blocks.end.min(state.have.len());
             state.have.contains_range(blocks.start..end)
         };
-        state.goal.take_if(here);
+        if state.goal.take_if(here).is_some() {
+            state.reached = Some(Instant::now());
+        }
         let held = state.goal.as_ref().is_some_and(|goal| goal.pause);
         self.held
             .send_if_modified(|was| std::mem::replace(was, held) != held);

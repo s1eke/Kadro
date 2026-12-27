@@ -1,18 +1,18 @@
 //! A stream read as a file, the way Android's player and its helpers do.
 
+mod android;
+
 use std::{
     ops::Range,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering::Relaxed},
-    },
+    sync::Arc,
     time::{Duration, Instant},
 };
 
+use android::{Film, Played, Player};
 use kadro_origin::{Conditions, Files, Origin, is_made};
 use kadro_stream::{
     Access, Config, Descriptor, Error, Goal, Http, HttpFile, Opening, Pace, Role, Session,
-    plan::BLOCK,
+    descriptor::start, plan::BLOCK,
 };
 use tokio::time::{sleep, timeout};
 
@@ -128,113 +128,26 @@ async fn goes_on_after_a_short_jump() {
     assert!(here > 8 * MIB, "{} KiB", here / KIB);
 }
 
-/// What came of playing for a while.
-#[derive(Debug, Default)]
-struct Played {
-    /// How long the picture stood still while the sound went on.
-    frozen: Duration,
-    /// How long there was no sound either, though nobody paused it.
-    silent: Duration,
-    /// The pauses it was told to make.
-    pauses: Vec<Duration>,
-    /// The seconds it played.
-    seconds: f64,
-}
-
-/// Plays a film from the start on as Android's player plays a file: one
-/// thread takes in picture and sound by turns, eight pictures or 64 pieces of
-/// sound at a time, whenever little is left of one of them. The clock goes
-/// with the sound. That is next to the picture, or in a place of its own.
-async fn play(session: &Session, pace: Pace, sound_at: Option<u64>, wall: Duration) -> Played {
-    // In milliseconds of film.
-    const PICTURE: u64 = 40;
-    const SOUND: u64 = 21;
-    const PICTURES_AHEAD: u64 = 200;
-    const SOUND_AHEAD: u64 = 1000;
-    let bitrate = pace.bitrate as u64;
-    let sound_place = move |time: u64| match sound_at {
-        Some(start) => start + 32 * KIB * time / 1000,
-        None => bitrate * time / 1000,
-    };
-    let mut file = Descriptor::new(session.clone(), Role::Player);
-    let held = session.held();
-    let clock = Arc::new(AtomicU64::new(0));
-    // Until when there is picture, and sound.
-    let (picture, sound) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
-    let reading = tokio::spawn({
-        let (clock, picture, sound) = (clock.clone(), picture.clone(), sound.clone());
-        async move {
-            loop {
-                let now = clock.load(Relaxed);
-                let (pictures, sounds) = (picture.load(Relaxed), sound.load(Relaxed));
-                if pictures < now + PICTURES_AHEAD {
-                    for time in (pictures..).step_by(PICTURE as usize).take(8) {
-                        read(&mut file, bitrate * time / 1000, bitrate * PICTURE / 1000).await;
-                        picture.store(time + PICTURE, Relaxed);
-                    }
-                } else if sounds < now + SOUND_AHEAD {
-                    for time in (sounds..).step_by(SOUND as usize).take(64) {
-                        read(&mut file, sound_place(time), 4 * KIB).await;
-                        sound.store(time + SOUND, Relaxed);
-                    }
-                } else {
-                    sleep(Duration::from_millis(5)).await;
-                }
-            }
-        }
-    });
-    // It begins once it has taken in some of both.
-    while sound.load(Relaxed) < 64 * SOUND {
-        sleep(Duration::from_millis(5)).await;
-    }
-    session.set_pace(pace);
-    let (begun, mut time, mut done) = (Instant::now(), 0.0, Played::default());
-    let mut paused: Option<Instant> = None;
-    let mut before = Instant::now();
-    while begun.elapsed() < wall {
-        sleep(Duration::from_millis(10)).await;
-        let gone = before.elapsed();
-        before = Instant::now();
-        if *held.borrow() {
-            paused.get_or_insert(before);
-            continue;
-        }
-        if let Some(since) = paused.take() {
-            done.pauses.push(since.elapsed());
-        }
-        if time >= sound.load(Relaxed) as f64 {
-            done.silent += gone;
-            continue;
-        }
-        time += gone.as_secs_f64() * 1000.0 * pace.rate;
-        clock.store(time as u64, Relaxed);
-        if time >= picture.load(Relaxed) as f64 {
-            done.frozen += gone;
-        }
-    }
-    reading.abort();
-    done.seconds = time / 1000.0;
-    done
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn has_a_player_pause_before_it_runs_dry() {
     // Played faster than the line brings it.
-    let bitrate = 3 * MIB / 2;
+    let film = Film::new(3 * MIB / 2);
     let (_origin, session) = open(1000 * MIB, line(MIB)).await;
-    let done = play(&session, pace(bitrate), None, Duration::from_secs(25)).await;
+    let done = Player::new(&session, film).play(0.0, Duration::from_secs(25)).await;
     // Seldom and for a while, not at every block, and never without a word.
     assert!((2..=6).contains(&done.pauses.len()), "{done:?}");
     assert!(done.pauses.iter().all(|pause| *pause > Duration::from_millis(500)), "{done:?}");
     assert!(done.frozen + done.silent < Duration::from_millis(200), "{done:?}");
-    // The line brings 17 seconds of film. It may just have filled up.
-    assert!(done.seconds > 12.0, "{done:?}");
+    // The line brings 17 seconds of film. It may just have filled up, with
+    // five of them.
+    assert!(done.seconds > 11.0, "{done:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn leaves_a_player_alone_that_the_line_can_feed() {
     let (_origin, session) = open(1000 * MIB, line(5 * MIB / 4)).await;
-    let done = play(&session, pace(MIB), None, Duration::from_secs(12)).await;
+    let mut player = Player::new(&session, Film::new(MIB));
+    let done = player.play(0.0, Duration::from_secs(12)).await;
     let paused: Duration = done.pauses.iter().sum();
     assert!(done.pauses.len() < 2 && paused < Duration::from_secs(4), "{done:?}");
     assert!(done.frozen + done.silent < Duration::from_millis(200), "{done:?}");
@@ -243,17 +156,61 @@ async fn leaves_a_player_alone_that_the_line_can_feed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn keeps_ahead_of_picture_and_sound_far_apart() {
     let (origin, session) = open(1000 * MIB, line(12 * MIB)).await;
-    let fast = Pace {
+    let film = Film {
         rate: 4.0,
-        ..pace(MIB)
+        sound_at: Some(500 * MIB),
+        ..Film::new(MIB)
     };
-    let done = play(&session, fast, Some(500 * MIB), Duration::from_secs(8)).await;
+    let done = Player::new(&session, film).play(0.0, Duration::from_secs(8)).await;
     let paused: Duration = done.pauses.iter().sum();
     assert!(done.pauses.len() < 2 && paused < Duration::from_secs(1), "{done:?}");
     assert!(done.frozen + done.silent < Duration::from_millis(100), "{done:?}");
     // The two places are read on, not begun anew at every turn.
     let asked = origin.served().len();
     assert!(asked < 80, "{asked} requests");
+}
+
+/// A phone's line, some way from the server: `total` bytes a second.
+fn far(total: u64) -> Conditions {
+    Conditions {
+        delay: Duration::from_millis(100),
+        total: Some(total),
+        ..Conditions::default()
+    }
+}
+
+/// Has a film of 3 Mbit/s played, sends the player elsewhere again and again,
+/// and tells what came of it each time.
+async fn drags(rate: f64, total: u64) -> Vec<Played> {
+    let film = Film {
+        rate,
+        ..Film::new(390_000)
+    };
+    let (_origin, session) = open(1000 * MIB, far(total)).await;
+    let mut player = Player::new(&session, film);
+    // Long enough to know the line.
+    player.play(0.0, Duration::from_secs(4)).await;
+    let mut drags = Vec::new();
+    for time in [217.3, 434.6, 651.9, 869.2] {
+        let start = start(&session, rate);
+        drags.push(player.go(time, start.film, start.pause, Duration::from_secs(4)).await);
+    }
+    drags
+}
+
+/// Begins soon after every drag, and then plays without a stop.
+#[tokio::test(flavor = "multi_thread")]
+async fn plays_on_soon_wherever_it_is_sent() {
+    // The speed, the line, and how long it may take to begin.
+    let lines = [(1.0, 1_300_000, 1600), (1.0, 2_000_000, 1200), (3.0, 2_400_000, 1600)];
+    let lines = lines.map(|(rate, total, most)| (tokio::spawn(drags(rate, total)), rate, most));
+    for (drags, rate, most) in lines {
+        for done in drags.await.unwrap() {
+            assert!(done.begun < Duration::from_millis(most), "{rate}×: {done:?}");
+            assert!(done.pauses.is_empty(), "{rate}×: {done:?}");
+            assert!(done.frozen + done.silent < Duration::from_millis(100), "{rate}×: {done:?}");
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

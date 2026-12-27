@@ -95,8 +95,9 @@ pub fn next(windows: &[Window], have: &Bits, busy: &Bits, link: &Link) -> Option
 /// The most blocks of a window that one connection is to bring.
 pub fn share(window: &Window, link: &Link) -> u32 {
     match window.need {
-        Need::Waiting => link.stripe(0.25),
-        Need::Soon => link.stripe(0.5),
+        // Several requests are answered side by side, but read in order: the
+        // shorter they are, the sooner there is no gap at the front.
+        Need::Waiting | Need::Soon => link.stripe(0.25),
         // The picture moves on when all of it is there: divided evenly, that
         // takes one round trip.
         Need::Goal | Need::Aim => window.blocks.len().div_ceil(link.connections) as u32,
@@ -218,9 +219,9 @@ mod tests {
         let (mut have, mut busy) = (Bits::new(100), Bits::new(100));
         have.insert_range(0..10);
         busy.insert_range(10..20);
-        let windows = [window(Need::Soon, 0..22)];
-        assert_eq!(next(&windows, &have, &busy, &LINK).unwrap().blocks, 20..22);
-        busy.insert_range(20..22);
+        let windows = [window(Need::Soon, 0..21)];
+        assert_eq!(next(&windows, &have, &busy, &LINK).unwrap().blocks, 20..21);
+        busy.insert(20);
         assert_eq!(next(&windows, &have, &busy, &LINK), None);
     }
 
