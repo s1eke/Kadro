@@ -1,0 +1,108 @@
+// What the player's page shows over the picture, and when.
+import { cleanup, computed, effect, linkedSignal, signal, untracked } from "nsh";
+import { currentWindow, windowState } from "nsh/desktop";
+import { touch } from "../nav";
+import type { IconName } from "../ui/icon";
+import type { Session } from "./session";
+
+export type PanelName = "speed" | "subtitles" | "queue" | "more";
+
+/** How long the controls stay after the last thing the user did. */
+const REST = 2500;
+
+/** As high as `nsh.json` has it. */
+const TITLE_BAR = 52;
+
+/** A word on what just happened: `1.6×`, `音量 65%`. */
+export interface Note {
+  text: string;
+  icon?: IconName;
+}
+
+export type Stage = ReturnType<typeof createStage>;
+
+export function createStage(session: Session) {
+  const awake = signal(true);
+  const panel = signal<PanelName | null>(null);
+  const note = signal<Note | null>(null);
+  /** The pointer is on the seek bar. */
+  const pointing = signal(false);
+  /** Phones: the user turned the picture on its side, however they hold the phone. */
+  const turned = signal(false);
+  /** The picture covers the whole window, and loses its edges for that. */
+  const filling = signal(false);
+
+  /** A film that stands still keeps the controls, until a tap puts them away to look at the picture. */
+  const still = linkedSignal(() => !session.playing());
+
+  const shown = computed(
+    () => awake() || pointing() || panel() !== null || still() || session.ended() || session.scrub() !== null,
+  );
+
+  let rest: ReturnType<typeof setTimeout> | undefined;
+  /** The user did something: the controls are there for a while. */
+  function wake() {
+    clearTimeout(rest);
+    awake.set(true);
+    still.set(!untracked(session.playing));
+    rest = setTimeout(() => awake.set(false), REST);
+  }
+  function sleep() {
+    clearTimeout(rest);
+    awake.set(false);
+  }
+  /** Phones: a tap on the picture while they show. */
+  function putAway() {
+    sleep();
+    still.set(false);
+  }
+  wake();
+
+  let last = { x: -1, y: -1 };
+  /** The pointer moved. Showing and hiding things under one that rests is told as a move too. */
+  function moved(at: { x: number; y: number }) {
+    if (Math.abs(at.x - last.x) + Math.abs(at.y - last.y) < 2) return;
+    last = at;
+    wake();
+  }
+
+  let fading: ReturnType<typeof setTimeout> | undefined;
+  function tell(text: string, icon?: IconName) {
+    clearTimeout(fading);
+    note.set({ text, icon });
+    fading = setTimeout(() => note.set(null), 900);
+  }
+
+  const win = touch ? null : currentWindow();
+  const full = () => windowState()?.mode === "fullScreen";
+  let before: "normal" | "maximized" = "normal";
+  function setFull(on: boolean) {
+    if (!win || on === full()) return;
+    if (on) before = windowState()?.mode === "maximized" ? "maximized" : "normal";
+    win.setMode(on ? "fullScreen" : before);
+  }
+
+  // The window's own buttons come and go with the controls.
+  const buttons = (on: boolean) =>
+    win?.set({ titleBar: { style: "hidden", height: TITLE_BAR, controls: on ? "system" : "app" } });
+  effect(() => {
+    if (!win) return;
+    if (shown()) {
+      buttons(true);
+      return;
+    }
+    const timer = setTimeout(() => buttons(false), 200);
+    return () => clearTimeout(timer);
+  });
+
+  cleanup(() => {
+    clearTimeout(rest);
+    clearTimeout(fading);
+    buttons(true);
+  });
+
+  return {
+    panel, note, pointing, turned, filling, shown, wake, sleep, putAway, moved, tell, full, setFull,
+    toggle: (name: PanelName) => panel.set(panel() === name ? null : name),
+  };
+}

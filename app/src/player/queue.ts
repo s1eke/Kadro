@@ -1,0 +1,104 @@
+// What plays, and what comes after it.
+import { Browser, type Entry, type Media, type Place } from "kadro-native";
+import { batch, computed, signal } from "nsh";
+import { root } from "../nav";
+import { samePlace } from "../store/library";
+
+/** A video wherever it is listed. */
+export interface Item {
+  place: Place;
+  title: string;
+  /** What the library knows of it, once it was played. */
+  media?: Media | null;
+  duration?: number | null;
+  size?: number | null;
+  modified?: number | null;
+}
+
+/** A file's name without what says that it is a video. */
+export const titleOf = (name: string) => name.replace(/\.[a-z0-9]{2,5}$/i, "") || name;
+
+export const fromEntry = (entry: Entry): Item => ({
+  place: entry.place,
+  title: entry.media?.title ?? titleOf(entry.name),
+  media: entry.media,
+  duration: entry.media?.duration ?? entry.duration,
+  size: entry.size,
+  modified: entry.modified,
+});
+
+export const fromMedia = (media: Media): Item => ({
+  place: media.place,
+  title: media.title,
+  media,
+  duration: media.duration,
+});
+
+export const queue = signal<readonly Item[]>([]);
+export const at = signal(0);
+/** Goes up whenever a video is to be opened, the same one again too. */
+export const turn = signal(0);
+/** Where the next one opened begins, instead of where it was left. */
+export const beginning = signal<number | null>(null);
+
+export const current = computed(() => queue()[at()] ?? null);
+export const following = computed(() => queue()[at() + 1] ?? null);
+
+export const playerShown = () => root.routes().length > 1;
+
+export interface How {
+  /** Seconds. */
+  from?: number;
+}
+
+/** Plays `items`, from the one at `index` on. */
+export function play(items: readonly Item[], index = 0, how: How = {}) {
+  if (!items[index]) return;
+  batch(() => {
+    queue.set(items);
+    at.set(index);
+    beginning.set(how.from ?? null);
+    turn.update((now) => now + 1);
+  });
+  if (!playerShown()) root.push({ name: "player" });
+}
+
+/** Plays one, with the videos beside it as the queue. */
+export async function playAmong(item: Item, how: How = {}) {
+  play([item], 0, how);
+  const mine = turn();
+  const beside = await Browser.siblings(item.place).catch(() => []);
+  const index = beside.findIndex((entry) => samePlace(entry.place, item.place));
+  if (index < 0 || turn() !== mine || queue().length !== 1) return;
+  batch(() => {
+    queue.set(beside.map(fromEntry));
+    at.set(index);
+  });
+}
+
+/** Goes to another video of the queue. */
+export function jump(index: number, how: How = {}) {
+  if (!queue()[index]) return false;
+  batch(() => {
+    at.set(index);
+    beginning.set(how.from ?? null);
+    turn.update((now) => now + 1);
+  });
+  return true;
+}
+
+/** Puts videos after the one that plays, or begins with them. */
+export function playNext(items: readonly Item[]) {
+  if (!playerShown()) return play(items);
+  const after = at() + 1;
+  queue.update((now) => [...now.slice(0, after), ...items, ...now.slice(after)]);
+}
+
+/** Takes a video out of the queue, but not the one that plays. */
+export function takeOut(index: number) {
+  if (index === at() || !queue()[index]) return;
+  batch(() => {
+    queue.update((now) => now.filter((_, n) => n !== index));
+    if (index < at()) at.update((now) => now - 1);
+  });
+}

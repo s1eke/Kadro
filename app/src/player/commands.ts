@@ -1,0 +1,196 @@
+// What the keys, the buttons and the menu of the player do: one place, so
+// that all of them do the same, and say the same.
+import { Player } from "kadro-native";
+import { signal } from "nsh";
+import { currentWindow, revealPath } from "nsh/desktop";
+import { t } from "nsh/i18n";
+import { touch } from "../nav";
+import { attempt } from "../store/actions";
+import { clock, speed, timecode } from "../store/format";
+import { change, settings } from "../store/settings";
+import type { IconName } from "../ui/icon";
+import type { Entry } from "../ui/menu";
+import { say } from "../ui/toast";
+import { type Command, keyFor } from "./keys";
+import { at, following, jump, queue } from "./queue";
+import type { Session } from "./session";
+import type { Stage } from "./stage";
+import { calledOf, type SubtitleState } from "./subtitles";
+
+export type Commands = ReturnType<typeof createCommands>;
+
+/** The speeds with a button of their own. */
+export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+
+export function createCommands(session: Session, stage: Stage, subtitles: SubtitleState) {
+  const { tell } = stage;
+
+  const move = (seconds: number) => () => {
+    session.seekBy(seconds);
+    tell(clock(session.time(), session.duration()), seconds < 0 ? "rewind" : "fast-forward");
+  };
+  const louder = (by: number) => () => {
+    const volume = Math.round(Math.min(1, Math.max(0, settings.volume() + by)) * 100) / 100;
+    setVolume(volume);
+  };
+  function setVolume(volume: number) {
+    change("volume", volume);
+    if (settings.muted() && volume > 0) change("muted", false);
+    tell(t("player.volume", { percent: Math.round(volume * 100) }), volume > 0 ? "volume-2" : "volume-x");
+  }
+  const step = (by: number) => () => {
+    const frame = session.step(by);
+    if (frame !== null) tell(`${timecode(session.time())}:${String(frame).padStart(2, "0")}`);
+  };
+  const go = (by: number) => () => {
+    if (jump(at() + by)) stage.wake();
+  };
+  const setRate = (rate: number) => {
+    session.setRate(rate);
+    tell(speed(session.rate()), "gauge");
+  };
+  const faster = (by: number) => () => setRate(Math.round((session.rate() + by) * 10) / 10);
+  const later = (by: number) => () => {
+    session.setDelay(by === 0 ? 0 : session.delay() + by);
+    tell(`${t("settings.subtitles")} ${delayText(session.delay())}`, "captions");
+  };
+
+  const run: Record<Command, () => void> = {
+    toggle: () => {
+      session.toggle();
+      if (session.playing()) stage.wake();
+    },
+    restart: () => {
+      session.seek(0);
+      session.play();
+    },
+    previous: go(-1),
+    next: go(1),
+    back: () => move(-settings.skip())(),
+    ahead: () => move(settings.skip())(),
+    backMore: move(-30),
+    aheadMore: move(30),
+    backMost: move(-60),
+    aheadMost: move(60),
+    frameBack: step(-1),
+    frameAhead: step(1),
+    slower: faster(-0.1),
+    faster: faster(0.1),
+    usualSpeed: () => setRate(1),
+    louder: louder(0.05),
+    softer: louder(-0.05),
+    mute: () => {
+      change("muted", !settings.muted());
+      if (settings.muted()) tell(t("command.mute"), "volume-x");
+      else tell(t("player.volume", { percent: Math.round(settings.volume() * 100) }), "volume-2");
+    },
+    fullScreen: () => stage.setFull(!stage.full()),
+    capture: () => void capture(),
+    queue: () => stage.toggle("queue"),
+    loopStart: () => {
+      session.loopFrom();
+      tell(t("player.loopFrom", { time: clock(session.now(), session.duration()) }), "repeat");
+    },
+    loopEnd: () => {
+      const start = session.loop()?.start ?? 0;
+      const end = session.now();
+      if (!session.loopTo()) return;
+      const like = session.duration();
+      tell(t("player.looping", { start: clock(start, like), end: clock(end, like) }), "repeat");
+    },
+    loopOff: () => {
+      if (!session.loop()) return;
+      session.loop.set(null);
+      tell(t("command.loopOff"), "repeat");
+    },
+    subtitles: () => {
+      const on = subtitles.toggle();
+      tell(t(on ? "player.subtitlesOn" : "player.subtitlesOff"), on ? "captions" : "captions-off");
+    },
+    subtitlesEarlier: later(-0.5),
+    subtitlesLater: later(0.5),
+    subtitlesInTime: later(0),
+  };
+
+  async function capture() {
+    const now = session.opened();
+    if (!now?.stills) return say(t("error.unavailable"), { bad: true });
+    const path = await attempt(() => Player.capture(now.id, session.now()));
+    if (!path) return;
+    const action = touch ? undefined : { text: t("action.reveal"), run: () => revealPath(path) };
+    say(t("player.captured"), { icon: "camera", action });
+  }
+
+  function fill(on: boolean) {
+    if (on === stage.filling()) return;
+    stage.filling.set(on);
+    tell(t(on ? "player.fill" : "player.whole"), "proportions");
+  }
+
+  const pinned = signal(false);
+  const win = touch ? null : currentWindow();
+  function pin() {
+    pinned.set(!pinned());
+    win?.set({ level: pinned() ? "floating" : "normal" });
+  }
+
+  const action = (command: Command, icon?: IconName) => ({
+    label: t(`command.${command}`),
+    icon,
+    keys: keyFor(command),
+    run: run[command],
+  });
+
+  /** What does not need a button all the time. */
+  const more = (): Entry[] => [
+    session.opened()?.stills && action("capture", "camera"),
+    {
+      label: t("player.loop"),
+      icon: "repeat",
+      more: () => [
+        action("loopStart"),
+        { ...action("loopEnd"), disabled: !session.loop() },
+        { ...action("loopOff"), disabled: !session.loop() },
+      ],
+    },
+    { label: t("player.fill"), icon: "proportions", checked: stage.filling() || undefined, run: () => fill(!stage.filling()) },
+    !touch && { label: t("player.pin"), icon: "pin", checked: pinned() || undefined, run: pin },
+  ];
+
+  /** The menu a secondary click on the picture opens. */
+  const menu = (): Entry[] => [
+    { ...action("toggle", session.playing() ? "pause" : "play"), label: t(session.playing() ? "player.pause" : "action.play") },
+    at() > 0 && action("previous", "skip-back"),
+    !!following() && action("next", "skip-forward"),
+    "-",
+    {
+      label: `${t("keys.speed")} ${speed(session.rate())}`,
+      icon: "gauge",
+      more: () => SPEEDS.map((rate) => ({ label: speed(rate), checked: rate === session.rate(), run: () => setRate(rate) })),
+    },
+    {
+      label: t("settings.subtitles"),
+      icon: "captions",
+      more: () => [
+        { label: t("player.noSubtitles"), checked: !subtitles.track(), run: () => void subtitles.choose("") },
+        ...subtitles.files().slice(0, 12).map((file) => ({
+          label: calledOf(file),
+          checked: subtitles.track()?.id === file.id,
+          run: () => void subtitles.choose(file.id),
+        })),
+      ],
+    },
+    "-",
+    ...more(),
+    queue().length > 1 && action("queue", "list-video"),
+    !touch && action("fullScreen", stage.full() ? "minimize" : "maximize"),
+  ];
+
+  return { run, more, menu, setRate, setVolume, fill };
+}
+
+/** `推后 0.5 秒`, `提前 1 秒`, `原时间`. */
+export function delayText(seconds: number): string {
+  if (seconds === 0) return t("player.inTime");
+  return t(seconds > 0 ? "player.later" : "player.earlier", { seconds: Math.abs(seconds) });
+}

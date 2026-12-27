@@ -1,0 +1,109 @@
+import { cleanup, Overlay, safeArea, signal, Text } from "nsh";
+import { Toast, type ToastEntry, ToastManager, ToastStack } from "nsh/base";
+import { layout, touch } from "../nav";
+import { playerShown } from "../player/queue";
+import { Button } from "./button";
+import { Icon, type IconName } from "./icon";
+import { SURFACE } from "./menu";
+
+interface Notice {
+  text: string;
+  icon?: IconName;
+  bad?: boolean;
+  /** What can be done about it. */
+  action?: { text: string; run: () => void };
+}
+
+const manager = new ToastManager();
+const shown = signal<ToastEntry[]>([]);
+const notices = new Map<string, Notice>();
+let next = 0;
+
+function sync() {
+  const entries = manager.visible(3);
+  shown.set(entries);
+  for (const id of notices.keys()) if (manager.get(id) === null) notices.delete(id);
+}
+
+/** Says something for a while, at the lower edge. */
+export function say(text: string, more?: Omit<Notice, "text">) {
+  const id = `notice-${++next}`;
+  notices.set(id, { text, ...more });
+  manager.push(id, null, { timeout: more?.action || more?.bad ? 7000 : 3500 });
+  sync();
+}
+
+/** What stands at the lower edge: the player's controls, or the tabs. */
+const clear = () => (playerShown() ? (touch ? 120 : 104) : layout() === "narrow" ? 72 : 24);
+
+/** Shows what `say` says. The shell has one. */
+export function Notices() {
+  let open = false;
+  const timer = setInterval(() => {
+    if (!manager.isEmpty() && manager.advance(open).changed) sync();
+  }, 50);
+  cleanup(() => clearInterval(timer));
+  const dismiss = (id: string) => {
+    manager.dismiss(id);
+    sync();
+  };
+  return (
+    <If when={shown().length > 0}>
+      <Overlay
+        // Moved up, not padded: what stands below it must hear its presses.
+        class="pointer-events-box-none inset-x-0 items-center px-4"
+        style={{ bottom: safeArea().bottom + clear() }}
+      >
+        <ToastStack
+          placement="bottomCenter"
+          class="w-[420px] max-w-full"
+          onExpandedChange={(event) => (open = event.expanded)}
+          // In front of a film Escape is the player's.
+          closeOnEscape={!playerShown()}
+          onCancel={() => {
+            const newest = shown().findLast((entry) => entry.status !== "ending");
+            if (newest) dismiss(newest.id);
+          }}
+        >
+          <Each of={shown()} key={(entry) => entry.id}>
+            {(entry) => {
+              const notice = notices.get(entry().id);
+              if (!notice) return undefined;
+              return (
+                <Toast
+                  role={notice.bad ? "alert" : "status"}
+                  transitionStatus={entry().status}
+                  accessibilityLabel={notice.text}
+                  swipeDirection="down"
+                  onDismissRequest={() => dismiss(entry().id)}
+                  class={`min-h-11 flex-row items-center gap-3 rounded-panel py-2 pl-4 pr-2 ${SURFACE} transition-all duration-200`}
+                  startingClass="translate-y-4 opacity-0"
+                  endingClass="translate-y-2 opacity-0"
+                >
+                  <If when={notice.icon ?? (notice.bad ? "triangle-alert" : null)}>
+                    {(name) => (
+                      <Icon name={name()} class={notice.bad ? "tint-destructive" : "tint-muted-foreground"} />
+                    )}
+                  </If>
+                  <Text class="min-w-0 flex-1 text-body text-popover-foreground">{notice.text}</Text>
+                  <If when={notice.action}>
+                    {(action) => (
+                      <Button
+                        size="sm"
+                        text={action().text}
+                        onPress={() => {
+                          action().run();
+                          dismiss(entry().id);
+                        }}
+                      />
+                    )}
+                  </If>
+                </Toast>
+              );
+            }}
+          </Each>
+        </ToastStack>
+      </Overlay>
+    </If>
+  );
+}

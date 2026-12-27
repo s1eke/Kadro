@@ -1,0 +1,24 @@
+# Rust
+/target/
+**/target/
+
+# What `nsh` generates: hosts, types, test state
+app/.nsh/
+app/dist/
+
+# What app/tools/android.sh compiles
+app/android/out/
+
+# Signing keys never belong in the repository
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+*.secret
+
+# Editors and systems
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db

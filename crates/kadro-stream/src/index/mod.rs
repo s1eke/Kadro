@@ -1,0 +1,451 @@
+//! Which byte a moment of the video is at.
+//!
+//! A player goes to a moment by the container's own index: the sample tables
+//! of an MP4, the cues of a Matroska file. Reading the same index tells which
+//! bytes it will ask for when the user lets the seek bar go, how much playing
+//! time a buffered stretch holds, and how fast playback uses the file up.
+//!
+//! For other containers, bytes and time are taken to go hand in hand.
+//!
+//! The same readers tell how long the files of a folder are, without a
+//! decoder: [`length_of`].
+
+mod avi;
+mod mkv;
+mod mp4;
+
+use std::{
+    fs::File,
+    io::{self, Read, Seek, SeekFrom},
+    ops::Range,
+    path::Path,
+    pin::pin,
+    task::{Context, Poll, Waker},
+};
+
+use crate::{Error, Result, Role, Session};
+
+/// Moments a player can start from, and where they are in the file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Index {
+    /// In seconds.
+    pub duration: f64,
+    pub size: u64,
+    /// Frames a second, when the container says.
+    pub frame_rate: Option<f64>,
+    /// Both rise from one to the next.
+    points: Vec<Point>,
+}
+
+/// A keyframe.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Point {
+    pub time: f64,
+    pub pos: u64,
+}
+
+/// What a container's reader found.
+#[derive(Debug, Default, PartialEq)]
+struct Found {
+    duration: Option<f64>,
+    frame_rate: Option<f64>,
+    points: Vec<Point>,
+}
+
+/// An index larger than this is not worth reading ahead of the player.
+const LARGEST: u64 = 64 * 1024 * 1024;
+
+impl Index {
+    /// Reads the index of the file `session` has open. `None` when the
+    /// container has none Kadro understands.
+    pub async fn read(session: &Session) -> Result<Option<Index>> {
+        Index::from(&Source::Stream(session)).await
+    }
+
+    /// Reads the index of a file on this device.
+    pub fn of_file(path: &Path) -> Option<Index> {
+        at_once(Index::from(&Source::file(path).ok()?)).ok()?
+    }
+
+    async fn from(source: &Source<'_>) -> Result<Option<Index>> {
+        let found = match Container::of(source).await? {
+            Some(Container::Mp4) => mp4::read(source).await?,
+            Some(Container::Mkv) => mkv::read(source).await?,
+            _ => return Ok(None),
+        };
+        Ok(found.and_then(|found| Index::new(found, source.size())))
+    }
+
+    fn new(found: Found, size: u64) -> Option<Self> {
+        let duration = found.duration.filter(|d| d.is_finite() && *d > 0.0)?;
+        let mut points: Vec<Point> = Vec::with_capacity(found.points.len());
+        for point in found.points {
+            // What goes backwards, or lies outside, is not to be relied on.
+            let rises = points
+                .last()
+                .is_none_or(|last| point.time > last.time && point.pos > last.pos);
+            if rises && point.pos < size && point.time >= 0.0 && point.time <= duration {
+                points.push(point);
+            }
+        }
+        (!points.is_empty()).then_some(Index {
+            duration,
+            size,
+            frame_rate: found.frame_rate.filter(|r| (1.0..1000.0).contains(r)),
+            points,
+        })
+    }
+
+    /// The index of a file about which only its length is known: every second
+    /// takes as many bytes.
+    pub fn even(duration: f64, size: u64) -> Self {
+        Index {
+            duration: duration.max(0.001),
+            size,
+            frame_rate: None,
+            points: vec![Point { time: 0.0, pos: 0 }],
+        }
+    }
+
+    /// Whether the moments in it came from the file itself.
+    pub fn is_exact(&self) -> bool {
+        self.points.len() > 1
+    }
+
+    /// The keyframe a player starts from to show `time`.
+    pub fn point(&self, time: f64) -> Point {
+        let after = self.points.partition_point(|point| point.time <= time);
+        let point = self.points[after.saturating_sub(1)];
+        if self.is_exact() {
+            return point;
+        }
+        let share = (time / self.duration).clamp(0.0, 1.0);
+        Point {
+            time,
+            pos: (self.size as f64 * share) as u64,
+        }
+    }
+
+    /// The keyframe nearest to `time`, before or after it.
+    pub fn nearest(&self, time: f64) -> Point {
+        let before = self.point(time);
+        let after = self.points.partition_point(|point| point.time <= time);
+        let after = self.points.get(after).filter(|_| self.is_exact());
+        match after {
+            Some(after) if after.time - time < time - before.time => *after,
+            _ => before,
+        }
+    }
+
+    /// The moment that `pos` belongs to.
+    pub fn time_at(&self, pos: u64) -> f64 {
+        let after = self.points.partition_point(|point| point.pos <= pos);
+        let Some(before) = after.checked_sub(1).map(|i| self.points[i]) else {
+            return 0.0;
+        };
+        let next = self.points.get(after).copied().unwrap_or(Point {
+            time: self.duration,
+            pos: self.size,
+        });
+        let span = next.pos.saturating_sub(before.pos).max(1) as f64;
+        let share = ((pos - before.pos) as f64 / span).clamp(0.0, 1.0);
+        before.time + (next.time - before.time) * share
+    }
+
+    /// The place of the frame shown at `time`, about: the way of
+    /// [`time_at`](Self::time_at) back.
+    fn place_of(&self, time: f64) -> u64 {
+        let after = self.points.partition_point(|point| point.time <= time);
+        let before = self.points[after.saturating_sub(1)];
+        let next = self.points.get(after).copied().unwrap_or(Point {
+            time: self.duration,
+            pos: self.size,
+        });
+        let share = (time - before.time) / (next.time - before.time).max(1e-3);
+        let span = next.pos.saturating_sub(before.pos) as f64;
+        before.pos + (span * share.clamp(0.0, 1.0)) as u64
+    }
+
+    /// What a player needs to go on playing at `time`: everything from the
+    /// keyframe before it, and `more` seconds after it to start with.
+    pub fn stretch(&self, time: f64, more: f64) -> Range<u64> {
+        let start = self.point(time).pos;
+        start..self.place_of(time + more).max(start + 1)
+    }
+
+    /// The playing time that stretches of the file hold.
+    pub fn times(&self, bytes: &[Range<u64>]) -> Vec<Range<f64>> {
+        bytes
+            .iter()
+            .map(|range| self.time_at(range.start)..self.time_at(range.end))
+            .filter(|range| range.end - range.start > 0.05)
+            .collect()
+    }
+
+    /// Bytes a second of playing time, over the half minute from `time` on:
+    /// an action scene takes several times what a quiet one does.
+    pub fn bitrate(&self, time: f64) -> f64 {
+        let average = self.size as f64 / self.duration;
+        if !self.is_exact() {
+            return average;
+        }
+        let from = self.point(time);
+        let to = self.point((time + 30.0).min(self.duration));
+        if to.time - from.time < 5.0 {
+            return average;
+        }
+        (to.pos - from.pos) as f64 / (to.time - from.time)
+    }
+
+    pub fn points(&self) -> &[Point] {
+        &self.points
+    }
+}
+
+/// How long a file on this device plays, in seconds, when its container says
+/// so near its start. It costs a few short reads: enough for every row of a
+/// list.
+pub fn length_of(path: &Path) -> Option<f64> {
+    let source = Source::file(path).ok()?;
+    let length = at_once(async {
+        match Container::of(&source).await? {
+            Some(Container::Mp4) => mp4::length(&source).await,
+            Some(Container::Mkv) => mkv::length(&source).await,
+            Some(Container::Avi) => avi::length(&source).await,
+            None => Ok(None),
+        }
+    });
+    length.ok()?.filter(|length| length.is_finite() && *length > 0.0)
+}
+
+#[derive(Clone, Copy)]
+enum Container {
+    Mp4,
+    Mkv,
+    /// Only its length is read: its index is one of the frames after it.
+    Avi,
+}
+
+impl Container {
+    async fn of(source: &Source<'_>) -> Result<Option<Self>> {
+        let head = source.bytes(0, 16).await?;
+        let mark = head.get(4..8).unwrap_or_default();
+        Ok(if matches!(mark, b"ftyp" | b"moov" | b"mdat" | b"wide" | b"free" | b"skip") {
+            Some(Container::Mp4)
+        } else if head.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
+            Some(Container::Mkv)
+        } else if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"AVI ") {
+            Some(Container::Avi)
+        } else {
+            None
+        })
+    }
+}
+
+/// The file, as the containers' readers see it.
+enum Source<'a> {
+    Stream(&'a Session),
+    File(File, u64),
+}
+
+impl Source<'_> {
+    fn file(path: &Path) -> io::Result<Self> {
+        let file = File::open(path)?;
+        let size = file.metadata()?.len();
+        Ok(Source::File(file, size))
+    }
+
+    fn size(&self) -> u64 {
+        match self {
+            Source::Stream(session) => session.size(),
+            Source::File(_, size) => *size,
+        }
+    }
+
+    /// The bytes from `pos` on, fewer at the end of the file.
+    async fn bytes(&self, pos: u64, len: u64) -> Result<Vec<u8>> {
+        if len > LARGEST {
+            return Err(Error::Protocol(format!("an index of {len} bytes")));
+        }
+        match self {
+            Source::Stream(session) => session.read_all(pos..pos + len, Role::Lookup).await,
+            Source::File(file, _) => {
+                let mut file = file;
+                let mut bytes = Vec::new();
+                let read = file
+                    .seek(SeekFrom::Start(pos))
+                    .and_then(|_| file.take(len).read_to_end(&mut bytes));
+                read.map(|_| bytes).map_err(|error| Error::Protocol(error.to_string()))
+            }
+        }
+    }
+}
+
+/// The outcome of what has nothing to wait for: a file here is read at once.
+fn at_once<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
+    match pin!(work).poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(outcome) => outcome,
+        Poll::Pending => Err(Error::Closed),
+    }
+}
+
+/// Big-endian numbers out of a slice, `None` past its end.
+struct Cursor<'a>(&'a [u8]);
+
+impl<'a> Cursor<'a> {
+    fn take(&mut self, len: usize) -> Option<&'a [u8]> {
+        let (taken, rest) = self.0.split_at_checked(len)?;
+        self.0 = rest;
+        Some(taken)
+    }
+
+    fn number(&mut self, len: usize) -> Option<u64> {
+        let bytes = self.take(len)?;
+        Some(bytes.iter().fold(0, |n, byte| n << 8 | u64::from(*byte)))
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        self.number(4).map(|n| n as u32)
+    }
+
+    fn u64(&mut self) -> Option<u64> {
+        self.number(8)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_dir::TestDir;
+
+    fn index() -> Index {
+        let point = |time, pos| Point { time, pos };
+        let found = Found {
+            duration: Some(100.0),
+            frame_rate: Some(25.0),
+            points: vec![
+                point(0.0, 100),
+                point(10.0, 1100),
+                // Two that make no sense.
+                point(9.0, 1200),
+                point(12.0, 900),
+                point(20.0, 5100),
+                point(60.0, 6100),
+            ],
+        };
+        Index::new(found, 10_100).unwrap()
+    }
+
+    #[test]
+    fn finds_where_a_player_starts_reading() {
+        let index = index();
+        assert_eq!(index.points().len(), 4);
+        assert_eq!(index.point(0.0).pos, 100);
+        assert_eq!(index.point(9.99).pos, 100);
+        assert_eq!(index.point(10.0).pos, 1100);
+        assert_eq!(index.point(59.0), Point { time: 20.0, pos: 5100 });
+        assert_eq!(index.point(1e9).pos, 6100);
+    }
+
+    #[test]
+    fn finds_the_nearest_keyframe() {
+        let index = index();
+        for (time, nearest) in [(0.0, 0.0), (4.0, 0.0), (6.0, 10.0), (10.0, 10.0), (14.0, 10.0), (16.0, 20.0), (99.0, 60.0)] {
+            assert_eq!(index.nearest(time).time, nearest, "to {time}");
+        }
+        assert_eq!(Index::even(100.0, 1000).nearest(50.0).time, 50.0);
+    }
+
+    #[test]
+    fn tells_the_playing_time_of_bytes() {
+        let index = index();
+        assert_eq!(index.time_at(0), 0.0);
+        assert_eq!(index.time_at(100), 0.0);
+        assert_eq!(index.time_at(600), 5.0);
+        assert_eq!(index.time_at(3100), 15.0);
+        assert_eq!(index.time_at(10_100), 100.0);
+        assert_eq!(index.times(&[0..600, 3100..5100, 7..8]), [0.0..5.0, 15.0..20.0]);
+    }
+
+    #[test]
+    fn knows_what_a_seek_needs() {
+        let index = index();
+        // From the keyframe at 10 s to the bytes shown at 17 s.
+        assert_eq!(index.stretch(15.0, 2.0), 1100..3900);
+        assert_eq!(index.stretch(0.0, 0.0), 100..101);
+        assert_eq!(index.stretch(99.0, 9.0), 6100..10_100);
+        let even = Index::even(100.0, 1000);
+        assert_eq!(even.stretch(50.0, 2.0), 500..520);
+    }
+
+    #[test]
+    fn knows_the_bitrate_of_a_scene() {
+        let index = index();
+        // 5000 bytes in the first 20 seconds, 1000 in the next 40.
+        assert_eq!(index.bitrate(0.0), 250.0);
+        assert_eq!(index.bitrate(35.0), 25.0);
+        // Too near the end to tell: the average.
+        assert_eq!(index.bitrate(98.0), 101.0);
+    }
+
+    #[test]
+    fn makes_do_without_an_index() {
+        let index = Index::even(100.0, 1000);
+        assert!(!index.is_exact());
+        assert_eq!(index.point(25.0).pos, 250);
+        assert_eq!(index.point(500.0).pos, 1000);
+        assert_eq!(index.time_at(500), 50.0);
+        assert_eq!(index.bitrate(50.0), 10.0);
+    }
+
+    /// An MP4 box, or an AVI chunk without its padding.
+    fn boxed(kind: &[u8; 4], parts: &[&[u8]]) -> Vec<u8> {
+        let data = parts.concat();
+        let mut made = (data.len() as u32 + 8).to_be_bytes().to_vec();
+        made.extend(kind);
+        made.extend(data);
+        made
+    }
+
+    #[test]
+    fn tells_how_long_a_file_plays() {
+        let dir = TestDir::new();
+        let length = |name: &str, data: &[u8]| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, data).unwrap();
+            length_of(&path)
+        };
+        let mut times = vec![0; 12];
+        times.extend(600u32.to_be_bytes());
+        times.extend(75_300u32.to_be_bytes());
+        let moov = boxed(b"moov", &[&boxed(b"mvhd", &[&times]), &[0; 9000]]);
+        let media = boxed(b"mdat", &[&[7; 5000]]);
+        let kind = boxed(b"ftyp", &[b"isom\0\0\0\0"]);
+        assert_eq!(length("front.mp4", &[&kind[..], &moov, &media].concat()), Some(125.5));
+        assert_eq!(length("back.mov", &[&media[..], &moov].concat()), Some(125.5));
+
+        let mkv = [
+            &[0x1a, 0x45, 0xdf, 0xa3, 0x80][..],
+            // A segment of unknown length: `Void`, then `Info` with a tick of
+            // a millisecond and 90 500 of them.
+            &[0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+            &[0xec, 0x82, 0, 0],
+            &[0x15, 0x49, 0xa9, 0x66, 0x8e, 0x2a, 0xd7, 0xb1, 0x83, 0x0f, 0x42, 0x40],
+            &[0x44, 0x89, 0x84],
+            &90_500f32.to_be_bytes(),
+        ];
+        assert_eq!(length("film.mkv", &mkv.concat()), Some(90.5));
+
+        let mut avi = b"RIFF\0\0\0\0AVI LIST\0\0\0\0hdrlavih\x38\0\0\0".to_vec();
+        avi.extend(40_000u32.to_le_bytes());
+        avi.extend([0; 12]);
+        avi.extend(1500u32.to_le_bytes());
+        avi.extend([0; 40]);
+        assert_eq!(length("old.avi", &avi), Some(60.0));
+
+        assert_eq!(length("text.mp4", b"this is no video, whatever its name says"), None);
+        assert_eq!(length("empty.mkv", b""), None);
+        assert_eq!(length("cut.mp4", &moov[..30]), None);
+        assert_eq!(length_of(&dir.path().join("missing.mp4")), None);
+    }
+}

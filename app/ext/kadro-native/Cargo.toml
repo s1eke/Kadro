@@ -1,0 +1,31 @@
+[package]
+name = "kadro-native"
+description = "Kadro's core, as the app's TSX sees it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kadro-files = { path = "../../../crates/kadro-files" }
+kadro-library = { path = "../../../crates/kadro-library" }
+kadro-stream = { path = "../../../crates/kadro-stream" }
+kadro-subtitle = { path = "../../../crates/kadro-subtitle" }
+log = "0.4"
+nsh-core = "0.11.1"
+percent-encoding = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+url = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+kadro-gst = { path = "../../../crates/kadro-gst" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-context = "0.1"
+# Its library is called `nsh`.
+nsh-platform-android = { version = "=0.11.1", default-features = false }

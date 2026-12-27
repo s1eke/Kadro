@@ -1,0 +1,560 @@
+// One video playing: where it stands, and what can be done to it. NSH's
+// `Video` plays it; the page shows what is told here.
+import { type Held, Library, type Opened, Player, type Progress, System } from "kadro-native";
+import { batch, cleanup, computed, effect, lifecycle, platform, signal, untracked, type VideoRef } from "nsh";
+import { known } from "../store/actions";
+import { isLocal, samePlace } from "../store/library";
+import { settings } from "../store/settings";
+import { codeOf } from "../store/words";
+import { at, beginning, current, following, type Item, jump, turn } from "./queue";
+
+export const SLOWEST = 0.25;
+export const FASTEST = 4;
+
+/** On Linux the speed is up to Kadro's media backend, elsewhere to `Video`. */
+export const speedIsOurs = platform.os === "linux";
+
+/** A part that plays over and over. Without an end it is not chosen yet. */
+export interface Loop {
+  start: number;
+  end: number | null;
+}
+
+/** Seconds the countdown leader runs before the next video. */
+const COUNTDOWN = 3;
+
+/** Frames a second, where the video does not say. */
+const USUAL_FRAMES = 24;
+
+export type Session = ReturnType<typeof createSession>;
+
+/** Plays what `turn` calls for, until `shown` says that the page goes. */
+export function createSession(shown: () => boolean) {
+  const item = signal<Item | null>(null);
+  const opened = signal<Opened | null>(null);
+  /** The user wants it to play. */
+  const playing = signal(true);
+  /** Its length and the size of its picture are known. */
+  const loaded = signal(false);
+  /** It has begun: its own picture is on the screen. */
+  const rolling = signal(false);
+  const ended = signal(false);
+  const time = signal(0);
+  const duration = signal(0);
+  const size = signal<{ width: number; height: number } | null>(null);
+  const rate = signal(1);
+  /** A finger holds the picture, for another speed as long. */
+  const held = signal(false);
+  /** The code of why it does not play. */
+  const failure = signal<string | null>(null);
+  /** How it comes in, when it is not from this device. */
+  const net = signal<Progress | null>(null);
+  /** What is to pause until there is enough to go on, where the player cannot tell. */
+  const short = signal<() => Held>(() => ({ videos: [] }));
+  void Player.held().then((videos) => short.set(videos));
+  const buffering = signal(false);
+  /** Its clock does not go on. */
+  const still = signal(false);
+  const loop = signal<Loop | null>(null);
+  /** The place the seek bar is held at. */
+  const scrub = signal<number | null>(null);
+  /** The subtitles the user chose, as `Media.subtitle`. */
+  const subtitle = signal<string | null>(null);
+  /** Seconds they come later. */
+  const delay = signal(0);
+  /** Seconds until the next video begins. */
+  const countdown = signal<number | null>(null);
+  /** Where it went on by itself, and not from the start. */
+  const resumed = signal<number | null>(null);
+
+  const speed = computed(() => (held() ? settings.heldSpeed() : rate()));
+  const remote = () => opened()?.remote ?? (!!item() && !isLocal(item()!.place));
+  /** The picture follows the seek bar while it is held: only where that costs nothing. */
+  const follows = () => scrub() !== null && !remote();
+  const dry = computed(() => !!opened() && short()().videos.includes(opened()!.id));
+  const paused = () => !playing() || follows() || dry();
+  /** It should play, and does not yet. Data may be late for the player and not for the viewer: it has some in hand. */
+  const starved = () => dry() || buffering() || (still() && !!net()?.waiting);
+  const waiting = computed(
+    () => playing() && !ended() && !failure() && !follows() && (!rolling() || starved()),
+  );
+  const running = computed(() => rolling() && !paused() && !ended() && !failure() && !waiting());
+
+  let video: VideoRef | undefined;
+  /** Where the player said it is, and when. */
+  let told = { time: 0, at: 0 };
+  /** Where it was sent. It may still tell of where it was. */
+  let sent: { to: number; until: number } | null = null;
+  /** The last place it told, and how often in a row. */
+  let last = { time: -1, times: 0 };
+  let start = 0;
+  let frames = USUAL_FRAMES;
+
+  const tell = (now: number) => {
+    told = { time: now, at: performance.now() };
+    time.set(now);
+  };
+
+  /** Where it is at this moment, between two reports too. */
+  function now(): number {
+    if (!running()) return time();
+    const gone = ((performance.now() - told.at) / 1000) * speed();
+    return Math.min(told.time + Math.max(0, gone), duration() || Infinity);
+  }
+
+  // Opening and closing
+
+  effect(() => {
+    turn();
+    const next = untracked(current);
+    const from = untracked(beginning);
+    if (next) queueMicrotask(() => void open(next, from));
+  });
+  effect(() => {
+    if (!shown()) queueMicrotask(close);
+  });
+  cleanup(close);
+
+  let closed = false;
+
+  async function open(next: Item, from: number | null) {
+    if (closed) return;
+    const mine = turn();
+    const before = item();
+    if (before && samePlace(before.place, next.place) && loaded() && !failure()) {
+      // It is on already.
+      playing.set(true);
+      seek(from ?? 0);
+      return;
+    }
+    leave();
+    frames = USUAL_FRAMES;
+    start = from ?? (settings.resume() ? (next.media?.resume ?? 0) : 0);
+    batch(() => {
+      item.set(next);
+      playing.set(true);
+      loaded.set(false);
+      rolling.set(false);
+      ended.set(false);
+      buffering.set(false);
+      still.set(false);
+      failure.set(null);
+      net.set(null);
+      loop.set(null);
+      scrub.set(null);
+      countdown.set(null);
+      resumed.set(null);
+      subtitle.set(next.media?.subtitle ?? null);
+      delay.set(next.media?.subtitleDelay ?? 0);
+      rate.set(settings.keepSpeed() ? (next.media?.rate ?? 1) : 1);
+      duration.set(next.media?.duration ?? next.duration ?? 0);
+      size.set(sizeOf(next.media));
+      tell(start);
+    });
+    try {
+      const ready = await Player.open(known(next));
+      if (closed || mine !== turn()) {
+        void Player.close(ready.id, 0, 0).catch(() => {});
+        return;
+      }
+      const { media } = ready;
+      start = from ?? (settings.resume() ? (media.resume ?? 0) : 0);
+      const usual = settings.keepSpeed() ? (media.rate ?? 1) : 1;
+      if (ready.cached) Player.go(ready.id, start);
+      if (speedIsOurs) Player.setRate(ready.src, usual);
+      batch(() => {
+        subtitle.set(media.subtitle);
+        delay.set(media.subtitleDelay);
+        rate.set(usual);
+        if (media.duration) duration.set(media.duration);
+        size.set(sizeOf(media) ?? size());
+        tell(start);
+        resumed.set(from === null && start > 0 ? start : null);
+        opened.set(ready);
+      });
+      void Player.frameRate(ready.id).then((rate) => {
+        if (rate && opened() === ready) frames = rate;
+      });
+    } catch (error) {
+      if (!closed && mine === turn()) failure.set(codeOf(error) ?? "other");
+    }
+  }
+
+  /** Remembers where the video was left, and frees what played it. */
+  function leave() {
+    const before = opened();
+    if (!before) return;
+    const left = now();
+    choose.flush();
+    void Player.close(before.id, left, loaded() ? duration() : 0).catch(() => {});
+    if (speedIsOurs) Player.release(before.src);
+    video = undefined;
+    sent = null;
+    opened.set(null);
+  }
+
+  function close() {
+    if (closed) return;
+    playing.set(false);
+    leave();
+    closed = true;
+  }
+
+  // What `Video` tells
+
+  function attach(node: VideoRef) {
+    video = node;
+    // It goes there as soon as it can.
+    if (start > 0) {
+      node.seek(start);
+      sent = { to: start, until: Infinity };
+    }
+  }
+
+  function onLoad(event: { duration: number; size: { width: number; height: number } }) {
+    const now = opened();
+    if (!now) return;
+    batch(() => {
+      loaded.set(true);
+      buffering.set(false);
+      if (Number.isFinite(event.duration) && event.duration > 0) duration.set(event.duration);
+      if (event.size.width > 0 && event.size.height > 0) size.set(event.size);
+    });
+    if (event.size.width > 0) {
+      void Library.savePictureSize(now.media.id, event.size.width, event.size.height).catch(() => {});
+    }
+    tellCore();
+  }
+
+  function onProgress(event: { currentTime: number; duration: number }) {
+    if (!opened() || ended()) return;
+    const { currentTime } = event;
+    if (sent) {
+      const there = Math.abs(currentTime - sent.to) < 0.75 + 0.5 * speed();
+      if (!there && performance.now() < sent.until) return;
+      sent = null;
+      if (opened()!.cached) Player.aim(opened()!.id, null);
+    }
+    last = { time: currentTime, times: currentTime === last.time ? last.times + 1 : 0 };
+    batch(() => {
+      still.set(last.times > 1);
+      if (event.duration > 0 && Number.isFinite(event.duration)) duration.set(event.duration);
+      if (!rolling() && currentTime > start + 0.02) rolling.set(true);
+      if (scrub() === null) tell(currentTime);
+    });
+    repeat(currentTime);
+  }
+
+  function onEnd() {
+    const now = opened();
+    if (!now || ended()) return;
+    const again = loop();
+    if (again?.end) return seek(again.start);
+    batch(() => {
+      ended.set(true);
+      rolling.set(true);
+      time.set(duration());
+    });
+    keep();
+    if (settings.playNext() && following()) count(COUNTDOWN);
+  }
+
+  function onError() {
+    const now = opened();
+    if (!now) return;
+    const broken = now.cached ? Player.progress(now.id, time())?.failed : null;
+    if (!broken && !loaded() && now.spare) {
+      // It cannot open the film this way.
+      opened.set({ ...now, src: now.spare, spare: null });
+      return;
+    }
+    failure.set(broken ?? "unplayable");
+  }
+
+  // The part that repeats. Reports come four times a second: the last stretch is timed.
+  let turning: ReturnType<typeof setTimeout> | undefined;
+  function repeat(currentTime: number) {
+    clearTimeout(turning);
+    const part = loop();
+    if (!part?.end) return;
+    const left = (part.end - currentTime) / speed();
+    if (left <= 0) seek(part.start);
+    else if (left < 0.4) turning = setTimeout(() => running() && loop() === part && seek(part.start), left * 1000);
+  }
+
+  // The next one
+  let counting: ReturnType<typeof setTimeout> | undefined;
+  function count(left: number) {
+    clearTimeout(counting);
+    if (closed) return;
+    if (left <= 0) {
+      jump(at() + 1);
+      return;
+    }
+    countdown.set(left);
+    counting = setTimeout(() => count(left - 1), 1000);
+  }
+  function stay() {
+    clearTimeout(counting);
+    countdown.set(null);
+  }
+
+  // Telling the core
+
+  function tellCore() {
+    const now_ = opened();
+    if (now_) Player.playing(now_.id, now(), speed(), duration());
+  }
+
+  function keep() {
+    const now_ = opened();
+    if (now_ && loaded()) void Library.savePosition(now_.media.id, now(), duration()).catch(() => {});
+  }
+
+  const every = (ms: number, work: () => void) => {
+    const timer = setInterval(work, ms);
+    cleanup(() => clearInterval(timer));
+  };
+  every(1000, () => {
+    if (loaded()) tellCore();
+  });
+  every(10_000, () => {
+    if (running()) keep();
+  });
+  every(400, () => {
+    const now_ = opened();
+    if (!now_?.cached) return;
+    const seen = Player.progress(now_.id, scrub() ?? now());
+    batch(() => {
+      net.set(seen);
+      // What is here already still plays.
+      if (seen?.failed && (seen.waiting || !rolling())) failure.set(seen.failed);
+    });
+  });
+  effect(() => {
+    const now_ = opened();
+    const wanted = speed();
+    if (!now_) return;
+    if (speedIsOurs) Player.setRate(now_.src, wanted);
+    untracked(tellCore);
+  });
+  effect(() => System.keepAwake(playing() && !ended() && !failure()));
+  effect(() => {
+    // The system may end an app that is not in front without a word.
+    if (lifecycle() !== "active") untracked(keep);
+  });
+  cleanup(() => {
+    System.keepAwake(false);
+    clearTimeout(turning);
+    clearTimeout(counting);
+  });
+
+  /** Remembers how this video is to be played, once the user is done choosing. */
+  const choose = (() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const save = () => {
+      timer = undefined;
+      const now_ = opened();
+      if (!now_) return;
+      const speed = settings.keepSpeed() ? (rate() === 1 ? null : rate()) : now_.media.rate;
+      const choices = { rate: speed, subtitle: subtitle(), subtitleDelay: delay() };
+      void Library.saveChoices(now_.media.id, choices).catch(() => {});
+    };
+    return Object.assign(
+      () => {
+        clearTimeout(timer);
+        timer = setTimeout(save, 600);
+      },
+      {
+        flush() {
+          if (timer === undefined) return;
+          clearTimeout(timer);
+          save();
+        },
+      },
+    );
+  })();
+
+  // What the user does
+
+  /** Where a wish leads: within the video, and never quite to its end. */
+  const within = (to: number) => Math.max(0, duration() > 0 ? Math.min(to, duration() - 0.2) : to);
+
+  function seek(to: number) {
+    const now_ = opened();
+    if (!now_) return;
+    stay();
+    const target = within(to);
+    batch(() => {
+      ended.set(false);
+      still.set(true);
+      tell(target);
+    });
+    sent = { to: target, until: performance.now() + (now_.remote ? 30_000 : 3000) };
+    if (now_.cached) Player.go(now_.id, target);
+    video?.seek(target);
+  }
+
+  function seekBy(seconds: number) {
+    if (loaded()) seek(now() + seconds);
+  }
+
+  function play() {
+    if (countdown() !== null) {
+      stay();
+      jump(at() + 1);
+      return;
+    }
+    if (ended()) seek(0);
+    else told = { time: time(), at: performance.now() };
+    playing.set(true);
+  }
+
+  function pause() {
+    stay();
+    const where = now();
+    playing.set(false);
+    tell(where);
+    keep();
+  }
+
+  const toggle = () => (playing() && !ended() ? pause() : play());
+
+  function setRate(to: number) {
+    const next = Math.round(Math.min(FASTEST, Math.max(SLOWEST, to)) * 100) / 100;
+    if (next === rate()) return;
+    const where = now();
+    batch(() => {
+      told = { time: where, at: performance.now() };
+      rate.set(next);
+    });
+    choose();
+  }
+
+  function hold(on: boolean) {
+    if (on === held() || (on && !running())) return;
+    const where = now();
+    batch(() => {
+      told = { time: where, at: performance.now() };
+      held.set(on);
+    });
+  }
+
+  /** A frame on or back. It pauses for that. Tells the frame it goes to, counted within its second. */
+  function step(by: number): number | null {
+    const now_ = opened();
+    if (!now_ || !loaded()) return null;
+    if (playing()) pause();
+    // The middle of a frame is safely that frame's.
+    const frame = Math.max(0, Math.floor(time() * frames + 0.01) + by);
+    seek((frame + 0.5) / frames);
+    return Math.floor((time() % 1) * frames);
+  }
+
+  // The seek bar, held
+  let aimed = 0;
+  /** Where the finger rests, or last did. */
+  let rest = -1;
+  let later: ReturnType<typeof setTimeout> | undefined;
+  /** Not more often than every `ms`, but the last place in any case. */
+  function calmly(ms: number, work: () => void) {
+    clearTimeout(later);
+    const left = aimed + ms - performance.now();
+    if (left <= 0) {
+      aimed = performance.now();
+      work();
+    } else {
+      later = setTimeout(() => {
+        aimed = performance.now();
+        work();
+      }, left);
+    }
+  }
+  cleanup(() => clearTimeout(later));
+
+  /** The seconds a finger or a mouse may be off the place that is meant. */
+  let off = 0;
+  /** Where it goes from `to`, if up to `slack` seconds off is as good. On a slow line that is the nearest keyframe. */
+  const landing = (to: number, slack: number) => {
+    const now_ = opened();
+    return now_?.cached ? Player.landing(now_.id, to, Math.min(10, slack)) : to;
+  };
+
+  function scrubTo(to: number, slack: number) {
+    const now_ = opened();
+    if (!now_ || !loaded()) return;
+    const target = within(to);
+    off = slack;
+    const begins = scrub() === null;
+    if (begins) {
+      tell(now());
+      stay();
+    }
+    scrub.set(target);
+    if (now_.cached) {
+      // Along the way the line is for the pictures. Where the finger comes to rest, the film is fetched.
+      if (!begins && Math.abs(target - rest) <= slack / 2) return;
+      rest = target;
+      clearTimeout(later);
+      Player.aim(now_.id, null);
+      later = setTimeout(() => {
+        const place = scrub();
+        if (place !== null) Player.aim(now_.id, landing(place, slack));
+      }, 100);
+    } else if (!now_.remote) calmly(speedIsOurs ? 40 : 100, () => scrub() !== null && video?.seek(target));
+  }
+
+  /** Lets go of the seek bar: there, or not after all. */
+  function scrubEnd(taken = true) {
+    const target = scrub();
+    if (target === null) return;
+    clearTimeout(later);
+    const back = time();
+    scrub.set(null);
+    seek(taken ? landing(target, off) : back);
+  }
+
+  function loopFrom() {
+    loop.set({ start: now(), end: null });
+  }
+  function loopTo() {
+    const part = loop();
+    const end = now();
+    if (!part || end - part.start < 0.2) return false;
+    loop.set({ start: part.start, end });
+    seek(part.start);
+    return true;
+  }
+
+  function setSubtitle(id: string | null) {
+    subtitle.set(id);
+    choose();
+  }
+  function setDelay(seconds: number) {
+    delay.set(Math.round(seconds * 10) / 10);
+    choose();
+  }
+
+  /** Opens it again where it stopped. */
+  function retry() {
+    const where = time();
+    leave();
+    batch(() => {
+      item.set(null);
+      beginning.set(where > 1 ? where : null);
+      turn.update((n) => n + 1);
+    });
+  }
+
+  return {
+    item, opened, playing, loaded, rolling, ended, time, duration, size, rate, held, speed, failure, net, loop,
+    scrub, subtitle, delay, countdown, resumed, remote, paused, waiting, running, now,
+    attach, onLoad, onProgress, onEnd, onError, onBuffer: (on: boolean) => buffering.set(on),
+    seek, seekBy, play, pause, toggle, setRate, hold, step, scrubTo, scrubEnd, landing, loopFrom, loopTo, setSubtitle, setDelay,
+    retry, stay,
+  };
+}
+
+function sizeOf(media: Item["media"]) {
+  return media?.width && media.height ? { width: media.width, height: media.height } : null;
+}

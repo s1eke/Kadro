@@ -1,0 +1,560 @@
+//! Opening videos for playing, and what the player's controls ask while one
+//! plays.
+
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicU32, AtomicU64, Ordering},
+    },
+};
+
+use kadro_library::title_of;
+use kadro_stream::{Access, Config, HttpFile, Index, Playing, Ready};
+use nsh_core::prelude::*;
+use percent_encoding::percent_decode_str;
+use url::Url;
+
+use crate::{
+    core::{Core, core},
+    library::{Known, changed, known},
+    stills::{self, Stills},
+    system::joined,
+    values::{Failure, Media, Place, PlaceKind},
+};
+
+/// A video open for playing.
+pub struct Open {
+    media: i64,
+    title: String,
+    /// The number of its stream, when Kadro reads it from the network.
+    stream: Option<u32>,
+    /// Where to read pictures from, the best place first. There is none when a
+    /// stream cannot be read twice.
+    look: Vec<String>,
+    pictures: Mutex<Option<Stills>>,
+    /// The last picture asked for.
+    wanted: AtomicU64,
+    /// Its frames a second, once asked for. The path is one of a file here.
+    file: Option<PathBuf>,
+    frame_rate: OnceLock<Option<f64>>,
+    previews: Option<PathBuf>,
+}
+
+/// A video ready to be played.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct Opened {
+    /// For `Player`'s other functions.
+    pub id: u32,
+    /// For `Video`.
+    pub src: String,
+    /// The same, for a player that could not open `src`.
+    #[prop(nullable)]
+    pub spare: Option<String>,
+    pub media: Media,
+    /// It comes from the network.
+    pub remote: bool,
+    /// Kadro fetches it, ahead of the player. When not, a remote video is up
+    /// to the player: a live stream, for one.
+    pub cached: bool,
+    /// Pictures can be taken out of it.
+    pub stills: bool,
+}
+
+/// A stretch of playing time, in seconds.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct Stretch {
+    pub start: f64,
+    pub end: f64,
+}
+
+/// How a video from the network is coming in.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct Progress {
+    /// The playing time that is here.
+    pub buffered: Vec<Stretch>,
+    /// Bytes a second coming in.
+    pub speed: f64,
+    /// The playback speed the connection can keep up with, once known.
+    #[prop(nullable)]
+    pub fastest: Option<f64>,
+    /// Playback stands still for want of data.
+    pub waiting: bool,
+    /// The connection broke and is being mended: the code of why.
+    #[prop(nullable)]
+    pub trouble: Option<String>,
+    /// It is lost for good: the code of why.
+    #[prop(nullable)]
+    pub failed: Option<String>,
+}
+
+/// Whose player had better pause.
+#[derive(Clone, Debug, Default, PartialEq, JsObject)]
+pub struct Held {
+    /// Videos open for playing, by number.
+    pub videos: Vec<u32>,
+}
+
+/// Opening videos, and what the player's controls ask while one plays.
+#[module]
+pub struct Player;
+
+/// The number for the next video opened.
+static NEXT: AtomicU32 = AtomicU32::new(1);
+
+fn opened(id: u32) -> Option<Arc<Open>> {
+    core().ok()?.open.lock().unwrap().get(&id).cloned()
+}
+
+fn stream_of(id: u32) -> Option<(Arc<Core>, u32)> {
+    let core = core().ok()?;
+    let stream = core.open.lock().unwrap().get(&id)?.stream?;
+    Some((core, stream))
+}
+
+#[module]
+impl Player {
+    /// Opens a video, and remembers it. Close what it gives when it is done
+    /// with, also when it came too late to be played.
+    pub async fn open(video: Known) -> Result<Opened, JsError> {
+        let core = core()?;
+        let place = video.place.clone();
+        let found = match place.kind {
+            PlaceKind::File => {
+                let path = PathBuf::from(&place.path);
+                let address = blocking(move || stills::address_of(&path)).await;
+                Found::Direct(joined(address)?, true)
+            }
+            PlaceKind::Url => open_address(&core, &place.path).await?,
+            PlaceKind::Dav => {
+                let source = place.source.ok_or_else(|| Failure::new("address", "no server"))?;
+                let dav = {
+                    let core = core.clone();
+                    joined(blocking(move || core.dav(source)).await)?
+                };
+                let file = dav.file(&place.path).map_err(Failure::from)?;
+                Found::Stream(open_stream(&core, file, name_of(&place.path)).await?)
+            }
+        };
+        let remote = !matches!(found, Found::Direct(_, true));
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let ready = blocking(move || {
+            let title = video.title.or_else(|| {
+                // Names on the network are escaped, and a server may know a
+                // better one.
+                let name = match &found {
+                    Found::Stream(ready) => ready.name.clone(),
+                    Found::Direct(..) if remote => name_of(&place.path),
+                    Found::Direct(..) => None,
+                };
+                name.map(|name| title_of(&name))
+            });
+            let media = known(&core, Known { title, ..video })?;
+            let (src, stream, look, cached) = match found {
+                Found::Direct(uri, local) => {
+                    let look = local.then(|| uri.clone());
+                    (vec![uri], None, look.into_iter().collect(), false)
+                }
+                Found::Stream(ready) => {
+                    let (src, look) = addresses_of(&core, &ready);
+                    (src, Some(ready.id), look, ready.cached)
+                }
+            };
+            let mut src = src.into_iter();
+            let stills = cfg!(any(target_os = "linux", target_os = "android")) && !look.is_empty();
+            let file = matches!(media.place, kadro_library::Place::File(_))
+                .then(|| PathBuf::from(media.place.path()));
+            let open = Open {
+                media: media.id,
+                title: media.title.clone(),
+                stream,
+                look,
+                pictures: Mutex::default(),
+                wanted: AtomicU64::new(0),
+                file,
+                frame_rate: OnceLock::new(),
+                previews: core.pictures.previews(id).filter(|_| stills),
+            };
+            core.open.lock().unwrap().insert(id, Arc::new(open));
+            Ok(Opened {
+                id,
+                src: src.next().unwrap_or_default(),
+                spare: src.next(),
+                media: media.into(),
+                remote,
+                cached,
+                stills,
+            })
+        });
+        let ready = joined(ready.await)?;
+        #[cfg(target_os = "android")]
+        if let Some((core, stream)) = stream_of(id)
+            && let Some(held) = core.streams.held(stream)
+        {
+            // Signals are for this thread only. It ends with the stream.
+            Owner::detached().run(|| drop(spawn(watch(id, held))));
+        }
+        Ok(ready)
+    }
+
+    /// Tells where the player is and how fast it plays: once a second, and
+    /// at every change of speed. How much is fetched ahead follows from it.
+    pub fn playing(id: u32, time: f64, rate: f64, duration: f64) {
+        if let Some((core, stream)) = stream_of(id) {
+            let playing = Playing {
+                time,
+                rate,
+                duration,
+            };
+            core.streams.playing(stream, playing);
+        }
+    }
+
+    /// Plays what a `Video` shows of `src` at `rate`, with its pitch kept, on
+    /// the systems where `Video`'s own `rate` cannot (`Started.speeds`). It
+    /// may come before the `Video`.
+    pub fn set_rate(src: String, rate: f64, cx: &mut ModuleCx) {
+        #[cfg(target_os = "linux")]
+        drop(cx.run_on_main_thread(move || kadro_gst::set_rate(&src, rate)));
+        #[cfg(not(target_os = "linux"))]
+        let _ = (src, rate, cx);
+    }
+
+    /// Stops the decoder of `src` once its `Video` is gone. GTK may hold on
+    /// to it for longer.
+    pub fn release(src: String, cx: &mut ModuleCx) {
+        #[cfg(target_os = "linux")]
+        drop(cx.run_on_main_thread(move || kadro_gst::release(&src)));
+        #[cfg(not(target_os = "linux"))]
+        let _ = (src, cx);
+    }
+
+    /// The user holds the seek bar at `time`: what the player needs there is
+    /// fetched now. `null` when they let go.
+    pub fn aim(id: u32, time: Option<f64>) {
+        if let Some((core, stream)) = stream_of(id) {
+            core.streams.aim(stream, time);
+        }
+    }
+
+    /// Where to go when the user drags to `time`, if up to `slack` seconds
+    /// earlier is as good: to the keyframe there, when all from there on
+    /// would take long to come.
+    pub fn landing(id: u32, time: f64, slack: f64) -> f64 {
+        match stream_of(id) {
+            Some((core, stream)) => core.streams.landing(stream, time, slack),
+            None => time,
+        }
+    }
+
+    /// The player is sent to `time`: what it needs there comes first, and no
+    /// more of where it was.
+    pub fn go(id: u32, time: f64) {
+        if let Some((core, stream)) = stream_of(id) {
+            core.streams.go(stream, time);
+        }
+    }
+
+    /// The videos that are to pause until there is enough of them to go on:
+    /// their player cannot tell by itself.
+    pub fn held(_cx: &mut ModuleCx) -> Signal<Held> {
+        global::<Held>()
+    }
+
+    /// How a video from the network is coming in, with the player at `time`.
+    /// `null` for others.
+    pub fn progress(id: u32, time: f64) -> Option<Progress> {
+        let (core, stream) = stream_of(id)?;
+        let progress = core.streams.progress(stream, time)?;
+        let buffered = progress.buffered.into_iter();
+        Some(Progress {
+            buffered: buffered
+                .map(|time| Stretch {
+                    start: time.start,
+                    end: time.end,
+                })
+                .collect(),
+            speed: progress.speed,
+            fastest: progress.fastest,
+            waiting: progress.waiting,
+            trouble: progress.trouble.map(|(error, _)| error.code().to_owned()),
+            failed: progress.failed.map(|error| error.code().to_owned()),
+        })
+    }
+
+    /// Frames a second, when the video's index says so. It is read first: a
+    /// video from the network may take a moment.
+    pub async fn frame_rate(id: u32) -> Option<f64> {
+        if let Some((core, stream)) = stream_of(id) {
+            let asked = core.runtime.spawn({
+                let core = core.clone();
+                async move { core.streams.frame_rate(stream).await }
+            });
+            return asked.await.ok()?;
+        }
+        let open = opened(id)?;
+        let read = blocking(move || {
+            *open.frame_rate.get_or_init(|| Index::of_file(open.file.as_ref()?)?.frame_rate)
+        });
+        read.await.ok()?
+    }
+
+    /// A picture of the video near `time`, for the seek bar: its path. While
+    /// one is being taken, only the last one asked for follows it; the
+    /// others are `null`.
+    pub async fn preview(id: u32, time: f64) -> Option<String> {
+        let open = opened(id)?;
+        let turn = open.wanted.fetch_add(1, Ordering::Relaxed) + 1;
+        let taken = blocking(move || {
+            let path = open.previews.as_ref()?;
+            let path = path.join(format!("{}.jpg", (time * 1000.0) as u64));
+            if path.is_file() {
+                return Some(path.to_str()?.to_owned());
+            }
+            let mut pictures = open.pictures.lock().unwrap();
+            if open.wanted.load(Ordering::Relaxed) != turn {
+                return None;
+            }
+            if pictures.is_none() {
+                match open.stills(Some(stills::PREVIEW_WIDTH)) {
+                    Ok(opened) => *pictures = Some(opened),
+                    Err(error) => {
+                        log::debug!("no pictures for the seek bar: {error}");
+                        return None;
+                    }
+                }
+            }
+            let picture = pictures.as_ref()?.at(time, false).ok()?;
+            stills::write(path, &picture)
+        });
+        taken.await.ok()?
+    }
+
+    /// Saves the picture at `time`, as large as the video, among the user's
+    /// pictures. Gives its path.
+    pub async fn capture(id: u32, time: f64) -> Result<String, JsError> {
+        let open = opened(id).ok_or_else(|| Failure::new("closed", "the video is closed"))?;
+        let name = picture_name(&open.title, time);
+        let taken = blocking(move || {
+            let taken = open.stills(None).map_err(|error| Failure::new("capture", error))?;
+            taken.at(time, true).map_err(|error| Failure::new("capture", error))
+        });
+        Ok(save_picture(name, joined(taken.await)?).await?)
+    }
+
+    /// Ends a video, left at `time`. Where it was left is remembered with a
+    /// picture; `duration` is 0 when it never began to play.
+    pub async fn close(id: u32, time: f64, duration: f64) -> Result<(), JsError> {
+        let core = core()?;
+        let open = core.open.lock().unwrap().remove(&id);
+        let Some(open) = open else {
+            return Ok(());
+        };
+        #[cfg(target_os = "android")]
+        if let Some(stream) = open.stream {
+            // The system ends its player only once it got what it waits for,
+            // and the interface with it.
+            core.streams.let_go(stream);
+        }
+        if duration > 0.0 {
+            let (core, media) = (core.clone(), open.media);
+            let saved = blocking(move || Ok(core.library.save_position(media, time, duration)?));
+            joined(saved.await)?;
+            changed(|changes| changes.history += 1);
+        }
+        // The stream stays open until the picture is taken.
+        let ended = blocking(move || {
+            // At the very end there is only black.
+            let at = time.min(duration * 0.96);
+            let taken = duration > 0.0 && take_left(&core, &open, at).is_some();
+            if let Some(stream) = open.stream {
+                core.streams.close(stream);
+            }
+            if let Some(previews) = &open.previews {
+                let _ = fs::remove_dir_all(previews);
+            }
+            Ok(taken)
+        });
+        if joined(ended.await)? {
+            changed(|changes| changes.history += 1);
+        }
+        Ok(())
+    }
+
+    /// The path of a picture of a file on this device, for lists. `null`
+    /// when there is none.
+    pub async fn still(place: Place) -> Option<String> {
+        if place.kind != PlaceKind::File {
+            return None;
+        }
+        let core = core().ok()?;
+        let turn = core.decoding.clone().acquire_owned().await.ok()?;
+        let taken = blocking(move || {
+            let _turn = turn;
+            core.pictures.of_file(&place.path)
+        });
+        taken.await.ok()?
+    }
+}
+
+impl Open {
+    /// Opens it for taking pictures.
+    fn stills(&self, width: Option<u32>) -> Result<Stills, String> {
+        let mut failed = "it cannot be read twice".to_owned();
+        for address in &self.look {
+            match Stills::open(address, width) {
+                Ok(stills) => return Ok(stills),
+                Err(error) => failed = error.to_string(),
+            }
+        }
+        Err(failed)
+    }
+}
+
+/// Where the player finds a stream, and what takes pictures out of it: the
+/// best address first.
+fn addresses_of(core: &Core, ready: &Ready) -> (Vec<String>, Vec<String>) {
+    #[cfg(target_os = "android")]
+    let films = ready.cached.then(|| crate::android::films::addresses(ready.id));
+    #[cfg(not(target_os = "android"))]
+    let films: Option<Option<(String, String)>> = None;
+    let (film, pictures) = films.flatten().unzip();
+    let src = film.into_iter().chain([ready.url.clone()]);
+    let look = pictures.into_iter().chain(core.streams.look(ready.id));
+    (src.collect(), look.collect())
+}
+
+/// Tells the interface whenever a video is to pause or to go on.
+#[cfg(target_os = "android")]
+async fn watch(id: u32, mut held: tokio::sync::watch::Receiver<bool>) {
+    let tell = |now: bool| {
+        let all = global::<Held>();
+        all.update(|all| {
+            all.videos.retain(|video| *video != id);
+            if now {
+                all.videos.push(id);
+            }
+        });
+    };
+    while held.changed().await.is_ok() {
+        let now = *held.borrow_and_update();
+        tell(now);
+    }
+    tell(false);
+}
+
+enum Found {
+    /// The player opens it by itself. `true`: a file on this device.
+    Direct(String, bool),
+    Stream(Ready),
+}
+
+async fn open_address(core: &Core, address: &str) -> Result<Found, Failure> {
+    let url = Url::parse(address.trim()).map_err(|error| Failure::new("address", error))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        // `rtsp:` and others, where the system's player knows them.
+        let local = url.scheme() == "content";
+        return Ok(Found::Direct(url.into(), local));
+    }
+    let name = name_of(url.path());
+    let file = HttpFile::new(core.http.clone(), url, Access::default())?;
+    Ok(Found::Stream(open_stream(core, file, name).await?))
+}
+
+async fn open_stream(
+    core: &Core,
+    file: HttpFile,
+    name: Option<String>,
+) -> Result<Ready, Failure> {
+    let mut config = Config::default();
+    let connections = core.library.setting("connections")?;
+    if let Some(connections) = connections.and_then(|number| number.parse().ok()) {
+        config.connections = connections;
+    }
+    let core = crate::core::core()?;
+    let opening = core.runtime.spawn({
+        let core = core.clone();
+        async move { core.streams.open(file, name, config).await }
+    });
+    Ok(opening.await.map_err(|error| Failure::new("closed", error))??)
+}
+
+/// The name at the end of a path on the network, if it is one of a file.
+fn name_of(path: &str) -> Option<String> {
+    let name = path.trim_end_matches('/').rsplit('/').next()?;
+    let name = percent_decode_str(name).decode_utf8_lossy();
+    // `watch`, `download`: the server may know better.
+    (name.contains('.')).then(|| name.into_owned())
+}
+
+#[cfg(target_os = "android")]
+use crate::android::save_picture;
+
+/// Saves a picture among the user's.
+#[cfg(not(target_os = "android"))]
+async fn save_picture(name: String, picture: Vec<u8>) -> Result<String, Failure> {
+    let saved = blocking(move || {
+        let unable = |why: &str| Failure::new("capture", why);
+        let folder = kadro_files::pictures().ok_or_else(|| unable("no folder"))?;
+        let folder = folder.join("Kadro");
+        fs::create_dir_all(&folder)?;
+        stills::write(folder.join(name), &picture).ok_or_else(|| unable("not written"))
+    });
+    joined(saved.await)
+}
+
+/// Remembers a picture of where a video was left.
+fn take_left(core: &Core, open: &Open, time: f64) -> Option<()> {
+    // The pictures over the seek bar are smaller: open it anew.
+    open.pictures.lock().unwrap().take();
+    let stills = open.stills(Some(stills::WIDTH));
+    let taken = stills.and_then(|stills| stills.at(time, true).map_err(|error| error.to_string()));
+    let picture = match taken {
+        Ok(picture) => picture,
+        Err(error) => {
+            log::debug!("no picture of where it was left: {error}");
+            return None;
+        }
+    };
+    let path = core.pictures.keep_left(open.media, &picture)?;
+    let old = core.library.save_still(open.media, &path).ok()?;
+    core.pictures.delete(old);
+    Some(())
+}
+
+/// A file name that says what the picture shows: `Film 00.42.10.250.jpg`.
+fn picture_name(title: &str, time: f64) -> String {
+    let title: String = title
+        .chars()
+        .map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { ' ' } else { c })
+        .take(120)
+        .collect();
+    let ms = (time * 1000.0).max(0.0) as u64;
+    let (seconds, ms) = (ms / 1000, ms % 1000);
+    format!(
+        "{} {:02}.{:02}.{:02}.{ms:03}.jpg",
+        title.trim(),
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_what_comes_from_the_network() {
+        assert_eq!(name_of("/a/%E7%AC%AC%201%20%E9%9B%86.mkv").as_deref(), Some("第 1 集.mkv"));
+        assert_eq!(name_of("/watch"), None);
+        assert_eq!(name_of("/"), None);
+    }
+
+    #[test]
+    fn names_pictures_after_their_moment() {
+        assert_eq!(picture_name("A: B/C?", 2530.25), "A  B C 00.42.10.250.jpg");
+        assert_eq!(picture_name("第 1 集", 3661.0), "第 1 集 01.01.01.000.jpg");
+    }
+}

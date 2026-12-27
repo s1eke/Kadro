@@ -1,0 +1,36 @@
+[package]
+name = "kadro-gst"
+description = "Kadro's GTK media backend: variable speed with the pitch kept, behind GTK's own GtkMediaFile"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Everywhere but Linux this crate is empty, so the workspace builds on any
+# machine.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+log = "0.4"
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+gst = { package = "gstreamer", version = "0.25", features = ["v1_24"] }
+gst-app = { package = "gstreamer-app", version = "0.25", features = ["v1_24"] }
+# Built in rather than taken from the system's plug-ins: not every
+# distribution packages it, and its GTK must be the one the app links.
+gstgtk4 = { package = "gst-plugin-gtk4", version = "0.15", default-features = false, features = [
+    "static",
+    "gtk_v4_14",
+    "dmabuf",
+    "waylandegl",
+    "x11egl",
+    "x11glx",
+] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# The comparison in `src/engine/smooth.rs`.
+kadro-origin = { path = "../kadro-origin" }
+kadro-stream = { path = "../kadro-stream" }
+tokio = { version = "1", features = ["rt-multi-thread"] }

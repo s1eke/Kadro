@@ -1,0 +1,1425 @@
+//! One remote file, open for playing.
+//!
+//! A session knows which blocks of the file are here, where its readers are
+//! and what the user is about to look at. Whenever one of those changes it
+//! [pumps](Inner::pump): stops requests nobody needs any more and starts the
+//! ones [`plan`](crate::plan) finds most pressing. There is no scheduler task
+//! to wake up: a seek has its requests on the way before the call returns.
+
+use std::{
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    ops::Range,
+    pin::pin,
+    sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, Instant},
+};
+
+use bytes::Bytes;
+use futures_util::{StreamExt, stream::BoxStream};
+use tokio::{
+    runtime::Handle,
+    sync::{Notify, watch},
+    task::AbortHandle,
+};
+
+use crate::{
+    Error, Result,
+    bits::Bits,
+    disk::{Disk, FileKey},
+    plan::{self, BLOCK, Link, Need, Window},
+    source::{FileInfo, Opened, RemoteFile},
+};
+
+/// Blocks in a part, the unit kept on disk: 1 MiB.
+const PART: u32 = 8;
+/// What the first request asks for. It also tells the file's size.
+const FIRST: u64 = PART as u64 * BLOCK;
+/// The consumption assumed until the bitrate is known: a good 1080p stream.
+const USUAL_DEMAND: f64 = 1.25e6;
+/// How long the place a player left stays wanted.
+const LEFT_FOR: Duration = Duration::from_secs(2);
+/// How long a place the user aims at stays wanted.
+const AIM_FOR: Duration = Duration::from_secs(4);
+/// How long a player may take to notice that it is sent elsewhere.
+const LEAVING_FOR: Duration = Duration::from_millis(1500);
+/// How long to go on trying while nothing at all gets through.
+const GIVE_UP: Duration = Duration::from_secs(60);
+/// Blocks after a goal that a player may ask for before it is reached, only to
+/// be ahead: 4 MiB.
+const GOAL_NEAR: u32 = 32;
+/// The time after which what a reader took counts for half as much.
+const TAKEN_OVER: Duration = Duration::from_secs(2);
+/// The time the download speed is averaged over.
+const SPEED_OVER: Duration = Duration::from_secs(2);
+const TICK: Duration = Duration::from_millis(500);
+
+/// How much to use of the network and of the machine.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Config {
+    /// Requests to the server at once.
+    pub connections: usize,
+    /// Memory for blocks, in bytes.
+    pub memory: u64,
+    /// How much playing time to have in hand.
+    pub ahead: Duration,
+    /// Bounds of the read-ahead, in bytes, whatever the bitrate.
+    pub ahead_bytes: Range<u64>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        const MIB: u64 = 1024 * 1024;
+        Config {
+            connections: 4,
+            memory: 96 * MIB,
+            ahead: Duration::from_secs(90),
+            ahead_bytes: 16 * MIB..256 * MIB,
+        }
+    }
+}
+
+/// What came of opening a file.
+pub enum Opening {
+    /// It can be read in parts: seeking, caching and read-ahead work.
+    Seekable(Session),
+    /// The server gives it from the start only, or does not say how long it
+    /// is: a live stream, or a server without ranges.
+    Sequential(FileInfo),
+}
+
+/// A remote file open for playing. Clones are the same session.
+#[derive(Clone)]
+pub struct Session(Arc<Inner>);
+
+struct Inner {
+    file: Arc<dyn RemoteFile>,
+    info: FileInfo,
+    size: u64,
+    disk: Option<(Arc<Disk>, FileKey)>,
+    config: Config,
+    runtime: Handle,
+    state: Mutex<State>,
+    /// Told whenever something a reader may wait for has changed.
+    changed: Notify,
+    /// Whether the player had better pause, see [`Session::hold`].
+    held: watch::Sender<bool>,
+}
+
+struct State {
+    /// What is in memory.
+    blocks: HashMap<u32, Block>,
+    /// Blocks that are complete, in memory or on disk.
+    have: Bits,
+    /// Blocks a request is bringing.
+    busy: Bits,
+    /// Parts that are on disk, and those on their way there or back.
+    stored: Bits,
+    storing: HashSet<u32>,
+    loading: HashSet<u32>,
+    readers: BTreeMap<u64, Cursor>,
+    left: Vec<(u64, Instant)>,
+    aim: Option<(Range<u64>, Instant)>,
+    /// Where the player was last sent.
+    heading: Option<Range<u64>>,
+    /// Only the player knows where exactly that is, and has not read there yet.
+    unsure: bool,
+    /// What has to be here before the player goes on.
+    goal: Option<Goal>,
+    /// Nobody watches any more: players get nothing.
+    let_go: bool,
+    jobs: Vec<Job>,
+    next_id: u64,
+    /// Requests allowed at once, at best. A server that refuses some gets
+    /// fewer, see [`Link::connections`].
+    most_connections: usize,
+    /// Told once it plays.
+    pace: Option<Pace>,
+    link: Link,
+    arrivals: VecDeque<(Instant, u64)>,
+    /// Bytes a second when every connection had work to do.
+    capacity: Option<f64>,
+    trouble: Option<Trouble>,
+    closed: Option<Error>,
+}
+
+enum Block {
+    /// The start of the block, as far as it came.
+    Partial(Vec<u8>),
+    Full(Bytes),
+}
+
+/// Where a reader is.
+struct Cursor {
+    pos: u64,
+    /// Where it began to read on from.
+    begun: u64,
+    role: Role,
+    /// Since when it stands still.
+    waiting: Option<Instant>,
+    /// It is sent elsewhere, and will have noticed by then.
+    leaving: Option<Instant>,
+    /// Bytes it took of late, up to that moment.
+    taken: (f64, Instant),
+}
+
+impl Cursor {
+    fn plays(&self) -> bool {
+        self.role == Role::Player && self.leaving.is_none()
+    }
+
+    /// Bytes it took of late. What was a while ago counts for less.
+    fn taken(&self, now: Instant) -> f64 {
+        let (bytes, then) = self.taken;
+        bytes * 0.5f64.powf((now - then).as_secs_f64() / TAKEN_OVER.as_secs_f64())
+    }
+}
+
+/// How a player uses the file up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pace {
+    /// Bytes a second of film.
+    pub bitrate: f64,
+    /// The playback speed.
+    pub rate: f64,
+}
+
+impl Pace {
+    /// Bytes a second.
+    fn demand(&self) -> f64 {
+        // Up to 4K at three times the speed, and never next to nothing.
+        (self.bitrate * self.rate).clamp(64e3, 100e6)
+    }
+}
+
+/// What a player needs before it goes on. Nothing else is fetched until all
+/// of it is here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Goal {
+    pub range: Range<u64>,
+    /// It had better pause until then, see [`Session::held`]: it would not
+    /// wait for it by itself.
+    pub pause: bool,
+}
+
+impl Goal {
+    fn blocks(&self) -> Range<u32> {
+        block_of(self.range.start)..blocks_to(self.range.end)
+    }
+}
+
+/// Who reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// A player, who will go on from here.
+    Player,
+    /// Kadro itself, after something small (a container's index, a picture).
+    Lookup,
+}
+
+/// A request under way.
+struct Job {
+    id: u64,
+    /// The next byte it brings.
+    next: u64,
+    /// Where it stops: the end of a block, or of the file.
+    end: u64,
+    /// When the first bytes came, and how many since.
+    first: Option<Instant>,
+    got: u64,
+    /// When it last gave a sign of life.
+    alive: Instant,
+    abort: AbortHandle,
+}
+
+impl Job {
+    fn works_on(&self, window: &Window) -> bool {
+        window.blocks.start < blocks_to(self.end) && block_of(self.next) < window.blocks.end
+    }
+}
+
+/// The server does not answer as it should.
+#[derive(Clone, Debug)]
+struct Trouble {
+    error: Error,
+    attempts: u32,
+    since: Instant,
+    /// When to try again.
+    until: Instant,
+}
+
+/// How a session is doing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Status {
+    /// The parts of the file that are here, in order.
+    pub buffered: Vec<Range<u64>>,
+    /// Bytes a second coming in.
+    pub speed: f64,
+    /// Bytes a second the connection has room for, once it was put to the
+    /// test.
+    pub capacity: Option<f64>,
+    /// A player has been standing still.
+    pub waiting: bool,
+    /// The connection is broken and being mended: why, and for how many
+    /// attempts.
+    pub trouble: Option<(Error, u32)>,
+    /// The stream failed for good.
+    pub failed: Option<Error>,
+}
+
+impl Session {
+    /// Opens `file`. The request that finds out about it also brings its
+    /// beginning, so nothing is asked twice.
+    pub async fn open(
+        file: Arc<dyn RemoteFile>,
+        disk: Option<Arc<Disk>>,
+        config: Config,
+    ) -> Result<Opening> {
+        let asked = Instant::now();
+        let opened = file.open(0..FIRST).await?;
+        let delay = asked.elapsed();
+        let info = opened.info.clone();
+        let Some(size) = info.size.filter(|_| info.ranges) else {
+            return Ok(Opening::Sequential(info));
+        };
+        if size == 0 {
+            return Err(Error::Protocol("the file is empty".into()));
+        }
+        if opened.start != 0 {
+            return Err(Error::Protocol("the answer starts elsewhere".into()));
+        }
+
+        let count = u32::try_from(size.div_ceil(BLOCK))
+            .map_err(|_| Error::Protocol(format!("a size of {size} bytes")))?;
+        let mut have = Bits::new(count);
+        let mut stored = Bits::new(count.div_ceil(PART));
+        let disk = disk.map(|disk| {
+            let key = FileKey::new(&file.key(), size, info.tag.as_deref());
+            (disk, key)
+        });
+        if let Some((disk, key)) = &disk {
+            for part in disk.parts(*key) {
+                if part < stored.len() {
+                    stored.insert(part);
+                    have.insert_range(part * PART..(part + 1) * PART);
+                }
+            }
+        }
+        let connections = config.connections.max(1);
+        let begun = have.contains(0);
+        let state = State {
+            blocks: HashMap::new(),
+            busy: Bits::new(count),
+            have,
+            stored,
+            storing: HashSet::new(),
+            loading: HashSet::new(),
+            readers: BTreeMap::new(),
+            left: Vec::new(),
+            aim: None,
+            heading: None,
+            unsure: false,
+            goal: None,
+            let_go: false,
+            jobs: Vec::new(),
+            next_id: 0,
+            most_connections: connections,
+            pace: None,
+            link: Link {
+                delay,
+                connections,
+                ..Link::default()
+            },
+            arrivals: VecDeque::new(),
+            capacity: None,
+            trouble: None,
+            closed: None,
+        };
+        let inner = Arc::new(Inner {
+            file,
+            info,
+            size,
+            disk,
+            config,
+            runtime: Handle::current(),
+            state: Mutex::new(state),
+            changed: Notify::new(),
+            held: watch::Sender::new(false),
+        });
+        if !begun {
+            let mut state = inner.lock();
+            let end = FIRST.min(size);
+            state.busy.insert_range(0..blocks_to(end));
+            let body = opened.body;
+            inner.spawn(&mut state, 0..end, move |inner, id| async move {
+                inner.drain(id, body).await
+            });
+        }
+        // Notices what no event tells: a request gone quiet, a wait over.
+        let weak = Arc::downgrade(&inner);
+        inner.runtime.spawn(async move {
+            loop {
+                tokio::time::sleep(TICK).await;
+                let Some(inner) = weak.upgrade() else { break };
+                let mut state = inner.lock();
+                if state.closed.is_some() {
+                    break;
+                }
+                state.measure(Instant::now());
+                inner.pump(&mut state);
+            }
+        });
+        Ok(Opening::Seekable(Session(inner)))
+    }
+
+    pub fn info(&self) -> &FileInfo {
+        &self.0.info
+    }
+
+    pub fn size(&self) -> u64 {
+        self.0.size
+    }
+
+    /// Reads the bytes in `range` (cut at the file's end), in order.
+    pub fn read(&self, range: Range<u64>, role: Role) -> Reader {
+        let end = range.end.min(self.0.size);
+        let pos = range.start.min(end);
+        let mut state = self.0.lock();
+        log::trace!("a reader at {pos}, {role:?}");
+        let id = state.id();
+        let cursor = Cursor {
+            pos,
+            begun: pos,
+            role,
+            waiting: (pos < end && !state.has(pos)).then(Instant::now),
+            leaving: None,
+            taken: (0.0, Instant::now()),
+        };
+        state.readers.insert(id, cursor);
+        self.0.pump(&mut state);
+        drop(state);
+        Reader {
+            inner: self.0.clone(),
+            id,
+            pos,
+            end,
+        }
+    }
+
+    /// Reads all of `range` at once.
+    pub async fn read_all(&self, range: Range<u64>, role: Role) -> Result<Vec<u8>> {
+        let mut reader = self.read(range.clone(), role);
+        let mut data = Vec::with_capacity((reader.end - reader.pos) as usize);
+        while let Some(bytes) = reader.next().await? {
+            data.extend_from_slice(&bytes);
+        }
+        Ok(data)
+    }
+
+    /// Says how fast the player uses the file up.
+    pub fn set_pace(&self, pace: Pace) {
+        let demand = pace.bitrate * pace.rate;
+        if !demand.is_finite() || demand <= 0.0 {
+            return;
+        }
+        let mut state = self.0.lock();
+        state.pace = Some(pace);
+        self.0.pump(&mut state);
+    }
+
+    /// How fast the player uses the file up, once it was told.
+    pub fn pace(&self) -> Option<Pace> {
+        self.0.lock().pace
+    }
+
+    /// Starts to fetch what the player will need when the user lets the seek
+    /// bar go, while they still hold it. `None` when they changed their mind.
+    pub fn aim(&self, range: Option<Range<u64>>) {
+        let mut state = self.0.lock();
+        state.aim = range
+            .filter(|range| range.start < self.0.size)
+            .map(|range| (range, Instant::now() + AIM_FOR));
+        self.0.pump(&mut state);
+    }
+
+    /// The player is sent to what is in `range`: that comes first, and `goal`
+    /// before the rest. Without one, `range` is only about right, see
+    /// [`Reader::begins`]. Where it is now it gets what the read under way
+    /// takes, no more.
+    pub fn go(&self, range: Range<u64>, goal: Option<Goal>) {
+        if range.start >= self.0.size {
+            return;
+        }
+        let now = Instant::now();
+        let mut state = self.0.lock();
+        for cursor in state.readers.values_mut() {
+            if cursor.role == Role::Player && !holds(&range, cursor.pos) {
+                cursor.leaving = Some(now + LEAVING_FOR);
+            }
+        }
+        state.left.clear();
+        state.heading = Some(range.clone());
+        state.aim = Some((range, now + AIM_FOR));
+        state.unsure = goal.is_none();
+        // Whatever it needed before, it was at the place it leaves.
+        state.goal = goal;
+        self.0.judge(&mut state);
+        self.0.pump(&mut state);
+    }
+
+    /// Whether the player had better pause, as it changes. It is for players
+    /// that would play on in fits and starts.
+    pub fn held(&self) -> watch::Receiver<bool> {
+        self.0.held.subscribe()
+    }
+
+    /// The player is about to end. What it still waits for would only hold it
+    /// up, so its reads fail from now on. Looks go on.
+    pub fn let_go(&self) {
+        self.0.lock().let_go = true;
+        self.0.changed.notify_waiters();
+    }
+
+    /// How much faster than it is played the connection brings the file.
+    /// `None` while that is not known.
+    pub fn headroom(&self) -> Option<f64> {
+        let state = self.0.lock();
+        Some(state.capacity? / state.pace?.demand())
+    }
+
+    /// How long what is missing in `range` takes to come, at the speed the
+    /// connection has shown. `None` while that is not known.
+    pub fn takes(&self, range: Range<u64>) -> Option<Duration> {
+        let state = self.0.lock();
+        let blocks = block_of(range.start)..blocks_to(range.end.min(self.0.size));
+        let missing = blocks.filter(|block| !state.have.contains(*block)).count();
+        if missing == 0 {
+            return Some(Duration::ZERO);
+        }
+        let bytes = missing as f64 * BLOCK as f64;
+        Duration::try_from_secs_f64(bytes / state.capacity.filter(|speed| *speed > 0.0)?).ok()
+    }
+
+    pub fn status(&self) -> Status {
+        let state = self.0.lock();
+        let now = Instant::now();
+        Status {
+            buffered: state
+                .have
+                .runs()
+                .into_iter()
+                .map(|run| start_of(run.start)..start_of(run.end).min(self.0.size))
+                .collect(),
+            speed: state.speed(now),
+            capacity: state.capacity,
+            // A moment's wait is not worth a word.
+            waiting: state.readers.values().any(|cursor| {
+                cursor.role == Role::Player
+                    && cursor
+                        .waiting
+                        .is_some_and(|since| now - since > Duration::from_millis(200))
+            }),
+            trouble: state
+                .trouble
+                .as_ref()
+                .filter(|trouble| trouble.attempts > 1)
+                .map(|trouble| (trouble.error.clone(), trouble.attempts)),
+            failed: state.closed.clone().filter(|error| *error != Error::Closed),
+        }
+    }
+
+    /// What one connection to the server brings, and the time it takes to
+    /// answer.
+    pub fn link(&self) -> Link {
+        self.0.lock().link
+    }
+
+    /// Stops everything. Readers fail with [`Error::Closed`].
+    pub fn close(&self) {
+        let mut state = self.0.lock();
+        self.0.close(&mut state, Error::Closed);
+    }
+}
+
+/// Reads a session's file from one place on.
+pub struct Reader {
+    inner: Arc<Inner>,
+    id: u64,
+    pos: u64,
+    end: u64,
+}
+
+impl Reader {
+    pub fn pos(&self) -> u64 {
+        self.pos
+    }
+
+    /// The next bytes, as soon as there are any. `None` at the end.
+    pub async fn next(&mut self) -> Result<Option<Bytes>> {
+        if self.pos >= self.end {
+            return Ok(None);
+        }
+        let inner = self.inner.clone();
+        loop {
+            // Listens before it looks, so that nothing slips in between.
+            let mut changed = pin!(inner.changed.notified());
+            changed.as_mut().enable();
+            if let Some(data) = self.take()? {
+                return Ok(Some(data));
+            }
+            changed.await;
+        }
+    }
+
+    /// Goes on with another part of the file, as one who reads a file on the
+    /// disk may.
+    pub fn turn_to(&mut self, range: Range<u64>) {
+        let inner = &self.inner;
+        self.end = range.end.min(inner.size);
+        let pos = range.start.min(self.end);
+        let moved = block_of(pos) != block_of(self.pos);
+        let goes_on = pos == self.pos;
+        self.pos = pos;
+        let mut state = inner.lock();
+        let arrived = state.heading.as_ref().is_some_and(|heading| holds(heading, pos));
+        let waits = pos < self.end && !state.has(pos);
+        let cursor = state
+            .readers
+            .get_mut(&self.id)
+            .expect("a reader has a cursor until it is dropped");
+        cursor.pos = pos;
+        if !goes_on {
+            cursor.begun = pos;
+        }
+        cursor.waiting = waits.then(Instant::now);
+        let stays = arrived && cursor.leaving.take().is_some();
+        if moved || stays || waits {
+            inner.pump(&mut state);
+            inner.load_ahead(&mut state, pos);
+        }
+    }
+
+    /// Its player begins to read here. When that is where it was sent, it
+    /// needs so many seconds of `film` to go on.
+    pub fn begins(&self, film: f64) {
+        let mut state = self.inner.lock();
+        if std::mem::take(&mut state.unsure) {
+            self.inner.aspire(&mut state, self.id, film, false);
+        }
+    }
+
+    /// Its player runs dry, and had better pause until so many seconds of
+    /// `film` are here.
+    pub fn hold(&self, film: f64) {
+        self.inner.aspire(&mut self.inner.lock(), self.id, film, true);
+    }
+
+    /// Whether its player is sent elsewhere.
+    pub fn is_leaving(&self) -> bool {
+        let state = self.inner.lock();
+        state.readers.get(&self.id).is_some_and(|cursor| cursor.leaving.is_some())
+    }
+
+    fn take(&mut self) -> Result<Option<Bytes>> {
+        let inner = &self.inner;
+        let mut state = inner.lock();
+        state.refuses(self.id)?;
+        let block = block_of(self.pos);
+        let offset = (self.pos - start_of(block)) as usize;
+        let most = (self.end - self.pos).min(BLOCK) as usize;
+        let data = match state.blocks.get(&block) {
+            Some(Block::Full(data)) => {
+                Some(data.slice(offset..data.len().min(offset + most)))
+            }
+            Some(Block::Partial(data)) if data.len() > offset => {
+                let end = data.len().min(offset + most);
+                Some(Bytes::copy_from_slice(&data[offset..end]))
+            }
+            _ => None,
+        };
+        // It comes from the disk, not from the network.
+        let stored = data.is_none() && state.have.contains(block);
+        if stored {
+            inner.load(&mut state, block / PART);
+        }
+        let cursor = state
+            .readers
+            .get_mut(&self.id)
+            .expect("a reader has a cursor until it is dropped");
+        let Some(data) = data else {
+            let first = cursor.waiting.is_none() && !stored;
+            if first {
+                cursor.waiting = Some(Instant::now());
+                inner.pump(&mut state);
+            }
+            return Ok(None);
+        };
+        self.pos += data.len() as u64;
+        cursor.pos = self.pos;
+        let now = Instant::now();
+        cursor.taken = (cursor.taken(now) + data.len() as f64, now);
+        let waited = cursor.waiting.take().is_some();
+        // Its windows move on by whole blocks.
+        if waited || block_of(self.pos) != block {
+            inner.pump(&mut state);
+            inner.load_ahead(&mut state, self.pos);
+        }
+        Ok(Some(data))
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        let mut state = self.inner.lock();
+        let cursor = state.readers.remove(&self.id);
+        if let Some(cursor) = cursor
+            && cursor.role == Role::Player
+            && cursor.leaving.is_none()
+            && self.pos < self.inner.size
+        {
+            state.left.push((self.pos, Instant::now() + LEFT_FOR));
+        }
+        self.inner.pump(&mut state);
+    }
+}
+
+impl State {
+    fn id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id
+    }
+
+    /// Whether a reader can begin at `pos`. The first bytes of a block are
+    /// not enough: it would wait right after them.
+    fn has(&self, pos: u64) -> bool {
+        self.have.contains(block_of(pos))
+    }
+
+    /// Fails when a reader gets nothing any more.
+    fn refuses(&self, reader: u64) -> Result<()> {
+        if let Some(error) = &self.closed {
+            return Err(error.clone());
+        }
+        let plays = |cursor: &Cursor| cursor.role == Role::Player;
+        match self.let_go && self.readers.get(&reader).is_some_and(plays) {
+            true => Err(Error::Closed),
+            false => Ok(()),
+        }
+    }
+
+    /// How much of the film comes from where this player is: all of it, unless
+    /// picture and sound are stored far apart.
+    fn share(&self, cursor: &Cursor, now: Instant) -> f64 {
+        // Until they took something, one is as good as the other.
+        let taken = |cursor: &Cursor| cursor.taken(now) + 1.0;
+        let players = self.readers.values().filter(|cursor| cursor.plays());
+        (taken(cursor) / players.map(taken).sum::<f64>()).min(1.0)
+    }
+
+    /// Bytes a second the player uses up.
+    fn demand(&self) -> f64 {
+        self.pace.map_or(USUAL_DEMAND, |pace| pace.demand())
+    }
+
+    /// Bytes a second, over the last moments.
+    fn speed(&self, now: Instant) -> f64 {
+        let recent = self.arrivals.iter();
+        let recent = recent.filter(|(at, _)| now - *at < SPEED_OVER);
+        let bytes: u64 = recent.map(|(_, len)| len).sum();
+        bytes as f64 / SPEED_OVER.as_secs_f64()
+    }
+
+    /// Looks at what the line can do, while there is enough to do to tell.
+    fn measure(&mut self, now: Instant) {
+        let full = self.jobs.len() >= self.link.connections;
+        let long_enough = self
+            .arrivals
+            .front()
+            .is_some_and(|(at, _)| now - *at > SPEED_OVER.mul_f64(0.8));
+        if full && long_enough {
+            let speed = self.speed(now);
+            self.capacity = Some(match self.capacity {
+                Some(known) => known * 0.6 + speed * 0.4,
+                None => speed,
+            });
+        }
+    }
+
+    /// Has a request end at `end`, and leaves the blocks after it to others.
+    fn cut(&mut self, index: usize, end: u64) {
+        let job = &mut self.jobs[index];
+        let before = std::mem::replace(&mut job.end, end);
+        self.busy.remove_range(block_of(end)..blocks_to(before));
+    }
+
+    /// Ends a request and gives back the blocks it had not brought.
+    fn stop(&mut self, index: usize) {
+        let job = self.jobs.swap_remove(index);
+        job.abort.abort();
+        self.busy
+            .remove_range(block_of(job.next)..blocks_to(job.end));
+    }
+}
+
+impl Inner {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The bytes of a block: all are full but the file's last.
+    fn block_len(&self, block: u32) -> usize {
+        (self.size - start_of(block)).min(BLOCK) as usize
+    }
+
+    // --- What is wanted ---------------------------------------------------
+
+    fn windows(&self, state: &mut State, now: Instant) -> Vec<Window> {
+        state.left.retain(|(_, until)| now < *until);
+        state.aim.take_if(|(_, until)| now >= *until);
+        for cursor in state.readers.values_mut() {
+            cursor.leaving.take_if(|until| now >= *until);
+        }
+
+        let demand = state.demand();
+        let seconds = |seconds: f64| (demand * seconds / BLOCK as f64).ceil() as u32;
+        let mut windows = Vec::new();
+        let mut want = |need, pos: u64, blocks: u32| {
+            if pos < self.size {
+                let start = block_of(pos);
+                windows.push(Window {
+                    need,
+                    blocks: start..start.saturating_add(blocks),
+                });
+            }
+        };
+        for cursor in state.readers.values() {
+            // One that leaves notices once it got through with what it reads.
+            if cursor.leaving.is_some() && cursor.waiting.is_some() {
+                want(Need::Waiting, cursor.pos, 1);
+            }
+        }
+        let players = || state.readers.values().filter(|cursor| cursor.plays());
+        let goal = state.goal.as_ref().map(Goal::blocks);
+        if let Some(goal) = &goal
+            && let Some(missing) = state.have.next_clear(goal.clone())
+        {
+            want(Need::Goal, start_of(missing), goal.end - missing);
+        }
+        // A look never comes before a player that stands still, or soon will.
+        let mut starved = goal.is_some();
+        for cursor in players() {
+            let share = state.share(cursor, now);
+            let second = seconds(share);
+            if cursor.waiting.is_some() {
+                match &goal {
+                    None => want(Need::Waiting, cursor.pos, second.clamp(4, 64)),
+                    // What it needs to go on here is the goal, no less and no
+                    // more. It may need something else as well, as the sound
+                    // where that is stored elsewhere.
+                    Some(goal) => {
+                        let block = block_of(cursor.pos);
+                        let here = goal.start..goal.end + GOAL_NEAR;
+                        if !here.contains(&block) {
+                            want(Need::Waiting, cursor.pos, 1);
+                        }
+                    }
+                }
+            }
+            want(Need::Soon, cursor.pos, seconds(3.0 * share).max(8));
+            let ahead = self.read_ahead(state) as f64 * share;
+            want(Need::Ahead, cursor.pos, (ahead / BLOCK as f64) as u32);
+            let next = block_of(cursor.pos);
+            let next = next..(next + second).min(state.have.len());
+            starved |= cursor.waiting.is_some() || !state.have.contains_range(next);
+        }
+        let lookups = state.readers.values();
+        for cursor in lookups.filter(|cursor| cursor.role == Role::Lookup) {
+            let need = match cursor.waiting.is_some() && !starved {
+                false => Need::Soon,
+                // The place the user aims at counts as much as its picture,
+                // and more than one of a place they passed.
+                true if state.aim.is_some() => Need::Aim,
+                true => Need::Waiting,
+            };
+            // Most are after little, as the picture of a keyframe: the more
+            // it read, the more it is given ahead.
+            let read = block_of(cursor.pos) - block_of(cursor.begun);
+            let ahead = if read == 0 { 2 } else { read };
+            want(need, cursor.pos, ahead.min(4));
+        }
+        if let Some((range, _)) = &state.aim {
+            let blocks = blocks_to(range.end).saturating_sub(block_of(range.start));
+            want(Need::Aim, range.start, blocks.clamp(8, 256));
+        }
+        for (pos, _) in &state.left {
+            want(Need::Left, *pos, seconds(4.0).max(8));
+        }
+        if state.goal.is_some() {
+            // Anything else would only take the line from it.
+            windows.retain(|window| window.need <= Need::Goal);
+        }
+        windows.sort_by_key(|window| window.need);
+        windows
+    }
+
+    /// Bytes to have in hand in front of a player.
+    fn read_ahead(&self, state: &State) -> u64 {
+        let wanted = (state.demand() * self.config.ahead.as_secs_f64()) as u64;
+        let bounds = &self.config.ahead_bytes;
+        // More than half of what can be kept would push out what is about to
+        // be played.
+        let room = match &self.disk {
+            Some((disk, _)) => disk.budget() / 2,
+            None => self.config.memory / 2,
+        };
+        wanted.clamp(bounds.start, bounds.end).min(room).max(BLOCK)
+    }
+
+    /// Has a player get so many seconds of `film` before anything else, and
+    /// `pause` until then. Not when there is a goal it has not reached yet.
+    fn aspire(self: &Arc<Self>, state: &mut State, reader: u64, film: f64, pause: bool) {
+        let Some(pace) = state.pace.filter(|_| state.goal.is_none()) else {
+            return;
+        };
+        let cursor = &state.readers[&reader];
+        let bytes = pace.bitrate * film * state.share(cursor, Instant::now());
+        let range = cursor.pos..cursor.pos + bytes as u64;
+        state.goal = Some(Goal { range, pause });
+        self.judge(state);
+        self.pump(state);
+    }
+
+    /// Tells the player to pause, or to go on, when that has changed.
+    fn judge(&self, state: &mut State) {
+        let here = |goal: &mut Goal| {
+            let blocks = goal.blocks();
+            let end = blocks.end.min(state.have.len());
+            state.have.contains_range(blocks.start..end)
+        };
+        state.goal.take_if(here);
+        let held = state.goal.as_ref().is_some_and(|goal| goal.pause);
+        self.held
+            .send_if_modified(|was| std::mem::replace(was, held) != held);
+    }
+
+    // --- Requests ---------------------------------------------------------
+
+    /// Brings the requests under way in line with what is wanted now.
+    fn pump(self: &Arc<Self>, state: &mut State) {
+        if state.closed.is_some() {
+            return;
+        }
+        let now = Instant::now();
+        let windows = self.windows(state, now);
+        self.drop_unwanted(state, &windows);
+        self.help_waiting(state, now);
+        self.share_out(state, &windows);
+        if state.trouble.as_ref().is_some_and(|t| now < t.until) {
+            return;
+        }
+        self.serve_aim(state, &windows);
+        while let Some(next) = plan::next(&windows, &state.have, &state.busy, &state.link) {
+            if state.jobs.len() >= state.link.connections
+                && !self.make_way(state, &windows, next.need)
+            {
+                break;
+            }
+            self.fetch(state, next.blocks);
+        }
+    }
+
+    /// While the user holds the seek bar, one connection works for the place
+    /// they hold it at, even if a player stands still for want of data: they
+    /// are about to take it there.
+    fn serve_aim(self: &Arc<Self>, state: &mut State, windows: &[Window]) {
+        let Some(aim) = windows.iter().find(|window| window.need == Need::Aim) else {
+            return;
+        };
+        if state.link.connections < 2 || state.jobs.iter().any(|job| job.works_on(aim)) {
+            return;
+        }
+        let aim = std::slice::from_ref(aim);
+        if let Some(next) = plan::next(aim, &state.have, &state.busy, &state.link) {
+            if state.jobs.len() >= state.link.connections {
+                self.end_least_pressing(state, windows, |_| true);
+            }
+            self.fetch(state, next.blocks);
+        }
+    }
+
+    /// Stops requests for places nobody wants any more, as after a seek.
+    fn drop_unwanted(&self, state: &mut State, windows: &[Window]) {
+        for index in (0..state.jobs.len()).rev() {
+            let job = &state.jobs[index];
+            let wanted = windows.iter().any(|window| job.works_on(window));
+            // One about to finish leaves a connection that can be used again.
+            let finishing = job.first.is_some() && job.end - job.next <= BLOCK / 2;
+            if !wanted && !finishing {
+                state.stop(index);
+            }
+        }
+    }
+
+    /// Sees to it that what a player needs before it goes on, or a reader
+    /// waits for, is really on its way.
+    fn help_waiting(&self, state: &mut State, now: Instant) {
+        let readers = state.readers.values();
+        let mut waiting: Vec<u64> = readers
+            .filter(|cursor| cursor.waiting.is_some())
+            .map(|cursor| cursor.pos)
+            .collect();
+        if let Some(goal) = state.goal.as_ref().map(|goal| &goal.range) {
+            let jobs = state.jobs.iter();
+            let jobs = jobs.filter(|job| job.next < goal.end && goal.start < job.end);
+            waiting.extend(jobs.map(|job| job.next.max(goal.start)));
+        }
+        for pos in waiting {
+            let start = start_of(block_of(pos));
+            let Some(index) = state
+                .jobs
+                .iter()
+                .position(|job| job.next <= pos && start < job.end)
+            else {
+                continue;
+            };
+            // Where others go on, the line is not what is slow.
+            let others = state.jobs.iter().enumerate().filter(|(i, _)| *i != index);
+            let alone = others.map(|(_, job)| job.alive).all(|alive| now - alive > TICK);
+            let least = Duration::from_secs(if alone { 2 } else { 1 });
+            let patience = (state.link.delay * 6).max(least);
+            let job = &state.jobs[index];
+            if now - job.alive > patience {
+                // The connection has gone quiet: another may do better.
+                log::debug!("a request gave nothing for {patience:?}: asking again");
+                state.stop(index);
+            } else if start.saturating_sub(job.next) > state.link.catch_up() {
+                // It would get here, but asking for this place is faster.
+                state.cut(index, start);
+            }
+        }
+    }
+
+    /// Has every connection help with what a player stands still for. A long
+    /// stretch right in front of it, begun when there was time, would come on
+    /// one, and the others take the line from it with what is less pressing.
+    fn share_out(&self, state: &mut State, windows: &[Window]) {
+        if state.link.connections < 2 {
+            return;
+        }
+        // A goal is waited for as a whole.
+        let need = if state.goal.is_some() { Need::Goal } else { Need::Waiting };
+        for window in windows.iter().filter(|window| window.need == need) {
+            let Some(first) = state.have.next_clear(window.blocks.clone()) else {
+                continue;
+            };
+            let brings = |job: &Job| block_of(job.next) <= first && first < blocks_to(job.end);
+            let Some(index) = state.jobs.iter().position(brings) else {
+                continue;
+            };
+            let cut = start_of(first + plan::share(window, &state.link));
+            // The rest has to be worth another round trip.
+            if state.jobs[index].end >= cut + state.link.catch_up() {
+                state.cut(index, cut);
+            }
+        }
+    }
+
+    /// Ends the least pressing request to make way for `need`. `false` when
+    /// all of them matter as much.
+    fn make_way(&self, state: &mut State, windows: &[Window], need: Need) -> bool {
+        self.end_least_pressing(state, windows, |work| plan::gives_way(work, need))
+    }
+
+    /// Ends the least pressing of the requests that `may` end, by what they
+    /// are for. `false` when there is none.
+    fn end_least_pressing(
+        &self,
+        state: &mut State,
+        windows: &[Window],
+        may: impl Fn(Option<Need>) -> bool,
+    ) -> bool {
+        // The last one that works for the seek bar stays, see `serve_aim`.
+        let aim = windows.iter().find(|window| window.need == Need::Aim);
+        let mut aimed = (0..state.jobs.len())
+            .filter(|index| aim.is_some_and(|aim| state.jobs[*index].works_on(aim)));
+        let last_aimed = match (aimed.next(), aimed.next()) {
+            (Some(index), None) if state.link.connections > 1 => Some(index),
+            _ => None,
+        };
+        let victim = state
+            .jobs
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| Some(*index) != last_aimed)
+            .map(|(index, job)| (plan::need_for(windows, block_of(job.next)), job, index))
+            .filter(|(work, _, _)| may(*work))
+            // What nobody wants goes first, then what has most to go.
+            .max_by_key(|(work, job, _)| {
+                (work.map_or(u8::MAX, |work| work as u8), job.end - job.next)
+            })
+            .map(|(_, _, index)| index);
+        if let Some(index) = victim {
+            state.stop(index);
+        }
+        victim.is_some()
+    }
+
+    /// Asks for `blocks`, going on where an earlier request left the first.
+    fn fetch(self: &Arc<Self>, state: &mut State, blocks: Range<u32>) {
+        let begun = match state.blocks.get(&blocks.start) {
+            Some(Block::Partial(data)) => data.len() as u64,
+            _ => 0,
+        };
+        let range = start_of(blocks.start) + begun..start_of(blocks.end).min(self.size);
+        // Other blocks someone began are brought anew: one request, one piece.
+        for block in blocks.start + 1..blocks.end {
+            state.blocks.remove(&block);
+        }
+        log::trace!("asks for {} KiB at {}", (range.end - range.start) / 1024, range.start);
+        state.busy.insert_range(blocks);
+        self.spawn(state, range.clone(), move |inner, id| async move {
+            let asked = Instant::now();
+            let opened = inner.file.open(range.clone()).await?;
+            inner.check(&opened, range.start)?;
+            {
+                let mut state = inner.lock();
+                let delay = asked.elapsed();
+                state.link.delay = mix(state.link.delay.as_secs_f64(), delay.as_secs_f64());
+            }
+            inner.drain(id, opened.body).await
+        });
+    }
+
+    fn spawn<F>(
+        self: &Arc<Self>,
+        state: &mut State,
+        range: Range<u64>,
+        work: impl FnOnce(Arc<Inner>, u64) -> F,
+    ) where
+        F: Future<Output = Result<()>> + Send + 'static,
+    {
+        let id = state.id();
+        let work = work(self.clone(), id);
+        let inner = self.clone();
+        let task = self.runtime.spawn(async move {
+            let result = work.await;
+            inner.finish(id, result);
+        });
+        state.jobs.push(Job {
+            id,
+            next: range.start,
+            end: range.end,
+            first: None,
+            got: 0,
+            alive: Instant::now(),
+            abort: task.abort_handle(),
+        });
+    }
+
+    fn check(&self, opened: &Opened, start: u64) -> Result<()> {
+        if opened.info.size.is_some_and(|size| size != self.size)
+            || opened.info.tag.is_some() && opened.info.tag != self.info.tag
+        {
+            return Err(Error::Changed);
+        }
+        if opened.start != start {
+            return Err(Error::Protocol("the answer starts elsewhere".into()));
+        }
+        Ok(())
+    }
+
+    async fn drain(
+        self: &Arc<Self>,
+        id: u64,
+        mut body: BoxStream<'static, Result<Bytes>>,
+    ) -> Result<()> {
+        while let Some(data) = body.next().await {
+            if !self.receive(id, &data?) {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes in what a request brought. `false` when it need not go on.
+    fn receive(self: &Arc<Self>, id: u64, data: &[u8]) -> bool {
+        let mut guard = self.lock();
+        let state = &mut *guard;
+        let Some(job) = state.jobs.iter_mut().find(|job| job.id == id) else {
+            return false;
+        };
+        let now = Instant::now();
+        let len = (data.len() as u64).min(job.end - job.next);
+        let mut data = &data[..len as usize];
+        let mut pos = job.next;
+        job.first.get_or_insert(now);
+        job.alive = now;
+        job.next += len;
+        job.got += len;
+        let goes_on = job.next < job.end;
+        state.arrivals.push_back((now, len));
+        while state
+            .arrivals
+            .front()
+            .is_some_and(|(at, _)| now - *at > SPEED_OVER)
+        {
+            state.arrivals.pop_front();
+        }
+        // The server answers: whatever was wrong is over.
+        state.trouble = None;
+
+        while !data.is_empty() {
+            let block = block_of(pos);
+            let full = self.block_len(block);
+            let held = state
+                .blocks
+                .entry(block)
+                .or_insert_with(|| Block::Partial(Vec::with_capacity(full)));
+            let Block::Partial(bytes) = held else {
+                unreachable!("a request brings blocks that are missing");
+            };
+            debug_assert_eq!(start_of(block) + bytes.len() as u64, pos);
+            let (now, rest) = data.split_at(data.len().min(full - bytes.len()));
+            bytes.extend_from_slice(now);
+            pos += now.len() as u64;
+            data = rest;
+            if bytes.len() == full {
+                *held = Block::Full(Bytes::from(std::mem::take(bytes)));
+                state.have.insert(block);
+                state.busy.remove(block);
+                self.keep(state, block / PART);
+            }
+        }
+        self.judge(state);
+        self.trim(state);
+        drop(guard);
+        self.changed.notify_waiters();
+        goes_on
+    }
+
+    fn finish(self: &Arc<Self>, id: u64, result: Result<()>) {
+        let mut state = self.lock();
+        let Some(index) = state.jobs.iter().position(|job| job.id == id) else {
+            // It was stopped meanwhile.
+            return;
+        };
+        let now = Instant::now();
+        let job = &state.jobs[index];
+        let complete = job.next >= job.end;
+        if let Some(first) = job.first
+            && job.got >= BLOCK / 2
+        {
+            let took = (now - first).as_secs_f64().max(0.001);
+            state.link.speed = state.link.speed * 0.7 + job.got as f64 / took * 0.3;
+        }
+        state.stop(index);
+        match result {
+            Ok(()) if complete => {
+                state.link.connections = (state.link.connections + 1).min(state.most_connections);
+            }
+            Ok(()) => self.failed(&mut state, Error::Protocol("cut short".into()), now),
+            Err(error) => self.failed(&mut state, error, now),
+        }
+        self.pump(&mut state);
+        drop(state);
+        self.changed.notify_waiters();
+    }
+
+    fn failed(self: &Arc<Self>, state: &mut State, error: Error, now: Instant) {
+        log::debug!("a request failed: {error}");
+        if !error.is_transient() {
+            self.close(state, error);
+            return;
+        }
+        if error == Error::Busy {
+            // It said so: this server takes fewer requests at once.
+            state.most_connections = (state.most_connections / 2).max(1);
+        }
+        if !state.jobs.is_empty() {
+            state.link.connections = (state.link.connections - 1).max(1);
+        }
+        state.link.connections = state.link.connections.min(state.most_connections);
+        let (attempts, since) = match &state.trouble {
+            Some(trouble) => (trouble.attempts + 1, trouble.since),
+            None => (1, now),
+        };
+        if now - since > GIVE_UP {
+            self.close(state, error);
+            return;
+        }
+        let wait = Duration::from_millis(250 << (attempts - 1).min(5));
+        state.trouble = Some(Trouble {
+            error,
+            attempts,
+            since,
+            until: now + wait,
+        });
+        let inner = self.clone();
+        self.runtime.spawn(async move {
+            tokio::time::sleep(wait).await;
+            inner.pump(&mut inner.lock());
+        });
+    }
+
+    fn close(&self, state: &mut State, error: Error) {
+        while !state.jobs.is_empty() {
+            state.stop(0);
+        }
+        state.blocks.clear();
+        state.closed.get_or_insert(error);
+        state.goal = None;
+        self.judge(state);
+        self.changed.notify_waiters();
+    }
+
+    // --- Memory and disk --------------------------------------------------
+
+    /// Puts a part on the disk once all of it is here.
+    fn keep(self: &Arc<Self>, state: &mut State, part: u32) {
+        let Some((disk, key)) = &self.disk else {
+            return;
+        };
+        if state.stored.contains(part) || state.storing.contains(&part) {
+            return;
+        }
+        let blocks = part * PART..((part + 1) * PART).min(state.have.len());
+        let mut data = Vec::with_capacity(blocks.len());
+        for block in blocks.clone() {
+            match state.blocks.get(&block) {
+                Some(Block::Full(bytes)) => data.push(bytes.clone()),
+                _ => return,
+            }
+        }
+        state.storing.insert(part);
+        let (disk, key) = (disk.clone(), *key);
+        let inner = self.clone();
+        self.runtime.spawn_blocking(move || {
+            let written = disk.write(key, part, &data.concat());
+            let mut state = inner.lock();
+            state.storing.remove(&part);
+            match written {
+                Ok(()) => {
+                    state.stored.insert(part);
+                    // Memory may have let go of some of them meanwhile.
+                    state.have.insert_range(blocks);
+                }
+                Err(error) => log::debug!("a part was not kept: {error}"),
+            }
+        });
+    }
+
+    /// Reads a part back from the disk.
+    fn load(self: &Arc<Self>, state: &mut State, part: u32) {
+        let Some((disk, key)) = &self.disk else {
+            return;
+        };
+        if !state.stored.contains(part) || !state.loading.insert(part) {
+            return;
+        }
+        let blocks = part * PART..((part + 1) * PART).min(state.have.len());
+        let start = start_of(blocks.start);
+        let len = start_of(blocks.end).min(self.size) - start;
+        let (disk, key) = (disk.clone(), *key);
+        let inner = self.clone();
+        self.runtime.spawn_blocking(move || {
+            let read = disk.read(key, part, len).map(Bytes::from);
+            let mut state = inner.lock();
+            state.loading.remove(&part);
+            if state.closed.is_some() {
+                return;
+            }
+            match read {
+                Ok(data) => {
+                    for block in blocks {
+                        let from = (start_of(block) - start) as usize;
+                        let to = from + inner.block_len(block);
+                        state
+                            .blocks
+                            .insert(block, Block::Full(data.slice(from..to)));
+                    }
+                    inner.trim(&mut state);
+                }
+                Err(error) => {
+                    // The system cleaned up: it has to come over the network.
+                    log::debug!("a part is gone from the cache: {error}");
+                    state.stored.remove(part);
+                    for block in blocks {
+                        if !matches!(state.blocks.get(&block), Some(Block::Full(_))) {
+                            state.have.remove(block);
+                        }
+                    }
+                    inner.pump(&mut state);
+                }
+            }
+            drop(state);
+            inner.changed.notify_waiters();
+        });
+    }
+
+    /// Has the next stored part in memory by the time a reader gets there.
+    fn load_ahead(self: &Arc<Self>, state: &mut State, pos: u64) {
+        let next = (block_of(pos) / PART + 1) * PART;
+        if next < state.have.len() && !state.blocks.contains_key(&next) {
+            self.load(state, next / PART);
+        }
+    }
+
+    /// Lets go of blocks beyond the memory allowed: first what is far behind
+    /// the readers, then what is far ahead.
+    fn trim(&self, state: &mut State) {
+        let most = (self.config.memory / BLOCK).max(PART as u64 * 2) as usize;
+        if state.blocks.len() <= most {
+            return;
+        }
+        let places: Vec<u32> = state
+            .readers
+            .values()
+            .map(|cursor| block_of(cursor.pos))
+            .chain(state.left.iter().map(|(pos, _)| block_of(*pos)))
+            .collect();
+        let distance = |block: u32| {
+            let from = |place: &u32| match block.checked_sub(*place) {
+                Some(ahead) => ahead,
+                // What was played may be wanted again, but not as likely.
+                None => (*place - block).saturating_mul(4),
+            };
+            places.iter().map(from).min().unwrap_or(0)
+        };
+        let mut blocks: Vec<(u32, u32)> = state
+            .blocks
+            .keys()
+            .filter(|block| !state.busy.contains(**block))
+            .map(|block| (distance(*block), *block))
+            .collect();
+        blocks.sort_unstable_by(|a, b| b.cmp(a));
+        let excess = state.blocks.len() - most * 9 / 10;
+        for (_, block) in blocks.into_iter().take(excess) {
+            state.blocks.remove(&block);
+            if !state.stored.contains(block / PART) {
+                state.have.remove(block);
+            }
+        }
+    }
+}
+
+/// Old and new, leaning towards the old.
+fn mix(old: f64, new: f64) -> Duration {
+    Duration::from_secs_f64(old * 0.7 + new * 0.3)
+}
+
+fn block_of(pos: u64) -> u32 {
+    (pos / BLOCK) as u32
+}
+
+/// The number of blocks up to `end`.
+fn blocks_to(end: u64) -> u32 {
+    end.div_ceil(BLOCK) as u32
+}
+
+fn start_of(block: u32) -> u64 {
+    u64::from(block) * BLOCK
+}
+
+/// Whether the block of `pos` is one of those `range` touches.
+fn holds(range: &Range<u64>, pos: u64) -> bool {
+    (block_of(range.start)..blocks_to(range.end)).contains(&block_of(pos))
+}

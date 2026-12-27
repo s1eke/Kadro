@@ -1,0 +1,302 @@
+//! The crate as the app uses it: a WebDAV folder, a file in it, and a player
+//! that reads the address it is given.
+
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+use kadro_origin::{Conditions, Files, LoginKind, Origin, PASSWORD, USER, made};
+use kadro_stream::{Access, Config, Dav, Error, Http, HttpFile, Playing, Role, Streams};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpStream,
+    time::sleep,
+};
+
+const MIB: u64 = 1024 * 1024;
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("kadro-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Folder(path)
+    }
+
+    fn write(&self, path: impl AsRef<Path>, data: &[u8]) {
+        let path = self.0.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, data).unwrap();
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Reads `len` bytes at `start` as a player would: status and body.
+async fn get(url: &str, start: u64, len: u64) -> (u16, Vec<u8>) {
+    let rest = url.strip_prefix("http://").unwrap();
+    let (host, path) = rest.split_once('/').unwrap();
+    let mut line = TcpStream::connect(host).await.unwrap();
+    let end = start + len - 1;
+    let request = format!(
+        "GET /{path} HTTP/1.1\r\nHost: {host}\r\nRange: bytes={start}-{end}\r\nConnection: close\r\n\r\n"
+    );
+    line.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = Vec::new();
+    line.read_to_end(&mut answer).await.unwrap();
+    let split = answer.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let head = String::from_utf8_lossy(&answer[..split]).into_owned();
+    let status = head[9..12].parse().unwrap();
+    (status, answer[split + 4..].to_vec())
+}
+
+fn url_file(origin: &Origin, path: &str) -> HttpFile {
+    let url = origin.url(path).parse().unwrap();
+    HttpFile::new(Http::new().unwrap(), url, Access::default()).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn browses_and_plays_from_a_webdav_server() {
+    let folder = Folder::new("dav");
+    let film: Vec<u8> = (0..3 * MIB).map(|i| (i % 251) as u8).collect();
+    folder.write("电影/第 1 季/Tom & Jerry [1080p] #1.mkv", &film);
+    folder.write("电影/第 1 季/Tom & Jerry [1080p] #1.zh.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHi\n");
+    folder.write("100% real?.mp4", b"x");
+    for login in [LoginKind::Basic, LoginKind::Digest] {
+        let conditions = Conditions {
+            login: Some(login),
+            ..Conditions::default()
+        };
+        let origin = Origin::start(Files::Folder(folder.0.clone()), conditions).await;
+        let http = Http::new().unwrap();
+        let address = origin.url("/");
+
+        let stranger = Dav::new(http.clone(), &address, Access::default()).unwrap();
+        assert_eq!(stranger.list("/").await, Err(Error::Unauthorized));
+
+        let access = Access::with_login(USER, PASSWORD);
+        let dav = Dav::new(http, &address, access).unwrap();
+        let mut top = dav.list(dav.root()).await.unwrap();
+        top.sort_by_key(|entry| !entry.folder);
+        assert_eq!(top.len(), 2, "{top:?}");
+        assert_eq!((top[0].name.as_str(), top[0].folder), ("电影", true));
+        assert_eq!((top[1].name.as_str(), top[1].size), ("100% real?.mp4", Some(1)));
+        assert!(top[1].modified.unwrap() > 1_700_000_000_000);
+
+        let season = dav.list(&top[0].path).await.unwrap();
+        assert_eq!(season[0].name, "第 1 季");
+        let files = dav.list(&season[0].path).await.unwrap();
+        let named = |end: &str| files.iter().find(|file| file.name.ends_with(end)).unwrap();
+        let subtitle = dav.read(&named(".srt").path, 1000).await.unwrap();
+        assert!(subtitle.ends_with(b"Hi\n"));
+        assert!(dav.read(&named(".srt").path, 10).await.is_err());
+
+        let streams = Streams::start(None, 0).await.unwrap();
+        let file = dav.file(&named(".mkv").path).unwrap();
+        let ready = streams.open(file, None, Config::default()).await.unwrap();
+        assert!(ready.cached);
+        assert_eq!(ready.name.as_deref(), Some("Tom & Jerry [1080p] #1.mkv"));
+        assert_eq!(ready.size, Some(3 * MIB));
+        let (status, data) = get(&ready.url, 2 * MIB, 1000).await;
+        assert_eq!(status, 206);
+        assert!(data == film[2 * MIB as usize..][..1000]);
+
+        streams.close(ready.id);
+        assert_eq!(get(&ready.url, 0, 10).await.0, 404);
+        assert_eq!(streams.progress(ready.id, 0.0), None);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tells_progress_on_the_clock_of_the_player() {
+    // 100 s at 1 MiB a second, over a line that carries 2 MiB a second.
+    let origin = Origin::start(
+        Files::one("/a.mkv", 100 * MIB),
+        Conditions {
+            total: Some(2 * MIB),
+            ..Conditions::default()
+        },
+    )
+    .await;
+    let streams = Streams::start(None, 0).await.unwrap();
+    let ready = streams
+        .open(url_file(&origin, "/a.mkv"), Some("名字".into()), Config::default())
+        .await
+        .unwrap();
+    assert_eq!(ready.name.as_deref(), Some("名字"));
+    let playing = Playing {
+        time: 0.0,
+        rate: 1.0,
+        duration: 100.0,
+    };
+    streams.playing(ready.id, playing);
+    let url = ready.url.clone();
+    let player = tokio::spawn(async move { get(&url, 0, 100 * MIB).await });
+    sleep(Duration::from_secs(5)).await;
+
+    let progress = streams.progress(ready.id, 0.0).unwrap();
+    let first = &progress.buffered[0];
+    assert_eq!(first.start, 0.0);
+    assert!((6.0..13.0).contains(&first.end), "{progress:?}");
+    assert!((1.5e6..2.6e6).contains(&progress.speed), "{progress:?}");
+    // Twice the bitrate comes in: 2× is what this line can play.
+    let fastest = progress.fastest.expect("measured by now");
+    assert!((1.6..2.4).contains(&fastest), "{progress:?}");
+    assert_eq!((progress.trouble, progress.failed), (None, None));
+
+    // Dragged to 0:50, the place is there before the player asks.
+    streams.aim(ready.id, Some(50.0));
+    sleep(Duration::from_millis(1500)).await;
+    let progress = streams.progress(ready.id, 0.0).unwrap();
+    assert!(
+        progress.buffered.iter().any(|time| time.start <= 50.0 && time.end > 50.0),
+        "{progress:?}"
+    );
+    let (_, data) = get(&ready.url, 50 * MIB, 1000).await;
+    assert!(data == made(50 * MIB..50 * MIB + 1000));
+    streams.close(ready.id);
+    player.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn leaves_playlists_to_the_player_and_refuses_pages() {
+    let folder = Folder::new("kinds");
+    folder.write("live.m3u8", b"#EXTM3U\n#EXTINF:4,\na.ts\n");
+    folder.write("page.html", b"<!doctype html><title>Log in</title>");
+    folder.write("a.mp4", &[7; 5000]);
+    let origin = Origin::start(Files::Folder(folder.0.clone()), Conditions::default()).await;
+    let streams = Streams::start(None, 0).await.unwrap();
+    let live = streams.open(url_file(&origin, "/live.m3u8"), None, Config::default());
+    let live = live.await.unwrap();
+    assert!(!live.cached);
+    assert_eq!(live.url, origin.url("/live.m3u8"));
+    let page = streams.open(url_file(&origin, "/page.html"), None, Config::default());
+    assert_eq!(page.await, Err(Error::NotMedia));
+
+    // Without ranges, the player gets the file from the start on.
+    origin.change(|conditions| conditions.no_ranges = true);
+    let plain = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());
+    let plain = plain.await.unwrap();
+    assert!(!plain.cached);
+    assert!(plain.url.starts_with("http://127.0.0.1:"));
+    let (_, data) = get(&plain.url, 0, 5000).await;
+    assert_eq!(data.len(), 5000);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_fetches_little_more_than_it_reads() {
+    let origin = Origin::start(Files::one("/a.mkv", 100 * MIB), Conditions::default()).await;
+    let streams = Streams::start(None, 0).await.unwrap();
+    let ready = streams.open(url_file(&origin, "/a.mkv"), None, Config::default());
+    let ready = ready.await.unwrap();
+    // What opening the file and reading its index took.
+    sleep(Duration::from_millis(500)).await;
+    let before = origin.sent();
+    let look = streams.look(ready.id).unwrap();
+    let (status, data) = get(&look, 50 * MIB, 1000).await;
+    assert_eq!(status, 206);
+    assert!(data == made(50 * MIB..50 * MIB + 1000));
+    sleep(Duration::from_millis(500)).await;
+    let sent = origin.sent() - before;
+    assert!(sent <= MIB, "{sent} bytes for a look");
+    streams.close(ready.id);
+    assert_eq!(streams.look(ready.id), None);
+}
+
+/// An MP4 of `seconds` with ten frames a second of `frame` bytes each, and a
+/// keyframe every `gop` seconds.
+fn film(seconds: u32, gop: u32, frame: u32) -> Vec<u8> {
+    fn atom(kind: &[u8; 4], parts: &[&[u8]]) -> Vec<u8> {
+        let data = parts.concat();
+        [&(data.len() as u32 + 8).to_be_bytes()[..], kind, &data].concat()
+    }
+    fn numbers(numbers: impl IntoIterator<Item = u32>) -> Vec<u8> {
+        numbers.into_iter().flat_map(u32::to_be_bytes).collect()
+    }
+    let head = |media: u32| {
+        let keyframes = seconds.div_ceil(gop);
+        let tables = [
+            atom(b"stts", &[&numbers([0, 1, seconds * 10, 1])]),
+            atom(b"stss", &[&numbers([0, keyframes]), &numbers((0..keyframes).map(|n| n * gop * 10 + 1))]),
+            // Every second is a chunk.
+            atom(b"stsc", &[&numbers([0, 1, 1, 10, 1])]),
+            atom(b"stsz", &[&numbers([0, frame, seconds * 10])]),
+            atom(b"stco", &[&numbers([0, seconds]), &numbers((0..seconds).map(|n| media + n * 10 * frame))]),
+        ];
+        let minf = atom(b"minf", &[&atom(b"stbl", &[&tables.concat()])]);
+        let hdlr = atom(b"hdlr", &[&numbers([0, 0]), b"vide", &[0; 12]]);
+        let mdhd = atom(b"mdhd", &[&numbers([0, 0, 0, 10, seconds * 10, 0])]);
+        let trak = atom(b"trak", &[&atom(b"mdia", &[&mdhd, &hdlr, &minf])]);
+        let mvhd = atom(b"mvhd", &[&numbers([0, 0, 0, 1000, seconds * 1000]), &[0; 80]]);
+        [atom(b"ftyp", &[b"isom\0\0\0\0"]), atom(b"moov", &[&mvhd, &trak])].concat()
+    };
+    let media = head(0).len() as u32 + 8;
+    let mut film = head(media);
+    film.extend((seconds * 10 * frame + 8).to_be_bytes());
+    film.extend(b"mdat");
+    film.resize((media + seconds * 10 * frame) as usize, 7);
+    film
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn goes_to_the_keyframe_where_the_rest_would_take_long() {
+    // 200 KB a second, a keyframe every ten.
+    let folder = Folder::new("landing");
+    folder.write("a.mp4", &film(120, 10, 20_000));
+    let slow = Conditions {
+        total: Some(1_000_000),
+        ..Conditions::default()
+    };
+    let origin = Origin::start(Files::Folder(folder.0.clone()), slow).await;
+    let streams = Streams::start(None, 0).await.unwrap();
+    let ready = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());
+    let id = ready.await.unwrap().id;
+    assert_eq!(streams.frame_rate(id).await, Some(10.0));
+    // Nothing is known about the line yet: as exact as can be.
+    assert_eq!(streams.landing(id, 78.0, 10.0), 78.0);
+
+    let mut file = streams.descriptor(id, Role::Player).unwrap();
+    file.read(0, &mut vec![0; 2 * MIB as usize]).await.unwrap();
+    let near = |time: f64, slack: f64, to: f64| {
+        let landing = streams.landing(id, time, slack);
+        assert!((landing - to).abs() < 0.01, "{time} leads to {landing}");
+    };
+    // What is between it and the keyframe before would take a second to come.
+    near(74.0, 10.0, 70.0);
+    near(78.0, 10.0, 80.0);
+    // Less than that is given, the way is short, or all is here.
+    near(74.0, 3.0, 74.0);
+    near(78.0, 1.0, 78.0);
+    near(70.5, 10.0, 70.5);
+    near(5.0, 10.0, 5.0);
+
+    // At a keyframe the player begins as soon as it has what it reads. The
+    // line is there for that alone.
+    let mut held = streams.held(id).unwrap();
+    let second = |n: u64| n * 200_000 + 5_000;
+    let mut film = vec![0; 1_000_000];
+    let begun = Instant::now();
+    streams.go(id, streams.landing(id, 74.0, 10.0));
+    assert!(!*held.borrow());
+    file.read(second(70), &mut film[..200_000]).await.unwrap();
+    assert!(begun.elapsed() < Duration::from_millis(700), "{:?}", begun.elapsed());
+
+    // Further on it pauses until all from the keyframe on is here, and what
+    // it begins with.
+    let begun = Instant::now();
+    streams.go(id, 94.0);
+    assert!(*held.borrow_and_update());
+    held.changed().await.unwrap();
+    assert!(!*held.borrow());
+    assert!(begun.elapsed() < Duration::from_millis(1800), "{:?}", begun.elapsed());
+    let begun = Instant::now();
+    file.read(second(90), &mut film).await.unwrap();
+    assert!(begun.elapsed() < Duration::from_millis(100), "{:?}", begun.elapsed());
+}

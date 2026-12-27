@@ -1,0 +1,24 @@
+# Kadro's Rust workspace: the core every platform shares, and the crate that
+# hands it to the app's TSX (app/ext/kadro-native).
+#
+# `nsh` builds the app itself from a workspace it generates in app/.nsh/rust,
+# which depends on kadro-native by path. This one is for working on the core:
+# `cargo test`, `cargo clippy`, rust-analyzer.
+[workspace]
+resolver = "3"
+members = ["crates/*", "app/ext/kadro-native"]
+exclude = ["app/.nsh"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "Apache-2.0"
+publish = false
+
+[workspace.lints.rust]
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"

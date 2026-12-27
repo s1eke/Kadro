@@ -1,0 +1,75 @@
+// The app: starts the core, then shows the shell, with the player over it.
+import "./assets/fonts/MartianMono-CnMd.ttf";
+import "./assets/fonts/MartianMono-CnRg.ttf";
+import { System } from "kadro-native";
+import { effect, lifecycle, mount, platform, setColorScheme, View } from "nsh";
+import { NavStack } from "nsh/base";
+import { Application, Window } from "nsh/desktop";
+import { setLocale, t } from "nsh/i18n";
+import { root } from "./src/nav";
+import { PlayerPage } from "./src/player/PlayerPage";
+import { playerShown } from "./src/player/queue";
+import { Forms } from "./src/shell/Forms";
+import { Shell } from "./src/shell/Shell";
+import { broken, start, started } from "./src/store/library";
+import { playHandedOver, playPaths } from "./src/store/open";
+import { settings } from "./src/store/settings";
+import { Questions } from "./src/ui/dialog";
+import { Failed } from "./src/ui/state";
+import { Notices } from "./src/ui/toast";
+import { useTouchSizes } from "./src/ui/touch";
+
+useTouchSizes();
+void start();
+
+function App() {
+  // The lights go out for a film.
+  effect(() => {
+    const scheme = playerShown() ? "dark" : settings.appearance();
+    queueMicrotask(() => setColorScheme(scheme));
+  });
+  let chosen = false;
+  effect(() => {
+    const language = settings.language();
+    if (language === "system" && !chosen) return;
+    chosen = true;
+    queueMicrotask(() => setLocale(language === "system" ? null : language));
+  });
+  // A phone may have closed the door behind which streams are served.
+  effect(() => {
+    if (lifecycle() === "active" && started()) void System.revive().catch(() => {});
+  });
+  effect(() => {
+    if (started()) return Application.on("openFiles", ({ paths }) => void playPaths(paths));
+  });
+  effect(() => {
+    if (platform.os === "android" && lifecycle() === "active" && started()) void playHandedOver();
+  });
+  return (
+    <View class="flex-1 bg-background text-body text-foreground">
+      <If when={started()} else={<Beginning />}>
+        <NavStack state={root} class="flex-1">
+          {(route) => (route.name === "player" ? <PlayerPage /> : <Shell />)}
+        </NavStack>
+        <Forms />
+        <Questions />
+      </If>
+      <Notices />
+    </View>
+  );
+}
+
+/** Before the library is open there is nothing to show, unless it will not open. */
+function Beginning() {
+  return (
+    <If when={broken()}>
+      {(error) => <Failed error={error()} title={t("state.noStart")} onRetry={() => void start()} />}
+    </If>
+  );
+}
+
+mount(() => (
+  <Window id="main" restoreBounds>
+    {App}
+  </Window>
+));

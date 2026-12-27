@@ -1,0 +1,24 @@
+// The forms anything may open. The shell shows them (`shell/Forms.tsx`).
+import type { Source } from "kadro-native";
+import { signal } from "nsh";
+
+export interface NameAsk {
+  title: string;
+  action: string;
+  value: string;
+  answer: (name: string | null) => void;
+}
+
+export const nameAsk = signal<NameAsk | null>(null);
+
+/** Asks for a name. `null` when the user thought better of it. */
+export function askName(ask: Omit<NameAsk, "answer">): Promise<string | null> {
+  nameAsk()?.answer(null);
+  return new Promise((answer) => nameAsk.set({ ...ask, answer }));
+}
+
+/** The form for a server: a new one, or `server` to change. */
+export const serverAsk = signal<{ server?: Source } | null>(null);
+
+/** The form for an address to play. */
+export const addressAsk = signal(false);

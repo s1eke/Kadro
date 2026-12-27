@@ -1,0 +1,148 @@
+// Films of many frames: a strip to pull through, and a proof sheet.
+import { computed, type JSX, List, Scroll, type ScrollRef, signal, View } from "nsh";
+import { t } from "nsh/i18n";
+import { inset } from "./page";
+import { Button } from "./button";
+import { Blank, Frame, type FrameProps } from "./film";
+import { ContextMenu, type Entry } from "./menu";
+
+export interface Shot extends FrameProps {
+  entries?: () => Entry[];
+}
+
+/** What lies on the film, and how one of it looks. That is asked for what is in view only: pictures cost. */
+interface Shots<T> {
+  each: readonly T[];
+  keyOf: (item: T) => string;
+  shotOf: (item: T, index: number) => Shot;
+}
+
+/** From one picture to the next on a strip, and how high its film is. */
+const PITCH = 252;
+const filmHeight = (pitch: number) => Math.round(((pitch - 12) * 9) / 16) + 50;
+
+function ShotFrame<T>(props: { item: T; index: number; shotOf: Shots<T>["shotOf"]; pitch: number }) {
+  const shot = computed(() => props.shotOf(props.item, props.index));
+  return (
+    <ContextMenu entries={() => shot().entries?.() ?? []}>
+      <Frame {...shot()} width={props.pitch} />
+    </ContextMenu>
+  );
+}
+
+/** One strip, to pull sideways. `aside` gets the buttons that pull it. */
+export function useStrip() {
+  let scroll: ScrollRef | undefined;
+  let width = 0;
+  let at = 0;
+  const more = signal({ before: false, after: false });
+  let content = 0;
+  const look = () => more.set({ before: at > 4, after: at + width < content - 4 });
+  const pull = (by: number) =>
+    scroll?.scrollTo({ x: Math.max(0, at + by * Math.max(PITCH, Math.floor(width / PITCH - 0.4) * PITCH)), animated: true });
+
+  const Buttons = () => (
+    <If when={more().before || more().after}>
+      <View class="flex-row gap-1">
+        <Button
+          kind="ghost"
+          icon="chevron-left"
+          label={t("strip.back")}
+          disabled={!more().before}
+          onPress={() => pull(-1)}
+        />
+        <Button
+          kind="ghost"
+          icon="chevron-right"
+          label={t("strip.on")}
+          disabled={!more().after}
+          onPress={() => pull(1)}
+        />
+      </View>
+    </If>
+  );
+
+  const Strip = <T,>(props: Shots<T>) => (
+    <Scroll
+      horizontal
+      scrollbar={false}
+      class="grow-0"
+      contentClass="min-w-full flex-row items-start"
+      ref={(node) => (scroll = node)}
+      onLayout={({ bounds }) => {
+        width = bounds.size.width;
+        look();
+      }}
+      onScroll={(event) => {
+        at = event.offset.x;
+        content = event.contentSize.width;
+        look();
+      }}
+    >
+      <Blank from="end" style={{ width: inset() - 6, height: filmHeight(PITCH) }} />
+      <Each of={props.each} key={(item) => props.keyOf(item)}>
+        {(item, index) => <ShotFrame item={item()} index={index()} shotOf={props.shotOf} pitch={PITCH} />}
+      </Each>
+      <View
+        class="flex-1"
+        style={{ minWidth: inset() - 6 }}
+        onLayout={({ bounds }) => {
+          content = bounds.origin.x + bounds.size.width;
+          look();
+        }}
+      >
+        <Blank style={{ height: filmHeight(PITCH) }} />
+      </View>
+    </Scroll>
+  );
+
+  return { Strip, Buttons };
+}
+
+/** Films laid under one another, as on a photographer's proof sheet. */
+export function Proof<T>(
+  props: Shots<T> & {
+    /** It lies in a page that scrolls. */
+    inPage?: boolean;
+    header?: JSX.Element;
+    empty?: JSX.Element;
+  },
+) {
+  const width = signal(0);
+  const columns = () => Math.max(1, Math.round((width() - inset() * 2 + 12) / (width() < 640 ? 190 : PITCH)));
+  const pitch = () => Math.floor((width() - inset() * 2 + 12) / columns());
+  const rows = () => {
+    if (width() === 0) return [];
+    const across = columns();
+    const rows: { start: number; items: readonly T[] }[] = [];
+    for (let start = 0; start < props.each.length; start += across) {
+      rows.push({ start, items: props.each.slice(start, start + across) });
+    }
+    return rows;
+  };
+  return (
+    <List
+      class={props.inPage ? "" : "flex-1"}
+      viewport={props.inPage ? "parent" : "own"}
+      each={rows()}
+      keyExtractor={(row) => props.keyOf(row.items[0]!)}
+      estimatedItemSize={filmHeight(PITCH) + 72}
+      header={props.header}
+      empty={props.empty}
+      onLayout={({ bounds }) => width.set(bounds.size.width)}
+      contentStyle={{ paddingBottom: 24 }}
+    >
+      {(row) => (
+        <View class="flex-row items-start pb-6">
+          <Blank from="end" style={{ width: inset() - 6, height: filmHeight(pitch()) }} />
+          <Each of={row().items} key={(item) => props.keyOf(item)}>
+            {(item, index) => (
+              <ShotFrame item={item()} index={row().start + index()} shotOf={props.shotOf} pitch={pitch()} />
+            )}
+          </Each>
+          <Blank class="flex-1" style={{ height: filmHeight(pitch()) }} />
+        </View>
+      )}
+    </List>
+  );
+}

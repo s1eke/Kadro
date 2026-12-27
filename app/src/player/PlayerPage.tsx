@@ -1,0 +1,326 @@
+// The dark room: the picture on the whole window, the rest over it only while
+// it is needed.
+import {
+  cleanup,
+  computed,
+  effect,
+  keymap,
+  MediaSession,
+  platform,
+  safeArea,
+  signal,
+  Text,
+  Video,
+  View,
+  windowSize,
+} from "nsh";
+import { NavPage } from "nsh/base";
+import { t } from "nsh/i18n";
+import { root, touch } from "../nav";
+import { bytes, clock, speed } from "../store/format";
+import { serverAsk } from "../store/asks";
+import { keyOf, markOf, servers, stillOf } from "../store/library";
+import { pathsOf, playPaths } from "../store/open";
+import { settings } from "../store/settings";
+import { Busy } from "../ui/busy";
+import { Button } from "../ui/button";
+import { Leader, Still } from "../ui/film";
+import { Icon } from "../ui/icon";
+import { ContextMenu } from "../ui/menu";
+import { Failed } from "../ui/state";
+import { say } from "../ui/toast";
+import { BOTTOM, fade, LowerBand, type PlayerParts, ThumbControls, TOP, UpperBand } from "./Controls";
+import { CueLayer } from "./Cues";
+import { createCommands } from "./commands";
+import { KEYS } from "./keys";
+import { fitted } from "./picture";
+import { QueueStrip } from "./QueuePanel";
+import { at, following, jump, playerShown, queue } from "./queue";
+import { createSession, type Session, speedIsOurs } from "./session";
+import { createStage } from "./stage";
+import { createSubtitles } from "./subtitles";
+import { Surface } from "./Surface";
+
+export function PlayerPage() {
+  const session = createSession(playerShown);
+  const stage = createStage(session);
+  const subtitles = createSubtitles(session);
+  const commands = createCommands(session, stage, subtitles);
+  const parts: PlayerParts = { session, stage, commands, subtitles };
+
+  for (const { of } of KEYS) {
+    for (const { command, keys, repeat } of of) {
+      for (const key of keys) {
+        keymap.bind(key, commands.run[command], { when: "notEditing", overFocused: "pointer", repeat });
+      }
+    }
+  }
+  cleanup(() => stage.setFull(false));
+  useMediaKeys(session);
+
+  // Where it goes on, and the way back to the start.
+  effect(() => {
+    const from = session.resumed();
+    if (from === null) return;
+    queueMicrotask(() =>
+      say(t("player.resumed", { time: clock(from, session.duration()) }), {
+        action: { text: t("action.restart"), run: commands.run.restart },
+      }),
+    );
+  });
+
+  const title = () => session.opened()?.media.title ?? session.item()?.title ?? "";
+  const picture = computed(() => fitted(session.size() ?? { width: 16, height: 9 }, windowSize(), stage.filling()));
+  const room = () => ({ left: 0, top: 0, ...windowSize() });
+  /** What of the lower edge the controls cover. */
+  const clear = () => (stage.shown() ? BOTTOM + safeArea().bottom + 12 : touch ? safeArea().bottom : 0);
+
+  async function dropped(uris: readonly string[]) {
+    const paths = pathsOf(uris);
+    // One file is a subtitle, or a video.
+    if (paths.length === 1 && (await subtitles.add(paths[0]!))) return;
+    void playPaths(paths);
+  }
+
+  return (
+    <NavPage
+      testID="player"
+      headerVisible={false}
+      animation="shared"
+      class="flex-1 bg-black"
+      statusBar={{ hidden: touch && !stage.shown(), foreground: "light" }}
+      ios={{ supportedOrientations: stage.turned() ? ["landscape"] : undefined }}
+      android={{ supportedOrientations: stage.turned() ? ["landscape"] : undefined }}
+      // A finger across the picture looks for a place. And while NSH 0.11.1 shows the page below under a
+      // back gesture, a stack in there takes the press: Android's back would leave a folder nobody sees.
+      popOnSwipe={false}
+      popOnBack={!stage.full() && stage.panel() === null}
+      onBackPress={() => {
+        if (stage.panel() !== null) stage.panel.set(null);
+        else if (stage.full()) stage.setFull(false);
+      }}
+    >
+      <View
+        class={`flex-1 overflow-hidden bg-black ${stage.shown() || touch ? "" : "cursor-none"}`}
+        onMouseMove={(event) => stage.moved(event.pagePosition)}
+        onMouseLeave={stage.sleep}
+        onFileDrop={({ uris }) => void dropped(uris)}
+      >
+        <ContextMenu entries={commands.menu} disabled={touch} class="absolute inset-0">
+          <Surface {...parts} />
+        </ContextMenu>
+        <View class="pointer-events-none absolute" style={picture()}>
+          <Picture session={session} />
+        </View>
+        <CueLayer cues={subtitles.shown()} picture={picture()} room={room()} clear={clear()} />
+        <Centre {...parts} />
+        <If when={touch && !session.failure() && session.countdown() === null}>
+          <ThumbControls {...parts} />
+        </If>
+        <Said {...parts} />
+        <If when={!touch}>
+          <Drawer {...parts} />
+        </If>
+        <UpperBand {...parts} title={title()} />
+        <LowerBand {...parts} />
+      </View>
+    </NavPage>
+  );
+}
+
+/** The picture, and until there is one what is known of it. */
+function Picture(props: { session: Session }) {
+  const { session } = props;
+  const still = () => {
+    const item = session.item();
+    return item ? stillOf(item.place, session.opened()?.media ?? item.media) : null;
+  };
+  return (
+    <View sharedElement={session.item() ? keyOf(session.item()!.place) : undefined} class="absolute inset-0 bg-black">
+      <Each of={session.opened() ? [session.opened()!] : []} key={(opened) => opened.src}>
+        {(opened) => (
+          <Video
+            testID="video"
+            ref={session.attach}
+            class="absolute inset-0 object-contain"
+            src={opened().src}
+            paused={session.paused()}
+            muted={settings.muted()}
+            volume={settings.volume()}
+            rate={speedIsOurs ? undefined : session.speed()}
+            progressUpdateInterval={interval(session.duration())}
+            audioSession="playback"
+            onLoad={session.onLoad}
+            onProgress={session.onProgress}
+            onBuffer={(event) => session.onBuffer(event.isBuffering)}
+            onEnd={session.onEnd}
+            onError={session.onError}
+          />
+        )}
+      </Each>
+      <View
+        class={`absolute inset-0 transition-opacity duration-200 ${session.rolling() ? "opacity-0" : "opacity-100"}`}
+      >
+        <Still
+          src={still()}
+          mark={markOf(session.item()?.title ?? "")}
+          loading={!session.rolling() && !session.failure()}
+          class="flex-1"
+        />
+      </View>
+    </View>
+  );
+}
+
+/** Milliseconds between two reports: the playhead moves by no more than a point, and never less than four times a second. */
+const interval = (duration: number) => Math.round(Math.min(250, Math.max(50, duration)));
+
+/** What holds playback up, what follows it, or why there is none. */
+function Centre(props: PlayerParts) {
+  const { session } = props;
+  const slow = signal(false);
+  effect(() => {
+    const waiting = session.waiting();
+    const timer = setTimeout(() => slow.set(waiting), waiting ? 350 : 0);
+    return () => clearTimeout(timer);
+  });
+  const net = () => session.net();
+  /** The server it is on, whose login may be what is wrong. */
+  const server = () => servers().find((server) => server.id === session.item()?.place.source);
+  return (
+    <>
+      <If when={slow() && session.rolling()}>
+        <View class="pointer-events-none absolute inset-0 items-center justify-center">
+          <View class="rounded-full bg-band p-3">
+            <Busy class="size-10" />
+          </View>
+        </View>
+      </If>
+      <If when={slow() && net()}>
+        <View
+          class={`pointer-events-none absolute inset-x-0 items-center ${session.rolling() ? "top-1/2 mt-12" : ""}`}
+          style={{ bottom: session.rolling() ? undefined : BOTTOM + safeArea().bottom + 24 }}
+        >
+          <Text class="rounded-control bg-band px-2.5 py-1 text-label text-foreground">
+            {net()?.trouble ? t("player.mending") : t("player.coming", { speed: `${bytes(net()?.speed ?? 0)}/s` })}
+          </Text>
+        </View>
+      </If>
+      <If when={session.countdown()}>{(left) => <Countdown {...props} left={left()} />}</If>
+      <If when={session.failure()}>
+        {(code) => (
+          <View class="absolute inset-0 justify-center bg-background">
+            <Failed error={{ code: code() }} onRetry={session.retry}>
+              <If when={code() === "unauthorized" || code() === "certificate" ? server() : null}>
+                {(server) => (
+                  <Button text={t("server.edit")} icon="server" onPress={() => serverAsk.set({ server: server() })} />
+                )}
+              </If>
+              <If when={following()}>
+                <Button text={t("command.next")} icon="skip-forward" onPress={() => jump(at() + 1)} />
+              </If>
+            </Failed>
+          </View>
+        )}
+      </If>
+    </>
+  );
+}
+
+/** Three, two, one: the leader before the next film. */
+function Countdown(props: PlayerParts & { left: number }) {
+  const { session } = props;
+  return (
+    <View class="absolute inset-0">
+      <Leader mark={String(props.left)} sweeping class="absolute inset-0" />
+      <View class="absolute inset-x-0 items-center gap-3 px-6" style={{ bottom: BOTTOM + safeArea().bottom + 24 }}>
+        <View class="max-w-full items-center gap-3 rounded-panel bg-film-frame px-5 py-3">
+          <Text class="line-clamp-1 text-body text-foreground">
+            {t("player.upNext", { title: following()?.title ?? "" })}
+          </Text>
+          <View class="flex-row gap-2">
+            <Button kind="primary" icon="play" text={t("player.playNow")} onPress={session.play} />
+            <Button text={t("player.stay")} onPress={session.stay} />
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** A word on what a key or a gesture just did. */
+function Said(props: PlayerParts) {
+  const { session, stage } = props;
+  const now = () =>
+    session.held() ? { text: speed(session.speed()), icon: "fast-forward" as const } : stage.note();
+  // While it fades, it still says what it said.
+  const last = computed<ReturnType<typeof now>>((before) => now() ?? before ?? null);
+  return (
+    <View
+      class="pointer-events-none absolute inset-x-0 items-center"
+      style={{ top: TOP + (touch ? safeArea().top : 0) + 16 }}
+    >
+      <View
+        accessibilityLiveRegion="polite"
+        class={`h-9 flex-row items-center gap-2 rounded-control bg-band px-3 ${fade(now() !== null)}`}
+      >
+        <If when={last()?.icon}>{(name) => <Icon name={name()} />}</If>
+        <Text allowFontScaling={false} class="font-mono text-label text-foreground">
+          {last()?.text ?? ""}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+/** The queue, at the side of the picture. */
+function Drawer(props: PlayerParts) {
+  const { stage } = props;
+  const open = () => stage.panel() === "queue";
+  // Made when it is first asked for, and kept from then on.
+  const made = computed<boolean>((before) => before || open());
+  return (
+    <View
+      class={`absolute right-0 w-80 max-w-full border-l border-line bg-background transition duration-150 ease-settle ${
+        open() ? "" : "pointer-events-none translate-x-1 opacity-0"
+      }`}
+      style={{ top: TOP, bottom: BOTTOM }}
+      accessibilityElementsHidden={!open()}
+    >
+      <View class="h-11 flex-row items-center gap-2 pl-4 pr-1.5">
+        <Text class="text-heading font-semibold text-foreground">{t("command.queue")}</Text>
+        <Text class="flex-1 text-label text-muted-foreground">{t("playlist.count", { count: queue().length })}</Text>
+        <Button kind="ghost" icon="x" label={t("action.close")} onPress={() => stage.panel.set(null)} />
+      </View>
+      <If when={made()}>
+        <QueueStrip />
+      </If>
+    </View>
+  );
+}
+
+/** The keys on keyboards and headphones, and what the system shows of what plays. */
+function useMediaKeys(session: Session) {
+  effect(() => {
+    const title = session.opened()?.media.title;
+    const playing = session.playing() && !session.ended();
+    try {
+      MediaSession.metadata = title ? { title } : null;
+      MediaSession.playbackState = title ? (playing ? "playing" : "paused") : "none";
+    } catch (error) {
+      console.warn("no media session", platform.os, error);
+    }
+  });
+  try {
+    MediaSession.setActionHandler("play", session.play);
+    MediaSession.setActionHandler("pause", session.pause);
+    MediaSession.setActionHandler("stop", () => root.pop());
+  } catch {
+    return;
+  }
+  cleanup(() => {
+    MediaSession.metadata = null;
+    MediaSession.playbackState = "none";
+    for (const action of ["play", "pause", "stop"] as const) MediaSession.setActionHandler(action, null);
+  });
+}

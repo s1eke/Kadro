@@ -1,0 +1,77 @@
+{
+  "name": "Kadro",
+  "id": "app.kadro.player",
+  "version": "0.1.0",
+  "build": 1,
+  "icon": {
+    "macos": "assets/app-icon/inset.svg",
+    "linux": "assets/app-icon/round.svg",
+    "windows": "assets/app-icon/round.svg",
+    "ios": "assets/app-icon/full.svg",
+    "android": {
+      "foreground": "assets/app-icon/foreground.png",
+      "background": "assets/app-icon/background.png",
+      "monochrome": "assets/app-icon/monochrome.png"
+    }
+  },
+  "theme": "theme.json",
+  "tailwind": {
+    "fontSize": {
+      "title": [22, 1.2727],
+      "heading": [15, 1.3333],
+      "body": [13, 1.5385],
+      "label": [12, 1.3333],
+      "code": [11, 1.4545],
+      "edge": [9.5, 1.2632]
+    },
+    "radius": { "frame": 3, "control": 7, "panel": 12 },
+    "ease": { "settle": [0.2, 0, 0, 1] }
+  },
+  "singleInstance": true,
+  "window": {
+    "title": "Kadro",
+    "defaultSize": { "width": 1180, "height": 760 },
+    "minSize": { "width": 380, "height": 480 },
+    "titleBar": { "style": "hidden", "height": 52 }
+  },
+  "fileTypes": [
+    {
+      "name": "Video",
+      "extensions": [
+        "3g2", "3gp", "asf", "avi", "divx", "f4v", "flv", "m2ts", "m2v", "m4v", "mkv", "mov", "mp4",
+        "mpeg", "mpg", "mts", "mxf", "ogm", "ogv", "rm", "rmvb", "ts", "vob", "webm", "wmv"
+      ],
+      "contentTypes": ["public.movie", "public.video"]
+    }
+  ],
+  "android": {
+    "usesCleartextTraffic": true,
+    "permissions": [
+      "READ_MEDIA_VIDEO",
+      "READ_MEDIA_VISUAL_USER_SELECTED",
+      "MANAGE_EXTERNAL_STORAGE",
+      { "name": "READ_EXTERNAL_STORAGE", "maxSdkVersion": 32 },
+      { "name": "WRITE_EXTERNAL_STORAGE", "maxSdkVersion": 28 }
+    ],
+    "libraries": ["android/out/kadro.jar"],
+    "application": [
+      "<activity android:name=\"app.kadro.OpenActivity\" android:exported=\"true\" android:excludeFromRecents=\"true\" android:noHistory=\"true\" android:theme=\"@android:style/Theme.NoDisplay\"><intent-filter><action android:name=\"android.intent.action.VIEW\"/><category android:name=\"android.intent.category.DEFAULT\"/><category android:name=\"android.intent.category.BROWSABLE\"/><data android:scheme=\"content\"/><data android:scheme=\"http\"/><data android:scheme=\"https\"/><data android:mimeType=\"video/*\"/><data android:mimeType=\"application/x-matroska\"/><data android:mimeType=\"application/vnd.rn-realmedia-vbr\"/></intent-filter><intent-filter><action android:name=\"android.intent.action.SEND\"/><action android:name=\"android.intent.action.SEND_MULTIPLE\"/><category android:name=\"android.intent.category.DEFAULT\"/><data android:mimeType=\"video/*\"/></intent-filter></activity>",
+      "<provider android:name=\"app.kadro.FilmProvider\" android:authorities=\"app.kadro.player.films\" android:exported=\"false\"/>"
+    ]
+  },
+  "ios": {
+    "infoPlist": {
+      "UIFileSharingEnabled": true,
+      "LSSupportsOpeningDocumentsInPlace": true,
+      "UIBackgroundModes": ["audio"],
+      "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true, "NSAllowsArbitraryLoads": true }
+    }
+  },
+  "macos": {
+    "infoPlist": {
+      "LSApplicationCategoryType": "public.app-category.video",
+      "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true, "NSAllowsArbitraryLoads": true }
+    }
+  },
+  "dependencies": { "kadro-native": { "path": "ext/kadro-native" } }
+}

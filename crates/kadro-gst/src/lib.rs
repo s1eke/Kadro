@@ -1,0 +1,184 @@
+//! Kadro's GTK media backend.
+//!
+//! On Linux, NSH's `Video` plays through [`gtk::MediaFile`]. The GStreamer
+//! implementation GTK ships has no playback speed, so `Video`'s `rate` does
+//! nothing there. GTK looks its implementation up on a GIO extension point,
+//! which is public API: this crate puts one of its own there, ahead of GTK's.
+//! `Video` stays the component that plays; what decodes behind it is ours.
+//!
+//! What it adds to GTK's:
+//!
+//! - speed from 0.25× to 4× with the pitch kept (`scaletempo`);
+//! - seeks that replace each other while one is under way, so dragging the
+//!   seek bar never queues up work;
+//! - loopback streams that never go through a system HTTP proxy;
+//! - [`release`], which frees a decoder NSH keeps alive on purpose (it leaks
+//!   the stream object on Wayland with GTK before 4.24.2).
+//!
+//! [`Stills`] takes pictures out of a video, for lists and the seek bar.
+//!
+//! The crate is empty on other systems.
+
+#![cfg(target_os = "linux")]
+
+mod engine;
+mod media_file;
+mod still;
+
+use std::{cell::RefCell, collections::HashMap};
+
+use gtk::{gio, glib, prelude::*};
+
+pub use engine::{MAX_RATE, MIN_RATE};
+use media_file::MediaFile;
+pub use still::{StillError, Stills};
+
+/// GTK's name for the extension point its media files come from
+/// (`GTK_MEDIA_FILE_EXTENSION_POINT_NAME`).
+const EXTENSION_POINT: &str = "gtk-media-file";
+
+/// Above the priority of GTK's GStreamer implementation (10).
+const PRIORITY: i32 = 100;
+
+/// Why the backend could not be put in place. `Video` still plays without it,
+/// at 1×, when GTK's own implementation is installed.
+#[derive(Debug)]
+pub enum InstallError {
+    /// GStreamer itself did not start.
+    GStreamer(glib::Error),
+    /// An element the backend is made of is missing.
+    MissingElement(&'static str),
+    /// GTK is not initialised yet, or has no media extension point.
+    NoExtensionPoint,
+}
+
+impl std::fmt::Display for InstallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            InstallError::GStreamer(error) => write!(f, "GStreamer did not start: {error}"),
+            InstallError::MissingElement(name) => write!(
+                f,
+                "the GStreamer element `{name}` is missing \
+                 (install gst-plugins-base and gst-plugins-good)"
+            ),
+            InstallError::NoExtensionPoint => {
+                write!(f, "GTK has no media extension point (is GTK initialised?)")
+            }
+        }
+    }
+}
+
+impl std::error::Error for InstallError {}
+
+thread_local! {
+    /// The streams open now. GTK runs on one thread, so do they.
+    static STREAMS: RefCell<Vec<glib::WeakRef<MediaFile>>> = const { RefCell::new(Vec::new()) };
+    /// The speed asked for by source, kept for a stream that opens later.
+    static RATES: RefCell<HashMap<String, f64>> = RefCell::new(HashMap::new());
+}
+
+/// Starts GStreamer and checks that what the backend is made of is there.
+///
+/// It may run on any thread. The first run on a machine reads every plug-in,
+/// which can take seconds: call it off the UI thread, then [`install`].
+pub fn prepare() -> Result<(), InstallError> {
+    gst::init().map_err(InstallError::GStreamer)?;
+    if gst::ElementFactory::find("gtk4paintablesink").is_none() {
+        gstgtk4::plugin_register_static()
+            .map_err(|_| InstallError::MissingElement("gtk4paintablesink"))?;
+    }
+    for name in ["playbin3", "scaletempo", "audioconvert", "videoconvert"] {
+        if gst::ElementFactory::find(name).is_none() {
+            return Err(InstallError::MissingElement(name));
+        }
+    }
+    Ok(())
+}
+
+/// Puts the backend in place for every [`gtk::MediaFile`] made from now on.
+///
+/// Call it on GTK's thread, after GTK is initialised and before the first
+/// video. Calling it again does nothing.
+pub fn install() -> Result<(), InstallError> {
+    let point = gio::IOExtensionPoint::lookup(EXTENSION_POINT);
+    let point = point.ok_or(InstallError::NoExtensionPoint)?;
+    if point.extension_by_name(media_file::EXTENSION).is_some() {
+        return Ok(());
+    }
+    prepare()?;
+    gio::IOExtensionPoint::implement(
+        EXTENSION_POINT,
+        MediaFile::static_type(),
+        media_file::EXTENSION,
+        PRIORITY,
+    );
+    log::info!("kadro media backend: {}", gst::version_string());
+    Ok(())
+}
+
+/// Plays `source` at `rate` (clamped to [`MIN_RATE`]..=[`MAX_RATE`]), now and
+/// whenever it opens again until [`release`].
+///
+/// `source` is what `Video`'s `src` was given: a path or a URI.
+pub fn set_rate(source: &str, rate: f64) {
+    let rate = engine::clamp_rate(rate);
+    let uri = uri_of(source);
+    RATES.with_borrow_mut(|rates| rates.insert(uri.clone(), rate));
+    for stream in streams_of(&uri) {
+        stream.set_rate(rate);
+    }
+}
+
+/// Stops the streams playing `source` and frees their decoders.
+///
+/// Call it when the `Video` showing `source` goes. Where NSH also closes the
+/// stream itself, this does nothing more.
+pub fn release(source: &str) {
+    let uri = uri_of(source);
+    RATES.with_borrow_mut(|rates| rates.remove(&uri));
+    for stream in streams_of(&uri) {
+        stream.shut_down();
+    }
+}
+
+/// The number of streams with a live pipeline, for tests and diagnostics.
+pub fn open_streams() -> usize {
+    STREAMS.with_borrow(|streams| {
+        streams
+            .iter()
+            .filter_map(glib::WeakRef::upgrade)
+            .filter(MediaFile::is_live)
+            .count()
+    })
+}
+
+/// The URI GTK gives the stream of `source`: NSH takes what has a scheme as a
+/// URI and the rest as a path.
+fn uri_of(source: &str) -> String {
+    let file = if source.contains("://") {
+        gio::File::for_uri(source)
+    } else {
+        gio::File::for_path(source)
+    };
+    file.uri().into()
+}
+
+fn streams_of(uri: &str) -> Vec<MediaFile> {
+    STREAMS.with_borrow_mut(|streams| {
+        streams.retain(|stream| stream.upgrade().is_some());
+        streams
+            .iter()
+            .filter_map(glib::WeakRef::upgrade)
+            .filter(|stream| stream.uri().as_deref() == Some(uri))
+            .collect()
+    })
+}
+
+/// Remembers a stream that opened, and says which speed it starts at.
+fn track(stream: &MediaFile, uri: &str) -> f64 {
+    STREAMS.with_borrow_mut(|streams| {
+        streams.retain(|known| known.upgrade().is_some_and(|known| &known != stream));
+        streams.push(stream.downgrade());
+    });
+    RATES.with_borrow(|rates| rates.get(uri).copied().unwrap_or(1.0))
+}
