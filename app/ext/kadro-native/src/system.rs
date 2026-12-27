@@ -223,8 +223,106 @@ mod awake {
     }
 }
 
-/// Android's and Apple's players keep the screen on by themselves.
-#[cfg(not(target_os = "linux"))]
+/// macOS: a claim under the app's name, as `pmset -g assertions` lists them.
+/// `AVPlayer` makes one by itself on iOS only.
+#[cfg(target_os = "macos")]
+mod awake {
+    use std::{
+        cell::Cell,
+        ffi::{CStr, c_char, c_void},
+        ptr,
+    };
+
+    #[link(name = "IOKit", kind = "framework")]
+    unsafe extern "C" {
+        fn IOPMAssertionCreateWithName(
+            kind: *const c_void,
+            level: u32,
+            name: *const c_void,
+            id: *mut u32,
+        ) -> i32;
+        fn IOPMAssertionRelease(id: u32) -> i32;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFStringCreateWithCString(
+            allocator: *const c_void,
+            text: *const c_char,
+            encoding: u32,
+        ) -> *const c_void;
+        fn CFRelease(object: *const c_void);
+    }
+
+    const UTF8: u32 = 0x0800_0100;
+    const ON: u32 = 255;
+
+    thread_local! {
+        static HELD: Cell<Option<u32>> = const { Cell::new(None) };
+    }
+
+    /// Calls `with` with `text` as the system's own kind of string.
+    fn string<T>(text: &CStr, with: impl FnOnce(*const c_void) -> T) -> Option<T> {
+        // SAFETY: `text` ends with a zero, and the usual allocator is asked
+        // for with null.
+        let made = unsafe { CFStringCreateWithCString(ptr::null(), text.as_ptr(), UTF8) };
+        if made.is_null() {
+            return None;
+        }
+        let got = with(made);
+        // SAFETY: it was made above, and nobody needs it any more.
+        unsafe { CFRelease(made) };
+        Some(got)
+    }
+
+    pub fn keep(on: bool) {
+        match (on, HELD.get()) {
+            (true, None) => {
+                let held = string(c"PreventUserIdleDisplaySleep", |kind| {
+                    string(c"Kadro plays a video", |name| {
+                        let mut id = 0;
+                        // SAFETY: both strings live for as long as the call.
+                        let error =
+                            unsafe { IOPMAssertionCreateWithName(kind, ON, name, &raw mut id) };
+                        (error == 0).then_some(id)
+                    })
+                });
+                HELD.set(held.flatten().flatten());
+            }
+            (false, Some(held)) => {
+                // SAFETY: it is one of ours, and given back once.
+                unsafe { IOPMAssertionRelease(held) };
+                HELD.set(None);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Windows: a state of the thread that asks, which is the interface's and
+/// lives as long as the app.
+#[cfg(target_os = "windows")]
+mod awake {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetThreadExecutionState(state: u32) -> u32;
+    }
+
+    const FROM_NOW_ON: u32 = 0x8000_0000;
+    const SYSTEM: u32 = 0x1;
+    const DISPLAY: u32 = 0x2;
+
+    pub fn keep(on: bool) {
+        let state = if on { FROM_NOW_ON | SYSTEM | DISPLAY } else { FROM_NOW_ON };
+        // SAFETY: it takes flags, and nothing else.
+        if unsafe { SetThreadExecutionState(state) } == 0 {
+            log::warn!("the screen may go dark during a film");
+        }
+    }
+}
+
+/// The players of phones keep the screen on by themselves.
+#[cfg(any(target_os = "android", target_os = "ios"))]
 mod awake {
     pub fn keep(_on: bool) {}
 }

@@ -68,6 +68,11 @@ pub fn start(data: Option<PathBuf>, cache: Option<PathBuf>) -> Result<Arc<Core>,
             (Library::in_memory()?, true)
         }
     };
+    if cfg!(target_os = "ios")
+        && let Some(home) = std::env::var_os("HOME").and_then(|home| home.into_string().ok())
+    {
+        library.follow_home(&home)?;
+    }
     let budget = library.setting("cacheBudget")?;
     let budget = budget.and_then(|budget| budget.parse::<f64>().ok());
     let streams = Streams::start(

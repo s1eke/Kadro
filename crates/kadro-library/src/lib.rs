@@ -6,6 +6,7 @@
 //! millisecond, except the first after an update of the schema. Times of day
 //! are milliseconds since 1970; playing times are seconds.
 
+mod home;
 mod media;
 mod playlist;
 pub mod secret;

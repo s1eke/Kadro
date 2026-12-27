@@ -22,6 +22,7 @@
       "body": [13, 1.5385],
       "label": [12, 1.3333],
       "code": [11, 1.4545],
+      "tab": [11, 1.2727],
       "edge": [9.5, 1.2632]
     },
     "radius": { "frame": 3, "control": 7, "panel": 12 },
@@ -64,13 +65,65 @@
       "UIFileSharingEnabled": true,
       "LSSupportsOpeningDocumentsInPlace": true,
       "UIBackgroundModes": ["audio"],
-      "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true, "NSAllowsArbitraryLoads": true }
+      "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true, "NSAllowsArbitraryLoads": true },
+      "NSLocalNetworkUsageDescription": "Plays videos from servers on your network."
+    },
+    "infoPlistStrings": {
+      "zh-Hans": { "NSLocalNetworkUsageDescription": "播放你网络里服务器上的视频。" },
+      "zh-Hant": { "NSLocalNetworkUsageDescription": "播放你網路裡伺服器上的影片。" },
+      "ja": { "NSLocalNetworkUsageDescription": "ネットワーク上のサーバーにある動画を再生します。" },
+      "ko": { "NSLocalNetworkUsageDescription": "네트워크에 있는 서버의 동영상을 재생합니다." },
+      "de": { "NSLocalNetworkUsageDescription": "Spielt Videos von Servern in deinem Netzwerk ab." },
+      "fr": { "NSLocalNetworkUsageDescription": "Lit les vidéos des serveurs de votre réseau." },
+      "es": { "NSLocalNetworkUsageDescription": "Reproduce los vídeos de los servidores de tu red." },
+      "pt": { "NSLocalNetworkUsageDescription": "Reproduz os vídeos dos servidores da sua rede." },
+      "ru": { "NSLocalNetworkUsageDescription": "Воспроизводит видео с серверов в вашей сети." }
     }
   },
   "macos": {
     "infoPlist": {
       "LSApplicationCategoryType": "public.app-category.video",
-      "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true, "NSAllowsArbitraryLoads": true }
+      "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true, "NSAllowsArbitraryLoads": true },
+      "NSLocalNetworkUsageDescription": "Plays videos from servers on your network.",
+      "NSDownloadsFolderUsageDescription": "Lists the videos in it."
+    },
+    "infoPlistStrings": {
+      "zh-Hans": {
+        "NSLocalNetworkUsageDescription": "播放你网络里服务器上的视频。",
+        "NSDownloadsFolderUsageDescription": "列出里面的视频。"
+      },
+      "zh-Hant": {
+        "NSLocalNetworkUsageDescription": "播放你網路裡伺服器上的影片。",
+        "NSDownloadsFolderUsageDescription": "列出裡面的影片。"
+      },
+      "ja": {
+        "NSLocalNetworkUsageDescription": "ネットワーク上のサーバーにある動画を再生します。",
+        "NSDownloadsFolderUsageDescription": "中の動画を一覧に表示します。"
+      },
+      "ko": {
+        "NSLocalNetworkUsageDescription": "네트워크에 있는 서버의 동영상을 재생합니다.",
+        "NSDownloadsFolderUsageDescription": "폴더에 있는 동영상을 표시합니다."
+      },
+      "de": {
+        "NSLocalNetworkUsageDescription": "Spielt Videos von Servern in deinem Netzwerk ab.",
+        "NSDownloadsFolderUsageDescription": "Zeigt die Videos darin."
+      },
+      "fr": {
+        "NSLocalNetworkUsageDescription": "Lit les vidéos des serveurs de votre réseau.",
+        "NSDownloadsFolderUsageDescription": "Affiche les vidéos qu’il contient."
+      },
+      "es": {
+        "NSLocalNetworkUsageDescription": "Reproduce los vídeos de los servidores de tu red.",
+        "NSDownloadsFolderUsageDescription": "Muestra los vídeos que contiene."
+      },
+      "pt": {
+        "NSLocalNetworkUsageDescription": "Reproduz os vídeos dos servidores da sua rede.",
+        "NSDownloadsFolderUsageDescription": "Mostra os vídeos que ela contém."
+      },
+      "ru": {
+        "NSLocalNetworkUsageDescription": "Воспроизводит видео с серверов в вашей сети.",
+        "NSDownloadsFolderUsageDescription": "Показывает видео из этой папки."
+      }
     }
   },
   "dependencies": { "kadro-native": { "path": "ext/kadro-native" } }
