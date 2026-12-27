@@ -3,9 +3,9 @@ import { Image, Scroll, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { nav } from "../nav";
 import { newPlaylist } from "../store/actions";
-import { span } from "../store/format";
+import { labelOf } from "../store/format";
 import { playlists } from "../store/library";
-import { listEntries } from "../store/playlists";
+import { listEntries, sumOf } from "../store/playlists";
 import { Button, RING } from "../ui/button";
 import { Corners, Holes, Leader } from "../ui/film";
 import { ContextMenu } from "../ui/menu";
@@ -51,7 +51,7 @@ function Roll(props: { list: Playlist; onPress: () => void }) {
       <View
         role="button"
         class={`group w-[273px] ${RING}`}
-        accessibilityLabel={`${props.list.name}，${countOf(props.list)}`}
+        accessibilityLabel={labelOf(props.list.name, sumOf(props.list))}
         onPress={() => props.onPress()}
       >
         <View class="gap-1 bg-film py-1">
@@ -78,13 +78,8 @@ function Roll(props: { list: Playlist; onPress: () => void }) {
           <Corners />
         </View>
         <Text class="line-clamp-1 pt-2 text-body font-medium text-foreground">{props.list.name}</Text>
-        <Text class="line-clamp-1 text-label text-muted-foreground">{countOf(props.list)}</Text>
+        <Text class="line-clamp-1 text-label text-muted-foreground">{sumOf(props.list)}</Text>
       </View>
     </ContextMenu>
   );
-}
-
-export function countOf(list: Pick<Playlist, "count" | "duration">): string {
-  const count = list.count === 1 ? t("playlist.one") : t("playlist.count", { count: list.count });
-  return list.duration > 0 ? `${count} · ${span(list.duration)}` : count;
 }

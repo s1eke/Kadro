@@ -1,19 +1,26 @@
-import { type JSX, Scroll, signal, Text, View } from "nsh";
-import { t } from "nsh/i18n";
-import { Button, type ButtonKind, Trigger } from "../ui/button";
-import { Busy } from "../ui/busy";
-import { Choice, Line, Slider, Switch } from "../ui/control";
-import { confirm } from "../ui/dialog";
-import { Field, Search } from "../ui/field";
-import { type FrameProps, Leader } from "../ui/film";
-import { Icon } from "../ui/icon";
-import { Menu } from "../ui/menu";
-import { INSET, Page } from "../ui/page";
-import { Panel } from "../ui/panel";
-import { Cell, Row, Thumb } from "../ui/row";
-import { Empty, Failed, Waiting } from "../ui/state";
-import { useStrip } from "../ui/strip";
-import { say } from "../ui/toast";
+// Every component of `src/ui/` in every kind, size and state, for whoever works on them. An app of its own, which no
+// release has: `nsh run gallery.tsx --target linux`.
+import "./assets/fonts/MartianMono-CnMd.ttf";
+import "./assets/fonts/MartianMono-CnRg.ttf";
+import { colorScheme, type JSX, mount, Scroll, setColorScheme, signal, Text, View } from "nsh";
+import { NavStack } from "nsh/base";
+import { Window } from "nsh/desktop";
+import { nav } from "./src/nav";
+import { Button, type ButtonKind, Trigger } from "./src/ui/button";
+import { Busy } from "./src/ui/busy";
+import { Choice, Line, Slider, Switch } from "./src/ui/control";
+import { confirm, Questions } from "./src/ui/dialog";
+import { Field, Search } from "./src/ui/field";
+import { type FrameProps, Leader } from "./src/ui/film";
+import { Icon } from "./src/ui/icon";
+import { Menu } from "./src/ui/menu";
+import { INSET, Page } from "./src/ui/page";
+import { Panel } from "./src/ui/panel";
+import { Cell, Row, Thumb } from "./src/ui/row";
+import { Empty, Failed, Waiting } from "./src/ui/state";
+import { useStrip } from "./src/ui/strip";
+import { Notices, say } from "./src/ui/toast";
+import { useTouchSizes } from "./src/ui/touch";
 
 const KINDS: ButtonKind[] = ["primary", "secondary", "ghost", "danger"];
 
@@ -24,8 +31,9 @@ const FRAMES: (FrameProps & { key: string })[] = [
   { key: "d", still: null, mark: "T", title: "The Third Man (1949) 1080p BluRay x265 10bit FLAC 1.0", note: "看完了", time: "1:44:09", length: "1:44:09", finished: true },
 ];
 
-/** Every component of `src/ui/` in every kind, size and state. */
-export function ComponentsPage() {
+useTouchSizes();
+
+function Gallery() {
   const on = signal(true);
   const open = signal(false);
   const value = signal(0.4);
@@ -33,7 +41,17 @@ export function ComponentsPage() {
   const choice = signal<"a" | "b" | "c">("a");
   const { Strip, Buttons } = useStrip();
   return (
-    <Page title={t("components.title")} testID="components">
+    <Page
+      title="Components"
+      actions={() => (
+        <Button
+          kind="ghost"
+          icon={colorScheme() === "dark" ? "sun" : "moon"}
+          label="Light or dark"
+          onPress={() => setColorScheme(colorScheme() === "dark" ? "light" : "dark")}
+        />
+      )}
+    >
       <Scroll class="flex-1" contentClass="gap-8 pb-12">
         <Block title="Film" aside={<Buttons />} wide>
           <Strip each={FRAMES} keyOf={(frame) => frame.key} shotOf={(frame) => frame} />
@@ -156,3 +174,15 @@ function Block(props: { title: string; aside?: JSX.Element; wide?: boolean; chil
     </View>
   );
 }
+
+mount(() => (
+  <Window id="main">
+    <View class="flex-1 bg-background text-body text-foreground">
+      <NavStack state={nav} class="flex-1">
+        {() => <Gallery />}
+      </NavStack>
+      <Questions />
+      <Notices />
+    </View>
+  </Window>
+));

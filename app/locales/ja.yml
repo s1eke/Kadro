@@ -1,0 +1,357 @@
+# Every text of Kadro in Japanese. All languages have the same keys: `nsh check` tells what is missing.
+# %{…} stands for something that is filled in, and stays as it is.
+
+action:
+  add: 追加
+  back: 戻る
+  cancel: キャンセル
+  close: 閉じる
+  copy: コピー
+  copyAddress: アドレスをコピー
+  create: 作成
+  delete: 削除
+  more: その他
+  open: 開く
+  play: 再生
+  playAll: すべて再生
+  playNext: 次に再生
+  remove: 取り除く
+  rename: 名前を変更
+  restart: 最初から再生
+  resume: 続きから再生
+  retry: 再試行
+  reveal: フォルダーで表示
+  save: 保存
+
+state:
+  copied: コピーしました
+  failed: 開けませんでした
+  loading: 読み込み中
+  noStart: Kadro を起動できませんでした
+  wait: お待ちください…
+
+nav:
+  cloud: クラウド
+  device: この端末
+  deviceVideos: 端末内の動画
+  files: ファイル
+  history: 履歴
+  library: ライブラリ
+  playlists: プレイリスト
+  settings: 設定
+
+library:
+  begun: 続きを見る
+  fresh: 最近追加した動画
+  empty: まだ動画がありません
+  emptyNote: 動画をウィンドウにドロップすると再生できます。フォルダーを追加すると、中の動画がここに並びます。
+  emptyTouch: 再生した動画がここに並びます。
+
+history:
+  clear: 履歴を消去
+  clearAsk: 履歴をすべて消去しますか？
+  clearNote: どこまで見たかも消えます。動画とプレイリストはそのままです。
+  empty: まだ何も再生していません
+  emptyNote: 再生した動画が日付ごとに並びます。どこまで見たかも残ります。
+  forget: 履歴から削除
+  notFound: "「%{search}」は見つかりませんでした"
+  search: 履歴を検索
+
+seen:
+  finished: 視聴済み
+  left: "残り %{span}"
+
+span:
+  both: "%{hours} 時間 %{minutes} 分"
+  hours: "%{hours} 時間"
+  minutes: "%{minutes} 分"
+  seconds: "%{seconds} 秒"
+  pace: "%{size}/s"
+
+day:
+  today: 今日
+  yesterday: 昨日
+
+folder:
+  card: "カード %{name}"
+  asGrid: 画像で表示
+  asList: リストで表示
+  documents: Kadro のフォルダー
+  downloads: ダウンロード
+  empty: ここに動画はありません
+  emptyNote: 動画とフォルダーだけを表示しています。ほかのファイルは表示されません。
+  keep: サイドバーに固定
+  notFound: "「%{search}」はここにありません"
+  remove: サイドバーから外す
+  search: 絞り込み
+  storage: 内部ストレージ
+  videos: 動画
+
+sort:
+  down: 降順
+  label: 並べ替え
+  modified: 更新日時
+  name: 名前
+  size: サイズ
+  up: 昇順
+
+column:
+  length: 長さ
+
+open:
+  address: アドレスを開く
+  addressNote: 動画への直接リンクです。見た部分は保存されるので、戻しても待ち直しません。
+  choose: ファイルを選択…
+  drop: ドロップして再生
+  file: ファイルを開く
+  folder: フォルダーを追加
+  folders: フォルダーを見る
+  foldersNote: すべてのファイルへのアクセスを許可すると、フォルダーから動画を探せます。
+  more: さらに選択
+  none: 再生できる動画がありません
+  settings: システム設定を開く
+  videos: 動画
+
+server:
+  add: サーバーを追加
+  added: "%{name} を追加しました"
+  anyCertificate: 自己署名証明書を信頼する
+  anyCertificateNote: このサーバーだけに有効です。家庭の NAS でよく必要になります。
+  connect: 接続
+  edit: サーバーを編集
+  note: WebDAV に対応したクラウドや NAS。
+  notRemembered: 追加しました。この端末にはキーチェーンがないため、パスワードは終了するまで有効です。
+  remove: サーバーを削除
+  removeAsk: "「%{name}」を削除しますか？"
+  removeNote: サーバー上のファイルはそのままです。ここに保存したパスワードは削除されます。
+  tryHttp: "https では応答がありません。http だけのサーバーなら、アドレスの前に http:// を付けてください。"
+
+field:
+  address: アドレス
+  clear: 消去
+  hide: パスワードを隠す
+  kept: 今のパスワードを使う
+  name: 名前
+  nameOptional: 名前（任意）
+  password: パスワード
+  show: パスワードを表示
+  user: ユーザー名
+
+playlist:
+  addTo: プレイリストに追加
+  added: "%{name} に追加しました"
+  count: "%{count} 本"
+  one: "1 本"
+  nothing: 空
+  deleteAsk: "「%{name}」を削除しますか？"
+  deleteNote: 中の動画は削除されません。
+  down: 下へ移動
+  empty: このプレイリストは空です
+  emptyNote: 動画のメニューから「プレイリストに追加」を選んでください。
+  new: 新しいプレイリスト
+  newMenu: 新しいプレイリスト…
+  none: まだプレイリストがありません
+  noneNote: 続けて見たい動画を並べておけます。
+  rename: プレイリスト名を変更
+  takeOut: プレイリストから外す
+  up: 上へ移動
+
+strip:
+  back: 前の動画へ
+  forward: 先の動画へ
+
+label:
+  both: "%{title}、%{note}"
+
+error:
+  address: "アドレスが不完全です。https:// か http:// で始めてください。"
+  busy: サーバーが混み合っています。しばらくしてからもう一度お試しください。
+  capture: このコマを保存できませんでした。
+  certificate: サーバーの証明書を信頼できません。ご自身のサーバーなら、設定で「自己署名証明書を信頼する」をオンにしてください。
+  changed: サーバー上のファイルが変わりました。もう一度開いてください。
+  closed: 再生は終了しています。もう一度開いてください。
+  denied: 動画を読み取る権限がありません。システム設定で Kadro に許可してください。
+  empty: ここには何もありません。
+  file: このファイルを開けません。移動されたか、読み取りが許可されていない可能性があります。
+  forbidden: このアカウントには開く権限がありません。
+  notFound: ファイルが見つかりません。名前が変わったか、削除された可能性があります。
+  notMedia: このアドレスは動画ではなくウェブページです。動画への直接リンクが必要です。
+  other: 問題が発生しました。もう一度お試しください。
+  passwordNeeded: パスワードが必要です。
+  pictures: 画像を取り出せませんでした。
+  protocol: サーバーの応答を理解できません。WebDAV のアドレスか確認してください。
+  server: サーバーでエラーが発生しました。しばらくしてからもう一度お試しください。
+  storage: ディスクに書き込めません。空き容量を確認してください。
+  timeout: サーバーが応答しません。ネットワークを確認するか、しばらくしてからもう一度お試しください。
+  unauthorized: ユーザー名かパスワードが違います。
+  unavailable: このシステムではできません。
+  unplayable: この動画はシステムのデコーダーでは再生できません。
+  unreachable: サーバーに接続できません。アドレスとネットワークを確認してください。
+
+settings:
+  about: Kadro について
+  aboutNote: エスペラント語で「コマ」
+  appearance: テーマ
+  cache: ストリーミングした動画を端末に保存
+  cacheBudget: 上限
+  cacheClear: 消去
+  cacheCleared: 消去しました
+  cacheUsed: "%{used} 使用中"
+  cloud: クラウド
+  connections: サーバーへの同時接続数
+  connectionsNote: 多いほど止まりにくくなります。1〜2 本しか許可しないサービスもあります。
+  dark: ダーク
+  gestures: ジェスチャー
+  hardware: ハードウェアデコード
+  hardwareNote: 動画のデコードにグラフィックカードを使い、電力を抑えます。映像がおかしいときはオフにしてください。
+  heldSpeed: 長押し中の速度
+  heldSpeedNote: 映像を押している間だけ速くなり、離すと元に戻ります。
+  keepSpeed: 動画ごとに速度を記憶
+  keepSpeedNote: オフにすると、どの動画も 1× から始まります。
+  keys: ショートカット
+  language: 言語
+  license: Apache-2.0 ライセンスのフリーソフトウェアです。
+  light: ライト
+  look: 外観
+  playNext: 次の動画を自動で再生
+  playing: 再生
+  resume: 前回の続きから再生
+  resumeNote: オフにすると、毎回最初から再生します。
+  sample: 字幕はこのように表示されます
+  skip: スキップする秒数
+  skipNote: ← → キーと、再生ボタンの両側のボタン。
+  subtitles: 字幕
+  subtitlesNote: 動画と同じ名前の字幕ファイルを隣から探します。
+  subtitlesOn: 字幕を自動で読み込む
+  system: システムに合わせる
+
+gesture:
+  across: 左右にスワイプ
+  controls: 操作ボタンの表示／非表示
+  faster: "その間だけ %{speed} で再生"
+  hold: 長押し
+  left: 左側で上下にスワイプ
+  light: 明るさ
+  middle: 中央をダブルタップ
+  place: 見たい位置を探す
+  right: 右側で上下にスワイプ
+  sides: 左右をダブルタップ
+  skip: "%{seconds} 秒戻る／進む"
+  spread: "2 本の指を広げる"
+  tap: タップ
+
+subtitle:
+  color: 色
+  height: 下端からの距離
+  shade: 文字の背景を暗くする
+  size: 大きさ
+  white: 白
+  yellow: 黄
+
+language:
+  ar: アラビア語
+  de: ドイツ語
+  en: 英語
+  es: スペイン語
+  fr: フランス語
+  it: イタリア語
+  ja: 日本語
+  ko: 韓国語
+  pt: ポルトガル語
+  ru: ロシア語
+  th: タイ語
+  vi: ベトナム語
+  zh: 中国語
+  zhHans: 簡体字中国語
+  zhHant: 繁体字中国語
+  own: 日本語
+
+keys:
+  move: 位置
+  picture: 映像と音声
+  play: 再生
+  speed: 速度
+  subtitles: 字幕
+
+command:
+  ahead: 早送り
+  aheadMore: "30 秒進む"
+  aheadMost: "1 分進む"
+  back: 早戻し
+  backMore: "30 秒戻る"
+  backMost: "1 分戻る"
+  capture: このコマを保存
+  facts: 動画の情報
+  faster: "0.1× 速く"
+  frameAhead: 次のコマ
+  frameBack: 前のコマ
+  fullScreen: 全画面
+  loopEnd: ここまでリピート
+  loopOff: リピートを解除
+  loopStart: ここからリピート
+  louder: 音量を上げる
+  mute: 消音
+  next: 次の動画
+  previous: 前の動画
+  queue: 再生キュー
+  restart: 最初に戻る
+  slower: "0.1× 遅く"
+  softer: 音量を下げる
+  subtitles: 字幕の表示／非表示
+  subtitlesEarlier: 字幕を 0.5 秒早める
+  subtitlesInTime: 字幕のずれを元に戻す
+  subtitlesLater: 字幕を 0.5 秒遅らせる
+  toggle: 再生／一時停止
+  usualSpeed: "1× に戻す"
+
+player:
+  captured: コマを保存しました
+  chooseFile: ファイルを選択…
+  coming: "バッファ中 %{speed}"
+  earlier: "%{seconds} 秒早く"
+  fill: 画面いっぱいに表示
+  inTime: ずれなし
+  later: "%{seconds} 秒遅く"
+  light: "明るさ %{percent}%"
+  loop: 区間リピート
+  loopFrom: "%{time} からリピート"
+  looping: "%{start} – %{end} をリピート中"
+  mending: 接続が切れました。再接続しています
+  noPictures: この字幕は画像形式のため、まだ表示できません。
+  noSubtitles: なし
+  noText: この字幕には文字がありません。
+  notSubtitles: 字幕ファイルではありません。
+  pause: 一時停止
+  pin: 手前に固定
+  playNow: 今すぐ再生
+  position: 再生位置
+  resumed: "%{time} から再開"
+  rotate: 横向き
+  smooth: "今の回線なら %{speed} まで滑らかに再生できます"
+  smoothAll: 今の回線ならどの速度でも滑らかです
+  stay: このまま
+  subtitlesOff: 字幕オフ
+  subtitlesOn: 字幕オン
+  takeOut: キューから外す
+  timing: タイミング
+  upNext: "次：%{title}"
+  volume: "音量 %{percent}%"
+  volumeLabel: 音量
+  whole: 映像全体を表示
+
+facts:
+  ahead: "%{time} 先まで"
+  card: ハードウェア
+  channels: "%{count} チャンネル"
+  decoding: デコード
+  fellBack: グラフィックカードではデコードできないため、プロセッサーに切り替えました。
+  file: ファイル
+  format: 形式
+  line: ネットワーク
+  lost: コマ落ち
+  mono: モノラル
+  picture: 映像
+  place: 場所
+  processor: ソフトウェア
+  sound: 音声
+  stereo: ステレオ

@@ -54,7 +54,7 @@ export function useStrip() {
         <Button
           kind="ghost"
           icon="chevron-right"
-          label={t("strip.on")}
+          label={t("strip.forward")}
           disabled={!more().after}
           onPress={() => pull(1)}
         />

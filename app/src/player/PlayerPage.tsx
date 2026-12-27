@@ -17,10 +17,11 @@ import {
 import { NavPage } from "nsh/base";
 import { t } from "nsh/i18n";
 import { root, touch } from "../nav";
-import { bytes, clock, speed } from "../store/format";
+import { clock, pace, speed } from "../store/format";
 import { serverAsk } from "../store/asks";
 import { keyOf, markOf, servers, stillOf } from "../store/library";
 import { pathsOf, playPaths } from "../store/open";
+import { countOf } from "../store/playlists";
 import { settings } from "../store/settings";
 import { Busy } from "../ui/busy";
 import { Button } from "../ui/button";
@@ -206,7 +207,7 @@ function Centre(props: PlayerParts) {
           style={{ bottom: session.rolling() ? undefined : BOTTOM + safeArea().bottom + 24 }}
         >
           <Text class="rounded-control bg-band px-2.5 py-1 text-label text-foreground">
-            {net()?.trouble ? t("player.mending") : t("player.coming", { speed: `${bytes(net()?.speed ?? 0)}/s` })}
+            {net()?.trouble ? t("player.mending") : t("player.coming", { speed: pace(net()?.speed ?? 0) })}
           </Text>
         </View>
       </If>
@@ -293,7 +294,7 @@ function Drawer(props: PlayerParts) {
     >
       <View class="h-11 flex-row items-center gap-2 pl-4 pr-1.5">
         <Text class="text-heading font-semibold text-foreground">{t("command.queue")}</Text>
-        <Text class="flex-1 text-label text-muted-foreground">{t("playlist.count", { count: queue().length })}</Text>
+        <Text class="flex-1 text-label text-muted-foreground">{countOf(queue().length)}</Text>
         <Button kind="ghost" icon="x" label={t("action.close")} onPress={() => stage.panel.set(null)} />
       </View>
       <If when={made()}>

@@ -153,10 +153,17 @@ fn info_of(caps: &gst::Caps) -> Option<gst_video::VideoInfo> {
     gst_video::VideoInfo::from_caps(caps).ok()
 }
 
+/// A format by the name people know: GStreamer has longer ones for some.
 fn name_of(caps: &gst::Caps) -> String {
     let name = gst_pbutils::pb_utils_get_codec_description(caps);
-    // "ITU H.264" for some files, "H.264" for others.
-    name.strip_prefix("ITU ").unwrap_or(&name).to_owned()
+    match name.as_str() {
+        "MPEG-1 Layer 3 (MP3)" => "MP3",
+        "MPEG-4 AAC" => "AAC",
+        "Free Lossless Audio Codec (FLAC)" => "FLAC",
+        // "ITU H.264" for some files, "H.264" for others.
+        name => name.strip_prefix("ITU ").unwrap_or(name),
+    }
+    .to_owned()
 }
 
 #[cfg(test)]
@@ -185,6 +192,8 @@ mod tests {
             "H.264 (High Profile)"
         );
         assert_eq!(name("video/x-av1"), "AV1");
-        assert!(name("audio/mpeg, mpegversion=4, stream-format=raw").contains("AAC"));
+        assert_eq!(name("audio/mpeg, mpegversion=4, stream-format=raw"), "AAC");
+        assert_eq!(name("audio/mpeg, mpegversion=1, layer=3"), "MP3");
+        assert_eq!(name("audio/x-flac"), "FLAC");
     }
 }

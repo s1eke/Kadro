@@ -17,6 +17,8 @@
       "text-label--line-height": "16px",
       "text-code": "11px",
       "text-code--line-height": "16px",
+      "text-tab": "11px",
+      "text-tab--line-height": "14px",
       "text-edge": "9.5px",
       "text-edge--line-height": "12px",
       "control": "32px",

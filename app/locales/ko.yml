@@ -1,0 +1,357 @@
+# Every text of Kadro in Korean. All languages have the same keys: `nsh check` tells what is missing.
+# %{…} stands for something that is filled in, and stays as it is.
+
+action:
+  add: 추가
+  back: 뒤로
+  cancel: 취소
+  close: 닫기
+  copy: 복사
+  copyAddress: 주소 복사
+  create: 만들기
+  delete: 삭제
+  more: 더 보기
+  open: 열기
+  play: 재생
+  playAll: 모두 재생
+  playNext: 다음에 재생
+  remove: 제거
+  rename: 이름 변경
+  restart: 처음부터 재생
+  resume: 이어서 재생
+  retry: 다시 시도
+  reveal: 폴더에서 보기
+  save: 저장
+
+state:
+  copied: 복사했습니다
+  failed: 열지 못했습니다
+  loading: 불러오는 중
+  noStart: Kadro를 시작하지 못했습니다
+  wait: 잠시만 기다려 주세요…
+
+nav:
+  cloud: 클라우드
+  device: 이 기기
+  deviceVideos: 기기의 동영상
+  files: 파일
+  history: 기록
+  library: 보관함
+  playlists: 재생목록
+  settings: 설정
+
+library:
+  begun: 이어서 보기
+  fresh: 최근 추가
+  empty: 아직 동영상이 없습니다
+  emptyNote: 동영상을 창에 끌어다 놓으면 재생됩니다. 폴더를 추가하면 그 안의 동영상이 여기에 표시됩니다.
+  emptyTouch: 재생한 동영상이 여기에 표시됩니다.
+
+history:
+  clear: 기록 지우기
+  clearAsk: "기록을 모두 지울까요?"
+  clearNote: 어디까지 봤는지도 함께 지워집니다. 동영상과 재생목록은 그대로 남습니다.
+  empty: 아직 재생한 동영상이 없습니다
+  emptyNote: 재생한 동영상이 날짜별로 표시됩니다. 어디까지 봤는지도 기억합니다.
+  forget: 기록에서 제거
+  notFound: "‘%{search}’을(를) 찾지 못했습니다"
+  search: 기록 검색
+
+seen:
+  finished: 시청 완료
+  left: "%{span} 남음"
+
+span:
+  both: "%{hours}시간 %{minutes}분"
+  hours: "%{hours}시간"
+  minutes: "%{minutes}분"
+  seconds: "%{seconds}초"
+  pace: "%{size}/s"
+
+day:
+  today: 오늘
+  yesterday: 어제
+
+folder:
+  card: "카드 %{name}"
+  asGrid: 그림으로 보기
+  asList: 목록으로 보기
+  documents: Kadro 폴더
+  downloads: 다운로드
+  empty: 여기에는 동영상이 없습니다
+  emptyNote: 동영상과 폴더만 표시됩니다. 다른 파일은 표시되지 않습니다.
+  keep: 사이드바에 고정
+  notFound: "여기에는 ‘%{search}’이(가) 없습니다"
+  remove: 사이드바에서 제거
+  search: 필터
+  storage: 내장 저장공간
+  videos: 동영상
+
+sort:
+  down: 내림차순
+  label: 정렬
+  modified: 수정한 날짜
+  name: 이름
+  size: 크기
+  up: 오름차순
+
+column:
+  length: 길이
+
+open:
+  address: 주소 열기
+  addressNote: 동영상으로 바로 연결되는 링크입니다. 본 부분은 저장되므로 뒤로 돌려도 다시 기다리지 않습니다.
+  choose: 파일 선택…
+  drop: 놓으면 재생
+  file: 파일 열기
+  folder: 폴더 추가
+  folders: 폴더 둘러보기
+  foldersNote: 모든 파일에 대한 접근을 허용하면 폴더별로 동영상을 찾을 수 있습니다.
+  more: 더 선택하기
+  none: 재생할 수 있는 동영상이 없습니다
+  settings: 시스템 설정 열기
+  videos: 동영상
+
+server:
+  add: 서버 추가
+  added: "%{name} 추가됨"
+  anyCertificate: 자체 서명 인증서 신뢰
+  anyCertificateNote: 이 서버에만 적용됩니다. 집에 있는 NAS에 자주 필요합니다.
+  connect: 연결
+  edit: 서버 편집
+  note: WebDAV를 지원하는 클라우드 드라이브나 NAS.
+  notRemembered: 추가했습니다. 이 기기에는 키체인이 없어 비밀번호는 종료할 때까지만 유지됩니다.
+  remove: 서버 제거
+  removeAsk: "‘%{name}’을(를) 제거할까요?"
+  removeNote: 서버의 파일은 그대로 남습니다. 여기에 저장된 비밀번호는 삭제됩니다.
+  tryHttp: "https로 연결되지 않습니다. http만 지원하는 서버라면 주소 앞에 http://를 붙이세요."
+
+field:
+  address: 주소
+  clear: 지우기
+  hide: 비밀번호 숨기기
+  kept: 기존 비밀번호 유지
+  name: 이름
+  nameOptional: 이름(선택)
+  password: 비밀번호
+  show: 비밀번호 표시
+  user: 사용자 이름
+
+playlist:
+  addTo: 재생목록에 추가
+  added: "%{name}에 추가했습니다"
+  count: "%{count}편"
+  one: "1편"
+  nothing: 비어 있음
+  deleteAsk: "‘%{name}’을(를) 삭제할까요?"
+  deleteNote: 안에 있는 동영상은 삭제되지 않습니다.
+  down: 아래로 이동
+  empty: 재생목록이 비어 있습니다
+  emptyNote: 동영상 메뉴에서 ‘재생목록에 추가’를 선택하세요.
+  new: 새 재생목록
+  newMenu: 새 재생목록…
+  none: 아직 재생목록이 없습니다
+  noneNote: 이어서 보고 싶은 동영상을 한 줄로 모아 두세요.
+  rename: 재생목록 이름 변경
+  takeOut: 재생목록에서 제거
+  up: 위로 이동
+
+strip:
+  back: 앞쪽 보기
+  forward: 뒤쪽 보기
+
+label:
+  both: "%{title}, %{note}"
+
+error:
+  address: "주소가 완전하지 않습니다. https:// 또는 http://로 시작해야 합니다."
+  busy: 서버가 바쁩니다. 잠시 후 다시 시도하세요.
+  capture: 이 장면을 저장하지 못했습니다.
+  certificate: 서버의 인증서를 신뢰할 수 없습니다. 직접 운영하는 서버라면 설정에서 ‘자체 서명 인증서 신뢰’를 켜세요.
+  changed: 서버의 파일이 바뀌었습니다. 다시 열어 보세요.
+  closed: 재생이 끝났습니다. 다시 열어 보세요.
+  denied: 동영상을 읽을 권한이 없습니다. 시스템 설정에서 Kadro에 허용해 주세요.
+  empty: 여기에는 아무것도 없습니다.
+  file: 파일을 열 수 없습니다. 옮겨졌거나 읽기가 허용되지 않은 파일일 수 있습니다.
+  forbidden: 이 계정에는 열 권한이 없습니다.
+  notFound: 파일이 없습니다. 이름이 바뀌었거나 삭제되었을 수 있습니다.
+  notMedia: 이 주소는 동영상이 아니라 웹 페이지입니다. 동영상으로 바로 연결되는 링크가 필요합니다.
+  other: 문제가 발생했습니다. 다시 시도하세요.
+  passwordNeeded: 비밀번호가 필요합니다.
+  pictures: 화면을 가져오지 못했습니다.
+  protocol: 서버의 응답을 이해할 수 없습니다. WebDAV 주소가 맞는지 확인하세요.
+  server: 서버에 오류가 발생했습니다. 잠시 후 다시 시도하세요.
+  storage: 디스크에 쓸 수 없습니다. 공간이 가득 찼는지 확인하세요.
+  timeout: 서버가 응답하지 않습니다. 네트워크를 확인하거나 잠시 후 다시 시도하세요.
+  unauthorized: 사용자 이름이나 비밀번호가 틀렸습니다.
+  unavailable: 이 시스템에서는 할 수 없습니다.
+  unplayable: 시스템 디코더로 재생할 수 없는 동영상입니다.
+  unreachable: 서버에 연결할 수 없습니다. 주소와 네트워크를 확인하세요.
+
+settings:
+  about: 정보
+  aboutNote: 에스페란토로 ‘한 컷’이라는 뜻
+  appearance: 테마
+  cache: 스트리밍한 동영상을 이 기기에 보관
+  cacheBudget: 최대 용량
+  cacheClear: 지우기
+  cacheCleared: 지웠습니다
+  cacheUsed: "%{used} 사용 중"
+  cloud: 클라우드
+  connections: 서버당 동시 연결 수
+  connectionsNote: 많을수록 덜 끊깁니다. 한두 개만 허용하는 서비스도 있습니다.
+  dark: 어둡게
+  gestures: 제스처
+  hardware: 하드웨어 디코딩
+  hardwareNote: 그래픽 카드로 동영상을 디코딩해 전력을 아낍니다. 화면이 이상하면 끄세요.
+  heldSpeed: 길게 누를 때의 속도
+  heldSpeedNote: "화면을 누르고 있는 동안만 적용되고, 놓으면 원래대로 돌아갑니다."
+  keepSpeed: 동영상마다 속도 기억
+  keepSpeedNote: 끄면 모든 동영상이 1×로 시작합니다.
+  keys: 단축키
+  language: 언어
+  license: Apache-2.0 라이선스로 배포되는 자유 소프트웨어입니다.
+  light: 밝게
+  look: 모양
+  playNext: 다음 동영상 자동 재생
+  playing: 재생
+  resume: 마지막 위치부터 이어서 재생
+  resumeNote: 끄면 항상 처음부터 재생합니다.
+  sample: 자막은 이렇게 보입니다
+  skip: 건너뛰는 시간(초)
+  skipNote: ← → 키와 재생 버튼 양옆의 버튼.
+  subtitles: 자막
+  subtitlesNote: 동영상 옆에서 이름이 같은 자막 파일을 찾습니다.
+  subtitlesOn: 자막 자동 불러오기
+  system: 시스템 설정 따르기
+
+gesture:
+  across: 좌우로 밀기
+  controls: 컨트롤 표시 또는 숨기기
+  faster: "누르는 동안 %{speed}로 재생"
+  hold: 길게 누르기
+  left: 왼쪽에서 위아래로 밀기
+  light: 밝기
+  middle: 가운데 두 번 탭
+  place: 위치 찾기
+  right: 오른쪽에서 위아래로 밀기
+  sides: 좌우 두 번 탭
+  skip: "%{seconds}초 뒤로 또는 앞으로"
+  spread: 두 손가락 벌리기
+  tap: 탭
+
+subtitle:
+  color: 색
+  height: 아래쪽과의 거리
+  shade: 글자 뒤 배경
+  size: 크기
+  white: 흰색
+  yellow: 노란색
+
+language:
+  ar: 아랍어
+  de: 독일어
+  en: 영어
+  es: 스페인어
+  fr: 프랑스어
+  it: 이탈리아어
+  ja: 일본어
+  ko: 한국어
+  pt: 포르투갈어
+  ru: 러시아어
+  th: 태국어
+  vi: 베트남어
+  zh: 중국어
+  zhHans: 중국어 간체
+  zhHant: 중국어 번체
+  own: 한국어
+
+keys:
+  move: 위치
+  picture: 화면과 소리
+  play: 재생
+  speed: 속도
+  subtitles: 자막
+
+command:
+  ahead: 앞으로 건너뛰기
+  aheadMore: "30초 앞으로"
+  aheadMost: "1분 앞으로"
+  back: 뒤로 건너뛰기
+  backMore: "30초 뒤로"
+  backMost: "1분 뒤로"
+  capture: 이 장면 저장
+  facts: 동영상 정보
+  faster: "0.1× 빠르게"
+  frameAhead: 다음 프레임
+  frameBack: 이전 프레임
+  fullScreen: 전체 화면
+  loopEnd: 여기까지 반복
+  loopOff: 반복 해제
+  loopStart: 여기부터 반복
+  louder: 소리 크게
+  mute: 음소거
+  next: 다음 동영상
+  previous: 이전 동영상
+  queue: 재생 대기열
+  restart: 처음으로
+  slower: "0.1× 느리게"
+  softer: 소리 작게
+  subtitles: 자막 표시 또는 숨기기
+  subtitlesEarlier: 자막 0.5초 빠르게
+  subtitlesInTime: 자막 싱크 원래대로
+  subtitlesLater: 자막 0.5초 느리게
+  toggle: 재생 또는 일시정지
+  usualSpeed: "1×로 되돌리기"
+
+player:
+  captured: 장면을 저장했습니다
+  chooseFile: 파일 선택…
+  coming: "버퍼링 중 %{speed}"
+  earlier: "%{seconds}초 빠르게"
+  fill: 화면 채우기
+  inTime: 원래 싱크
+  later: "%{seconds}초 느리게"
+  light: "밝기 %{percent}%"
+  loop: 구간 반복
+  loopFrom: "%{time}부터 반복"
+  looping: "%{start} – %{end} 반복 중"
+  mending: 연결이 끊겨 다시 연결하는 중
+  noPictures: 이 자막은 이미지 형식이라 아직 표시할 수 없습니다.
+  noSubtitles: 없음
+  noText: 이 파일에는 글자가 없습니다.
+  notSubtitles: 자막 파일이 아닙니다.
+  pause: 일시정지
+  pin: 항상 위에
+  playNow: 지금 재생
+  position: 재생 위치
+  resumed: "%{time}부터 이어서 재생"
+  rotate: 가로 화면
+  smooth: "지금 네트워크에서는 %{speed}까지 끊김 없이 재생됩니다"
+  smoothAll: 지금 네트워크에서는 어떤 속도든 끊기지 않습니다
+  stay: 여기 있기
+  subtitlesOff: 자막 끔
+  subtitlesOn: 자막 켬
+  takeOut: 대기열에서 제거
+  timing: 싱크
+  upNext: "다음: %{title}"
+  volume: "음량 %{percent}%"
+  volumeLabel: 음량
+  whole: 전체 화면비 보기
+
+facts:
+  ahead: "%{time} 앞까지"
+  card: 하드웨어
+  channels: "%{count}채널"
+  decoding: 디코딩
+  fellBack: 그래픽 카드가 이 동영상을 디코딩하지 못해 프로세서로 바꿨습니다.
+  file: 파일
+  format: 형식
+  line: 네트워크
+  lost: 놓친 프레임
+  mono: 모노
+  picture: 화면
+  place: 위치
+  processor: 소프트웨어
+  sound: 소리
+  stereo: 스테레오

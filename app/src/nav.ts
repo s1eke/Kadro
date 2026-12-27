@@ -14,9 +14,7 @@ export type Route =
   | { name: "folder"; place: Place; title: string }
   | { name: "playlists" }
   | { name: "playlist"; id: number }
-  | { name: "settings" }
-  /** Every component in every state, for whoever works on them. */
-  | { name: "components" };
+  | { name: "settings" };
 
 export const root = createNavStack<{ name: "shell" } | { name: "player" }>([{ name: "shell" }]);
 export const nav = createNavStack<Route>([{ name: "library" }]);
@@ -48,7 +46,6 @@ const TABS: Record<Route["name"], Tab> = {
   playlists: "playlists",
   playlist: "playlists",
   settings: "settings",
-  components: "settings",
 };
 
 export const tab = computed<Tab>(() => TABS[nav.routes()[0]!.name]);

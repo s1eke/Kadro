@@ -4,7 +4,8 @@ import { platform, type Signal, signal } from "nsh";
 
 export interface Settings {
   appearance: "system" | "light" | "dark";
-  language: "system" | "zh" | "en";
+  /** `system`, or the tag of a language (`store/language.ts`). */
+  language: string;
   /** Folders of this device whose videos the library shows. */
   folders: string[];
   /** Usual folders (`Browser.usualFolders`) the user took off the list. */

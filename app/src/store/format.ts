@@ -30,21 +30,32 @@ export function span(seconds: number): string {
   return minutes % 60 === 0 ? t("span.hours", { hours }) : t("span.both", { hours, minutes: minutes % 60 });
 }
 
+/** `640 kB`, `1.4 GB`, in the language's own words: `1,4 Go`. */
 export function bytes(size: number | null | undefined): string {
   if (size == null) return "";
-  const units = ["B", "KB", "MB", "GB", "TB"];
+  const units = ["kilobyte", "megabyte", "gigabyte", "terabyte"];
   let unit = 0;
-  while (size >= 1000 && unit < units.length - 1) {
-    size /= 1000;
+  let count = size / 1000;
+  while (count >= 1000 && unit < units.length - 1) {
+    count /= 1000;
     unit++;
   }
-  const digits = unit < 2 || size >= 100 ? 0 : 1;
-  return `${size.toLocaleString(locale(), { maximumFractionDigits: digits })} ${units[unit]}`;
+  // Something is never nothing.
+  if (unit === 0) count = size > 0 ? Math.max(1, count) : 0;
+  const digits = unit === 0 || count >= 100 ? 0 : 1;
+  const format = { style: "unit", unit: units[unit], unitDisplay: "short", maximumFractionDigits: digits } as const;
+  return new Intl.NumberFormat(locale(), format).format(count);
 }
 
-/** `1×`, `1.5×`, `1.25×`. */
-export function speed(rate: number): string {
-  return `${Number(rate.toFixed(2))}×`;
+/** `3.2 MB/s` */
+export const pace = (speed: number) => t("span.pace", { size: bytes(speed) });
+
+/** A title and what stands beneath it, as screen readers say them. */
+export const labelOf = (title: string, note?: string | null) => (note ? t("label.both", { title, note }) : title);
+
+/** `1×`, `1.5×`, `1.25×`; with `digits`, always as many: `1.00×`. */
+export function speed(rate: number, digits = 0): string {
+  return `${rate.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: 2 })}×`;
 }
 
 const DAY = 86_400_000;

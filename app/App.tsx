@@ -11,6 +11,7 @@ import { PlayerPage } from "./src/player/PlayerPage";
 import { playerShown } from "./src/player/queue";
 import { Forms } from "./src/shell/Forms";
 import { Shell } from "./src/shell/Shell";
+import { speaking } from "./src/store/language";
 import { broken, start, started } from "./src/store/library";
 import { playArguments, playHandedOver, playPaths } from "./src/store/open";
 import { settings } from "./src/store/settings";
@@ -30,10 +31,10 @@ function App() {
   });
   let chosen = false;
   effect(() => {
-    const language = settings.language();
-    if (language === "system" && !chosen) return;
+    const language = speaking();
+    if (language === null && !chosen) return;
     chosen = true;
-    queueMicrotask(() => setLocale(language === "system" ? null : language));
+    queueMicrotask(() => setLocale(language));
   });
   effect(() => {
     if (started()?.hardware) Player.setHardware(settings.hardware());

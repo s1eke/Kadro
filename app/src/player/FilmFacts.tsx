@@ -4,7 +4,7 @@ import { type Facts, Player } from "kadro-native";
 import { Clipboard, computed, effect, locale, safeArea, signal, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import { touch } from "../nav";
-import { bytes, clock, speed } from "../store/format";
+import { bytes, clock, pace, speed } from "../store/format";
 import { Button } from "../ui/button";
 import { say } from "../ui/toast";
 import { fade, type PlayerParts, TOP } from "./Controls";
@@ -87,7 +87,7 @@ export function FilmFacts(props: PlayerParts) {
       !!size && { name: "facts.file", text: joined(bytes(size), rate > 0 && `${count(rate / 1e6, 1)} Mbit/s`) },
       net && {
         name: "facts.line",
-        text: joined(`${bytes(net.speed)}/s`, t("facts.ahead", { time: clock(ahead()) })),
+        text: joined(pace(net.speed), t("facts.ahead", { time: clock(ahead()) })),
         note:
           able != null &&
           (able >= FASTEST ? t("player.smoothAll") : t("player.smooth", { speed: speed(Math.floor(able * 10) / 10) })),

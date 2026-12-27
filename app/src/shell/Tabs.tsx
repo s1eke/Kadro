@@ -27,7 +27,7 @@ export function Tabs() {
             onPress={() => openTab(one().tab)}
           >
             <Icon name={one().icon} class="size-[22px] tint-muted-foreground group-selected:tint-foreground" />
-            <Text class="text-[11px]/[14px] text-muted-foreground group-selected:font-semibold group-selected:text-foreground">
+            <Text class="text-tab text-muted-foreground group-selected:font-semibold group-selected:text-foreground">
               {t(one().text)}
             </Text>
           </View>

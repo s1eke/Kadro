@@ -1,11 +1,12 @@
 import { System } from "kadro-native";
-import { appInfo, type JSX, platform, Scroll, signal, Text, View } from "nsh";
+import { appInfo, type JSX, Scroll, signal, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
-import { nav, touch } from "../nav";
+import { touch } from "../nav";
 import { KEYS } from "../player/keys";
 import { attempt } from "../store/actions";
 import { serverAsk } from "../store/asks";
-import { bytes } from "../store/format";
+import { bytes, speed } from "../store/format";
+import { languages } from "../store/language";
 import { servers, started } from "../store/library";
 import { change, settings } from "../store/settings";
 import { removeServer } from "../store/sources";
@@ -29,8 +30,8 @@ export function SettingsPage() {
           <Subtitles />
           <Cloud />
           <Look />
-          <If when={platform.desktop}>
-            <Shortcuts />
+          <If when={touch} else={<Shortcuts />}>
+            <Gestures />
           </If>
           <About />
         </View>
@@ -81,7 +82,7 @@ function Playing() {
         <Choice
           label={t("settings.heldSpeed")}
           value={settings.heldSpeed()}
-          of={[1.5, 2, 3].map((value) => ({ value, text: `${value}×` }))}
+          of={[1.5, 2, 3].map((value) => ({ value, text: speed(value) }))}
           onChange={(value) => change("heldSpeed", value)}
         />
       </Line>
@@ -192,7 +193,7 @@ function Cloud() {
             trigger={<Trigger icon="hard-drive" text={bytes(use().budget)} label={t("settings.cacheBudget")} />}
             entries={() =>
               budgets.map((size) => ({
-                label: `${size} GB`,
+                label: bytes(size * GB),
                 checked: Math.round(use().budget / GB) === size,
                 run: () =>
                   void attempt(async () => {
@@ -224,15 +225,28 @@ function Look() {
         />
       </Line>
       <Line title={t("settings.language")}>
-        <Choice
-          label={t("settings.language")}
-          value={settings.language()}
-          of={[
-            { value: "system", text: t("settings.system") },
-            { value: "zh", text: "中文" },
-            { value: "en", text: "English" },
+        <Menu
+          align="end"
+          trigger={
+            <Trigger
+              icon="languages"
+              text={languages().find(({ tag }) => tag === settings.language())?.name ?? t("settings.system")}
+              label={t("settings.language")}
+            />
+          }
+          entries={() => [
+            {
+              label: t("settings.system"),
+              checked: settings.language() === "system",
+              run: () => change("language", "system"),
+            },
+            "-",
+            ...languages().map(({ tag, name }) => ({
+              label: name,
+              checked: tag === settings.language(),
+              run: () => change("language", tag),
+            })),
           ]}
-          onChange={(value) => change("language", value)}
         />
       </Line>
     </Part>
@@ -263,19 +277,40 @@ function Shortcuts() {
   );
 }
 
+/** What fingers do on the picture (`player/Surface.tsx`). */
+function Gestures() {
+  const { volume, light } = System.levels();
+  const all = (): ([string, string] | false)[] => [
+    [t("gesture.tap"), t("gesture.controls")],
+    [t("gesture.sides"), t("gesture.skip", { seconds: settings.skip() })],
+    [t("gesture.middle"), t("command.toggle")],
+    [t("gesture.across"), t("gesture.place")],
+    volume != null && [t("gesture.right"), t("player.volumeLabel")],
+    light != null && [t("gesture.left"), t("gesture.light")],
+    [t("gesture.spread"), t("player.fill")],
+    [t("gesture.hold"), t("gesture.faster", { speed: speed(settings.heldSpeed()) })],
+  ];
+  return (
+    <Part title={t("settings.gestures")}>
+      <View class="gap-2 pt-2">
+        <Each of={all().filter((one): one is [string, string] => !!one)} key={([how]) => how}>
+          {(one) => (
+            <View accessible class="flex-row gap-4">
+              <Text class="flex-1 text-body text-muted-foreground">{one()[0]}</Text>
+              <Text class="flex-1 text-body text-foreground">{one()[1]}</Text>
+            </View>
+          )}
+        </Each>
+      </View>
+    </Part>
+  );
+}
+
 function About() {
-  let presses = 0;
   return (
     <Part title={t("settings.about")}>
       <Line title="Kadro" note={t("settings.aboutNote")}>
-        <View
-          class="h-(--control) justify-center"
-          onPress={() => {
-            if (++presses % 5 === 0) nav.push({ name: "components" });
-          }}
-        >
-          <Text class="font-mono text-code text-muted-foreground">{appInfo().version ?? ""}</Text>
-        </View>
+        <Text class="font-mono text-code text-muted-foreground">{appInfo().version ?? ""}</Text>
       </Line>
       <View class="flex-row items-center gap-2 pt-1">
         <Icon name="info" class="tint-muted-foreground" />

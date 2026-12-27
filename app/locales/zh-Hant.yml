@@ -1,0 +1,357 @@
+# Every text of Kadro in Traditional Chinese. All languages have the same keys: `nsh check` tells what is missing.
+# %{…} stands for something that is filled in, and stays as it is.
+
+action:
+  add: 新增
+  back: 返回
+  cancel: 取消
+  close: 關閉
+  copy: 拷貝
+  copyAddress: 拷貝網址
+  create: 新增
+  delete: 刪除
+  more: 更多
+  open: 開啟
+  play: 播放
+  playAll: 全部播放
+  playNext: 接著播放
+  remove: 移除
+  rename: 重新命名
+  restart: 從頭播放
+  resume: 繼續播放
+  retry: 重試
+  reveal: 在資料夾中顯示
+  save: 儲存
+
+state:
+  copied: 已拷貝
+  failed: 沒能開啟
+  loading: 正在載入
+  noStart: Kadro 無法啟動
+  wait: 請稍候…
+
+nav:
+  cloud: 雲端
+  device: 本機
+  deviceVideos: 本機影片
+  files: 檔案
+  history: 觀看記錄
+  library: 片庫
+  playlists: 播放清單
+  settings: 設定
+
+library:
+  begun: 繼續觀看
+  fresh: 最近加入
+  empty: 還沒有影片
+  emptyNote: 把影片拖進視窗就能播放。加入一個資料夾，裡面的影片會出現在這裡。
+  emptyTouch: 播放過的影片會出現在這裡。
+
+history:
+  clear: 清除觀看記錄
+  clearAsk: 要清除全部觀看記錄嗎？
+  clearNote: 觀看進度也會一併清除。影片和播放清單不受影響。
+  empty: 還沒有觀看記錄
+  emptyNote: 播放過的影片按日期列在這裡，看到哪裡也記著。
+  forget: 從觀看記錄中移除
+  notFound: "找不到「%{search}」"
+  search: 搜尋觀看記錄
+
+seen:
+  finished: 看完了
+  left: "剩餘 %{span}"
+
+span:
+  both: "%{hours} 小時 %{minutes} 分鐘"
+  hours: "%{hours} 小時"
+  minutes: "%{minutes} 分鐘"
+  seconds: "%{seconds} 秒"
+  pace: "%{size}/s"
+
+day:
+  today: 今天
+  yesterday: 昨天
+
+folder:
+  card: "記憶卡 %{name}"
+  asGrid: 顯示畫面
+  asList: 顯示清單
+  documents: Kadro 的資料夾
+  downloads: 下載項目
+  empty: 這裡沒有影片
+  emptyNote: 只列出影片和資料夾，其他檔案不顯示。
+  keep: 固定到側邊欄
+  notFound: "這裡沒有「%{search}」"
+  remove: 從側邊欄移除
+  search: 篩選
+  storage: 內部儲存空間
+  videos: 影片
+
+sort:
+  down: 遞減
+  label: 排序
+  modified: 修改時間
+  name: 名稱
+  size: 大小
+  up: 遞增
+
+column:
+  length: 長度
+
+open:
+  address: 開啟網址
+  addressNote: 影片的直接連結。看過的部分會存下來，往回拖動不必重新等待。
+  choose: 選擇檔案…
+  drop: 放開就播放
+  file: 開啟檔案
+  folder: 加入資料夾
+  folders: 瀏覽資料夾
+  foldersNote: 允許存取所有檔案後，可以依資料夾找影片。
+  more: 選擇更多
+  none: 裡面沒有能播放的影片
+  settings: 開啟系統設定
+  videos: 影片
+
+server:
+  add: 新增伺服器
+  added: "已新增 %{name}"
+  anyCertificate: 信任自簽憑證
+  anyCertificateNote: 只對這台伺服器有效。家裡的 NAS 常常需要。
+  connect: 連線
+  edit: 修改伺服器
+  note: 支援 WebDAV 的雲端硬碟或 NAS。
+  notRemembered: 已新增。這台裝置沒有鑰匙圈，密碼只在這次執行期間有效。
+  remove: 移除伺服器
+  removeAsk: "要移除「%{name}」嗎？"
+  removeNote: 伺服器上的檔案不受影響，存在這裡的密碼會刪除。
+  tryHttp: "用 https 連不上。如果它只支援 http，請在網址前加上 http://。"
+
+field:
+  address: 網址
+  clear: 清除
+  hide: 隱藏密碼
+  kept: 沿用原來的密碼
+  name: 名稱
+  nameOptional: 名稱（選填）
+  password: 密碼
+  show: 顯示密碼
+  user: 使用者名稱
+
+playlist:
+  addTo: 加入播放清單
+  added: "已加入 %{name}"
+  count: "%{count} 部"
+  one: "1 部"
+  nothing: 空的
+  deleteAsk: "要刪除「%{name}」嗎？"
+  deleteNote: 裡面的影片不會刪除。
+  down: 下移
+  empty: 這個播放清單是空的
+  emptyNote: 在任何一部影片的選單裡選「加入播放清單」。
+  new: 新增播放清單
+  newMenu: 新增播放清單…
+  none: 還沒有播放清單
+  noneNote: 把想連著看的影片排成一條。
+  rename: 重新命名播放清單
+  takeOut: 從播放清單中移除
+  up: 上移
+
+strip:
+  back: 往回看
+  forward: 往後看
+
+label:
+  both: "%{title}，%{note}"
+
+error:
+  address: "這個網址不完整。要以 https:// 或 http:// 開頭。"
+  busy: 伺服器忙不過來。過一會兒再試。
+  capture: 這一格畫面沒能儲存。
+  certificate: 伺服器的憑證不受信任。如果是自己的伺服器，請在它的設定裡開啟「信任自簽憑證」。
+  changed: 伺服器上的檔案變了。請重新開啟。
+  closed: 播放已經結束。請重新開啟。
+  denied: 沒有讀取影片的權限。請在系統設定裡允許 Kadro 存取影片。
+  empty: 這裡什麼也沒有。
+  file: 打不開這個檔案。它可能被移走了，或者不允許讀取。
+  forbidden: 這個帳號沒有權限開啟它。
+  notFound: 那裡沒有這個檔案。它可能改了名稱，或者被刪除了。
+  notMedia: 這個網址給的是網頁，不是影片。需要影片的直接連結。
+  other: 出了點問題。請再試一次。
+  passwordNeeded: 需要密碼。
+  pictures: 沒能取出畫面。
+  protocol: 看不懂伺服器的回應。請確認網址指向的是 WebDAV。
+  server: 伺服器出錯了。過一會兒再試。
+  storage: 無法寫入磁碟。看看空間是不是滿了。
+  timeout: 伺服器沒有回應。請檢查網路，或者過一會兒再試。
+  unauthorized: 使用者名稱或密碼不對。
+  unavailable: 這個系統上不能這樣做。
+  unplayable: 系統的解碼器放不了這部影片。
+  unreachable: 連不上伺服器。請檢查網址和網路。
+
+settings:
+  about: 關於
+  aboutNote: 世界語裡的「畫格」
+  appearance: 主題
+  cache: 看過的部分存在本機
+  cacheBudget: 最多佔用
+  cacheClear: 清除
+  cacheCleared: 已清除
+  cacheUsed: "已用 %{used}"
+  cloud: 雲端
+  connections: 同時連線數
+  connectionsNote: 多幾個比較不會卡頓。有的雲端硬碟只允許一兩個。
+  dark: 深色
+  gestures: 手勢
+  hardware: 硬體解碼
+  hardwareNote: 用顯示卡解碼影片，更省電。畫面不對的時候可以關掉。
+  heldSpeed: 長按時的速度
+  heldSpeedNote: 按住畫面不放，放開就恢復。
+  keepSpeed: 記住每部影片的速度
+  keepSpeedNote: 關閉後，每部都從 1× 開始。
+  keys: 快速鍵
+  language: 語言
+  license: 自由軟體，以 Apache-2.0 授權發布。
+  light: 淺色
+  look: 外觀
+  playNext: 自動播放下一部
+  playing: 播放
+  resume: 從上次的位置繼續
+  resumeNote: 關閉後，每次都從頭播放。
+  sample: 字幕看起來是這樣的
+  skip: 快轉和倒轉的秒數
+  skipNote: ← → 鍵和播放鍵兩旁的按鈕。
+  subtitles: 字幕
+  subtitlesNote: 找影片旁邊名稱相同的字幕檔。
+  subtitlesOn: 自動載入字幕
+  system: 跟隨系統
+
+gesture:
+  across: 左右滑動
+  controls: 顯示或收起控制項
+  faster: "暫時用 %{speed} 播放"
+  hold: 按住不放
+  left: 在左半邊上下滑動
+  light: 亮度
+  middle: 點兩下中間
+  place: 找位置
+  right: 在右半邊上下滑動
+  sides: 點兩下左右兩側
+  skip: "倒轉或快轉 %{seconds} 秒"
+  spread: 兩指張開
+  tap: 點一下
+
+subtitle:
+  color: 顏色
+  height: 離底部的距離
+  shade: 文字後面加底色
+  size: 大小
+  white: 白
+  yellow: 黃
+
+language:
+  ar: 阿拉伯文
+  de: 德文
+  en: 英文
+  es: 西班牙文
+  fr: 法文
+  it: 義大利文
+  ja: 日文
+  ko: 韓文
+  pt: 葡萄牙文
+  ru: 俄文
+  th: 泰文
+  vi: 越南文
+  zh: 中文
+  zhHans: 簡體中文
+  zhHant: 繁體中文
+  own: 繁體中文
+
+keys:
+  move: 位置
+  picture: 畫面與聲音
+  play: 播放
+  speed: 速度
+  subtitles: 字幕
+
+command:
+  ahead: 快轉
+  aheadMore: 快轉 30 秒
+  aheadMost: 快轉 1 分鐘
+  back: 倒轉
+  backMore: 倒轉 30 秒
+  backMost: 倒轉 1 分鐘
+  capture: 儲存這一格畫面
+  facts: 影片資訊
+  faster: 加速 0.1×
+  frameAhead: 後一格
+  frameBack: 前一格
+  fullScreen: 全螢幕
+  loopEnd: 循環到這裡
+  loopOff: 取消循環
+  loopStart: 從這裡循環
+  louder: 提高音量
+  mute: 靜音
+  next: 下一部
+  previous: 上一部
+  queue: 播放佇列
+  restart: 回到開頭
+  slower: 減速 0.1×
+  softer: 降低音量
+  subtitles: 顯示或隱藏字幕
+  subtitlesEarlier: 字幕提前 0.5 秒
+  subtitlesInTime: 字幕恢復原時間
+  subtitlesLater: 字幕延後 0.5 秒
+  toggle: 播放或暫停
+  usualSpeed: 恢復 1×
+
+player:
+  captured: 畫面已儲存
+  chooseFile: 選擇檔案…
+  coming: "正在緩衝 %{speed}"
+  earlier: "提前 %{seconds} 秒"
+  fill: 填滿畫面
+  inTime: 原時間
+  later: "延後 %{seconds} 秒"
+  light: "亮度 %{percent}%"
+  loop: 循環一段
+  loopFrom: "從 %{time} 開始循環"
+  looping: "循環 %{start} – %{end}"
+  mending: 連線中斷，正在重新連線
+  noPictures: 這份字幕是圖片，暫時不能顯示。
+  noSubtitles: 不顯示
+  noText: 這份字幕裡沒有文字。
+  notSubtitles: 這不是字幕檔。
+  pause: 暫停
+  pin: 視窗置頂
+  playNow: 現在播放
+  position: 播放位置
+  resumed: "從 %{time} 繼續"
+  rotate: 橫向
+  smooth: "目前網速可以流暢播放到 %{speed}"
+  smoothAll: 目前網速下任何速度都流暢
+  stay: 留在這裡
+  subtitlesOff: 字幕已隱藏
+  subtitlesOn: 字幕已顯示
+  takeOut: 從佇列中移除
+  timing: 時間
+  upNext: "下一部：%{title}"
+  volume: "音量 %{percent}%"
+  volumeLabel: 音量
+  whole: 完整畫面
+
+facts:
+  ahead: "已緩衝 %{time}"
+  card: 硬體
+  channels: "%{count} 聲道"
+  decoding: 解碼
+  fellBack: 顯示卡解不了這部影片，已經換成處理器。
+  file: 檔案
+  format: 格式
+  line: 網路
+  lost: 掉格
+  mono: 單聲道
+  picture: 畫面
+  place: 位置
+  processor: 軟體
+  sound: 聲音
+  stereo: 立體聲

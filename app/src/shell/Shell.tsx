@@ -3,7 +3,6 @@ import { NavPage, NavStack } from "nsh/base";
 import { t } from "nsh/i18n";
 import { BackHandler } from "nsh/mobile";
 import { atStart, layout, nav, open, openTab } from "../nav";
-import { ComponentsPage } from "../pages/ComponentsPage";
 import { DevicePage, FilesPage } from "../pages/FilesPage";
 import { FolderPage } from "../pages/FolderPage";
 import { HistoryPage } from "../pages/HistoryPage";
@@ -70,8 +69,6 @@ export function Shell() {
                     return <PlaylistPage id={route.id} />;
                   case "settings":
                     return <SettingsPage />;
-                  case "components":
-                    return <ComponentsPage />;
                 }
               }}
             </NavStack>

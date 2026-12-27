@@ -1,0 +1,357 @@
+# Every text of Kadro in Simplified Chinese. All languages have the same keys: `nsh check` tells what is missing.
+# %{…} stands for something that is filled in, and stays as it is.
+
+action:
+  add: 添加
+  back: 返回
+  cancel: 取消
+  close: 关闭
+  copy: 复制
+  copyAddress: 复制网址
+  create: 新建
+  delete: 删除
+  more: 更多
+  open: 打开
+  play: 播放
+  playAll: 播放全部
+  playNext: 接下来播放
+  remove: 移除
+  rename: 重命名
+  restart: 从头播放
+  resume: 继续播放
+  retry: 重试
+  reveal: 在文件夹中显示
+  save: 保存
+
+state:
+  copied: 已复制
+  failed: 没能打开
+  loading: 正在载入
+  noStart: Kadro 没能启动
+  wait: 稍等…
+
+nav:
+  cloud: 云端
+  device: 本机
+  deviceVideos: 本机视频
+  files: 文件
+  history: 历史
+  library: 片库
+  playlists: 播放列表
+  settings: 设置
+
+library:
+  begun: 继续观看
+  fresh: 最近添加
+  empty: 还没有影片
+  emptyNote: 把视频拖进窗口就能播放。添加一个文件夹，里面的影片会出现在这里。
+  emptyTouch: 播放过的影片会出现在这里。
+
+history:
+  clear: 清空历史
+  clearAsk: 清空全部历史？
+  clearNote: 观看进度也会一起清除。影片和播放列表不受影响。
+  empty: 还没有播放记录
+  emptyNote: 播放过的影片按日期列在这里，看到哪里也记着。
+  forget: 从历史中移除
+  notFound: "没有找到「%{search}」"
+  search: 搜索历史
+
+seen:
+  finished: 看完了
+  left: "剩余 %{span}"
+
+span:
+  both: "%{hours} 小时 %{minutes} 分钟"
+  hours: "%{hours} 小时"
+  minutes: "%{minutes} 分钟"
+  seconds: "%{seconds} 秒"
+  pace: "%{size}/s"
+
+day:
+  today: 今天
+  yesterday: 昨天
+
+folder:
+  card: "存储卡 %{name}"
+  asGrid: 看画面
+  asList: 看列表
+  documents: Kadro 的文件夹
+  downloads: 下载
+  empty: 这里没有视频
+  emptyNote: 只列出视频和文件夹，别的文件不显示。
+  keep: 固定到侧栏
+  notFound: "这里没有「%{search}」"
+  remove: 从侧栏移除
+  search: 筛选
+  storage: 内部存储
+  videos: 视频
+
+sort:
+  down: 降序
+  label: 排序
+  modified: 修改时间
+  name: 名称
+  size: 大小
+  up: 升序
+
+column:
+  length: 时长
+
+open:
+  address: 打开网址
+  addressNote: 视频的直接链接。边看边存，拖动进度条不用重新等。
+  choose: 选择文件…
+  drop: 松开就播放
+  file: 打开文件
+  folder: 添加文件夹
+  folders: 浏览文件夹
+  foldersNote: 允许访问所有文件后，可以按文件夹找影片。
+  more: 选择更多
+  none: 里面没有能播放的视频
+  settings: 打开系统设置
+  videos: 视频
+
+server:
+  add: 添加服务器
+  added: "已添加 %{name}"
+  anyCertificate: 信任自签名证书
+  anyCertificateNote: 只对这台服务器有效。家里的 NAS 常常需要。
+  connect: 连接
+  edit: 修改服务器
+  note: 支持 WebDAV 的网盘或 NAS。
+  notRemembered: 已添加。这台设备没有钥匙串，密码只在这次运行中有效。
+  remove: 移除服务器
+  removeAsk: "移除「%{name}」？"
+  removeNote: 服务器上的文件不受影响，这里存的密码会删除。
+  tryHttp: "用 https 连不上。如果它只支持 http，在地址前加上 http://。"
+
+field:
+  address: 地址
+  clear: 清除
+  hide: 隐藏密码
+  kept: 沿用原来的密码
+  name: 名称
+  nameOptional: 名称（可选）
+  password: 密码
+  show: 显示密码
+  user: 用户名
+
+playlist:
+  addTo: 添加到播放列表
+  added: "已添加到 %{name}"
+  count: "%{count} 部"
+  one: "1 部"
+  nothing: 空的
+  deleteAsk: "删除「%{name}」？"
+  deleteNote: 里面的影片不会删除。
+  down: 下移
+  empty: 这个列表是空的
+  emptyNote: 在任何一部影片的菜单里选「添加到播放列表」。
+  new: 新建播放列表
+  newMenu: 新建播放列表…
+  none: 还没有播放列表
+  noneNote: 把想连着看的影片排成一条。
+  rename: 重命名播放列表
+  takeOut: 从列表中移除
+  up: 上移
+
+strip:
+  back: 往回看
+  forward: 往后看
+
+label:
+  both: "%{title}，%{note}"
+
+error:
+  address: "这个地址不完整。要以 https:// 或 http:// 开头。"
+  busy: 服务器忙不过来。过一会儿再试。
+  capture: 这一格画面没能保存。
+  certificate: 服务器的证书不受信任。如果是自己的服务器，在它的设置里打开「信任自签名证书」。
+  changed: 服务器上的文件变了。重新打开试试。
+  closed: 播放已经结束。重新打开试试。
+  denied: 没有读取视频的权限。在系统设置里允许 Kadro 访问视频。
+  empty: 这里什么也没有。
+  file: 打不开这个文件。它可能被移走了，或者不允许读取。
+  forbidden: 这个账号没有权限打开它。
+  notFound: 那里没有这个文件。它可能改了名字，或者被删除了。
+  notMedia: 这个地址给出的是网页，不是视频。需要视频的直接链接。
+  other: 出了点问题。再试一次。
+  passwordNeeded: 需要密码。
+  pictures: 没能取出画面。
+  protocol: 服务器的回答看不懂。确认地址指向的是 WebDAV。
+  server: 服务器出错了。过一会儿再试。
+  storage: 写不进磁盘。看看空间是不是满了。
+  timeout: 服务器没有回应。检查网络，或者过一会儿再试。
+  unauthorized: 用户名或密码不对。
+  unavailable: 这个系统上不能这样做。
+  unplayable: 系统的解码器放不了这个视频。
+  unreachable: 连不上服务器。检查地址和网络。
+
+settings:
+  about: 关于
+  aboutNote: 世界语里的「画格」
+  appearance: 主题
+  cache: 看过的部分存在本机
+  cacheBudget: 最多占用
+  cacheClear: 清除
+  cacheCleared: 已清除
+  cacheUsed: "已用 %{used}"
+  cloud: 云端
+  connections: 同时连接数
+  connectionsNote: 多几个更不容易卡顿。有的网盘只允许一两个。
+  dark: 深色
+  gestures: 手势
+  hardware: 硬件解码
+  hardwareNote: 用显卡解码视频，更省电。画面不对的时候可以关掉。
+  heldSpeed: 长按时的速度
+  heldSpeedNote: 按住画面不放，松开就恢复。
+  keepSpeed: 记住每部影片的速度
+  keepSpeedNote: 关闭后，每部都从 1× 开始。
+  keys: 快捷键
+  language: 语言
+  license: 自由软件，以 Apache-2.0 许可发布。
+  light: 浅色
+  look: 外观
+  playNext: 自动播放下一部
+  playing: 播放
+  resume: 从上次的位置继续
+  resumeNote: 关闭后，每次都从头播放。
+  sample: 字幕看起来是这样的
+  skip: 快进快退的秒数
+  skipNote: ← → 键和播放键两旁的按钮。
+  subtitles: 字幕
+  subtitlesNote: 找影片旁边名字相同的字幕文件。
+  subtitlesOn: 自动加载字幕
+  system: 跟随系统
+
+gesture:
+  across: 左右滑动
+  controls: 显示或收起控件
+  faster: "临时用 %{speed} 播放"
+  hold: 按住不放
+  left: 在左半边上下滑动
+  light: 亮度
+  middle: 双击中间
+  place: 找位置
+  right: 在右半边上下滑动
+  sides: 双击左右两侧
+  skip: "快退或快进 %{seconds} 秒"
+  spread: 双指张开
+  tap: 轻点
+
+subtitle:
+  color: 颜色
+  height: 离底部的距离
+  shade: 文字后面加底色
+  size: 大小
+  white: 白
+  yellow: 黄
+
+language:
+  ar: 阿拉伯语
+  de: 德语
+  en: 英语
+  es: 西班牙语
+  fr: 法语
+  it: 意大利语
+  ja: 日语
+  ko: 韩语
+  pt: 葡萄牙语
+  ru: 俄语
+  th: 泰语
+  vi: 越南语
+  zh: 中文
+  zhHans: 简体中文
+  zhHant: 繁体中文
+  own: 简体中文
+
+keys:
+  move: 位置
+  picture: 画面与声音
+  play: 播放
+  speed: 速度
+  subtitles: 字幕
+
+command:
+  ahead: 快进
+  aheadMore: 快进 30 秒
+  aheadMost: 快进 1 分钟
+  back: 快退
+  backMore: 快退 30 秒
+  backMost: 快退 1 分钟
+  capture: 保存这一格画面
+  facts: 影片信息
+  faster: 加速 0.1×
+  frameAhead: 后一格
+  frameBack: 前一格
+  fullScreen: 全屏
+  loopEnd: 循环到这里
+  loopOff: 取消循环
+  loopStart: 从这里循环
+  louder: 音量加
+  mute: 静音
+  next: 下一部
+  previous: 上一部
+  queue: 播放队列
+  restart: 回到开头
+  slower: 减速 0.1×
+  softer: 音量减
+  subtitles: 显示或隐藏字幕
+  subtitlesEarlier: 字幕提前 0.5 秒
+  subtitlesInTime: 字幕恢复原时间
+  subtitlesLater: 字幕推后 0.5 秒
+  toggle: 播放或暂停
+  usualSpeed: 恢复 1×
+
+player:
+  captured: 画面已保存
+  chooseFile: 选择文件…
+  coming: "正在缓冲 %{speed}"
+  earlier: "提前 %{seconds} 秒"
+  fill: 铺满画面
+  inTime: 原时间
+  later: "推后 %{seconds} 秒"
+  light: "亮度 %{percent}%"
+  loop: 循环一段
+  loopFrom: "从 %{time} 开始循环"
+  looping: "循环 %{start} – %{end}"
+  mending: 连接断了，正在重新连接
+  noPictures: 这份字幕是图片，暂时不能显示。
+  noSubtitles: 不显示
+  noText: 这份字幕里没有文字。
+  notSubtitles: 这不是字幕文件。
+  pause: 暂停
+  pin: 窗口置顶
+  playNow: 现在播放
+  position: 播放位置
+  resumed: "从 %{time} 继续"
+  rotate: 横屏
+  smooth: "当前网速可以流畅播放到 %{speed}"
+  smoothAll: 当前网速下任何速度都流畅
+  stay: 留在这里
+  subtitlesOff: 字幕已隐藏
+  subtitlesOn: 字幕已显示
+  takeOut: 从队列中移除
+  timing: 时间
+  upNext: "下一部：%{title}"
+  volume: "音量 %{percent}%"
+  volumeLabel: 音量
+  whole: 完整画面
+
+facts:
+  ahead: "已缓冲 %{time}"
+  card: 硬件
+  channels: "%{count} 声道"
+  decoding: 解码
+  fellBack: 显卡解不了这部影片，已经换成处理器。
+  file: 文件
+  format: 格式
+  line: 网络
+  lost: 丢帧
+  mono: 单声道
+  picture: 画面
+  place: 位置
+  processor: 软件
+  sound: 声音
+  stereo: 立体声

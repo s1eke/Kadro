@@ -5,7 +5,7 @@ import { fromMedia, play } from "../player/queue";
 import { attempt, entriesOf, noteOf } from "../store/actions";
 import { clock } from "../store/format";
 import { changes, keyOf, markOf, playlists, seenOf, stillOf } from "../store/library";
-import { listEntries } from "../store/playlists";
+import { listEntries, sumOf } from "../store/playlists";
 import { Button, Trigger } from "../ui/button";
 import { Icon } from "../ui/icon";
 import { type Entry, Menu } from "../ui/menu";
@@ -13,7 +13,6 @@ import { INSET, Page } from "../ui/page";
 import { Cell, Row, Thumb } from "../ui/row";
 import { Rows } from "../ui/rows";
 import { Empty, Failed, Waiting } from "../ui/state";
-import { countOf } from "./PlaylistsPage";
 
 /** The videos of a playlist, in the order the user gives them. */
 export function PlaylistPage(props: { id: number }) {
@@ -61,7 +60,7 @@ export function PlaylistPage(props: { id: number }) {
       )}
     >
       <If when={list()}>
-        {(list) => <Text class={`${INSET} pb-3 text-label text-muted-foreground`}>{countOf(list())}</Text>}
+        {(list) => <Text class={`${INSET} pb-3 text-label text-muted-foreground`}>{sumOf(list())}</Text>}
       </If>
       <If when={!items.error()} else={<Failed error={items.error()} onRetry={() => items.refetch()} />}>
         <Rows

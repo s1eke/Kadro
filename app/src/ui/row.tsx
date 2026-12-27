@@ -1,4 +1,5 @@
 import { type JSX, Text, View, type ViewRef } from "nsh";
+import { labelOf } from "../store/format";
 import { RING } from "./button";
 import { Seen, Still } from "./film";
 import { Icon, type IconName } from "./icon";
@@ -35,7 +36,7 @@ export function Row(props: {
         ref={(view) => props.ref?.(view)}
         role="button"
         testID={props.testID}
-        accessibilityLabel={props.label ?? [props.title, props.note].filter(Boolean).join("，")}
+        accessibilityLabel={props.label ?? labelOf(props.title, props.note)}
         accessibilityState={{ selected: props.current }}
         onPress={() => props.onPress?.()}
         class={`group min-h-(--row) flex-row items-center gap-3 rounded-control px-2.5 transition-colors duration-75 hover:bg-hover active:bg-press selected:bg-accent ${RING} ${props.class ?? ""}`}

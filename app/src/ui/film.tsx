@@ -12,6 +12,7 @@ import {
   View,
   type ViewStyle,
 } from "nsh";
+import { labelOf } from "../store/format";
 import { Icon } from "./icon";
 
 /** From one perforation to the next, where nothing says otherwise. */
@@ -194,7 +195,7 @@ export function Frame(props: FrameProps) {
       class="group"
       style={{ width: width() }}
       role="button"
-      accessibilityLabel={props.label ?? [props.title, props.note].filter(Boolean).join("，")}
+      accessibilityLabel={props.label ?? labelOf(props.title, props.note)}
       onPress={() => props.onPress?.()}
     >
       <View class="gap-[5px] bg-film pb-1 pt-[5px]">

@@ -1,0 +1,357 @@
+# Every text of Kadro in German. All languages have the same keys: `nsh check` tells what is missing.
+# %{…} stands for something that is filled in, and stays as it is.
+
+action:
+  add: Hinzufügen
+  back: Zurück
+  cancel: Abbrechen
+  close: Schließen
+  copy: Kopieren
+  copyAddress: Adresse kopieren
+  create: Erstellen
+  delete: Löschen
+  more: Mehr
+  open: Öffnen
+  play: Abspielen
+  playAll: Alle abspielen
+  playNext: Als Nächstes abspielen
+  remove: Entfernen
+  rename: Umbenennen
+  restart: Von vorn abspielen
+  resume: Fortsetzen
+  retry: Erneut versuchen
+  reveal: Im Ordner zeigen
+  save: Speichern
+
+state:
+  copied: Kopiert
+  failed: Das ließ sich nicht öffnen
+  loading: Wird geladen
+  noStart: Kadro konnte nicht starten
+  wait: Einen Moment …
+
+nav:
+  cloud: Cloud
+  device: Dieses Gerät
+  deviceVideos: Videos auf diesem Gerät
+  files: Dateien
+  history: Verlauf
+  library: Mediathek
+  playlists: Playlists
+  settings: Einstellungen
+
+library:
+  begun: Weiterschauen
+  fresh: Neu hinzugefügt
+  empty: Noch keine Videos
+  emptyNote: "Zieh ein Video ins Fenster, um es abzuspielen. Füg einen Ordner hinzu, und seine Videos erscheinen hier."
+  emptyTouch: "Videos, die du abspielst, erscheinen hier."
+
+history:
+  clear: Verlauf löschen
+  clearAsk: "Den ganzen Verlauf löschen?"
+  clearNote: "Auch wo du aufgehört hast, wird vergessen. Videos und Playlists bleiben."
+  empty: Noch nichts abgespielt
+  emptyNote: "Was du abspielst, steht hier nach Tagen, mit der Stelle, an der du aufgehört hast."
+  forget: Aus dem Verlauf entfernen
+  notFound: "Nichts gefunden für „%{search}“"
+  search: Verlauf durchsuchen
+
+seen:
+  finished: Gesehen
+  left: "Noch %{span}"
+
+span:
+  both: "%{hours} Std. %{minutes} Min."
+  hours: "%{hours} Std."
+  minutes: "%{minutes} Min."
+  seconds: "%{seconds} Sek."
+  pace: "%{size}/s"
+
+day:
+  today: Heute
+  yesterday: Gestern
+
+folder:
+  card: "Karte %{name}"
+  asGrid: Als Bilder zeigen
+  asList: Als Liste zeigen
+  documents: Kadros Ordner
+  downloads: Downloads
+  empty: Hier sind keine Videos
+  emptyNote: Nur Videos und Ordner stehen hier. Andere Dateien werden ausgelassen.
+  keep: In der Seitenleiste behalten
+  notFound: "„%{search}“ gibt es hier nicht"
+  remove: Aus der Seitenleiste entfernen
+  search: Filtern
+  storage: Interner Speicher
+  videos: Videos
+
+sort:
+  down: Absteigend
+  label: Sortieren
+  modified: Geändert
+  name: Name
+  size: Größe
+  up: Aufsteigend
+
+column:
+  length: Dauer
+
+open:
+  address: Adresse öffnen
+  addressNote: "Ein direkter Link zu einem Video. Was du gesehen hast, bleibt gespeichert: Beim Zurückspringen wartest du nicht noch einmal."
+  choose: Dateien wählen …
+  drop: Loslassen zum Abspielen
+  file: Datei öffnen
+  folder: Ordner hinzufügen
+  folders: Ordner durchsehen
+  foldersNote: "Erlaube den Zugriff auf alle Dateien, um Videos nach Ordnern zu finden."
+  more: Weitere wählen
+  none: Darin ist kein abspielbares Video
+  settings: Systemeinstellungen öffnen
+  videos: Videos
+
+server:
+  add: Server hinzufügen
+  added: "%{name} hinzugefügt"
+  anyCertificate: Selbst signiertem Zertifikat vertrauen
+  anyCertificateNote: Nur für diesen Server. Ein NAS zu Hause braucht das oft.
+  connect: Verbinden
+  edit: Server bearbeiten
+  note: Ein Cloud-Laufwerk oder NAS mit WebDAV.
+  notRemembered: "Hinzugefügt. Dieses Gerät hat keinen Schlüsselbund, das Passwort gilt bis zum Beenden."
+  remove: Server entfernen
+  removeAsk: "„%{name}“ entfernen?"
+  removeNote: Die Dateien darauf bleiben. Das hier gespeicherte Passwort wird gelöscht.
+  tryHttp: "Keine Antwort über https. Spricht der Server nur http, setz http:// vor die Adresse."
+
+field:
+  address: Adresse
+  clear: Leeren
+  hide: Passwort verbergen
+  kept: Bisheriges behalten
+  name: Name
+  nameOptional: Name (optional)
+  password: Passwort
+  show: Passwort zeigen
+  user: Benutzername
+
+playlist:
+  addTo: Zu Playlist hinzufügen
+  added: "Zu %{name} hinzugefügt"
+  count: "%{count} Videos"
+  one: "1 Video"
+  nothing: Leer
+  deleteAsk: "„%{name}“ löschen?"
+  deleteNote: Die Videos darin bleiben.
+  down: Nach unten
+  empty: Diese Playlist ist leer
+  emptyNote: Wähl im Menü eines Videos „Zu Playlist hinzufügen“.
+  new: Neue Playlist
+  newMenu: Neue Playlist …
+  none: Noch keine Playlists
+  noneNote: "Reih auf, was du hintereinander sehen willst."
+  rename: Playlist umbenennen
+  takeOut: Aus der Playlist entfernen
+  up: Nach oben
+
+strip:
+  back: Streifen zurück
+  forward: Streifen weiter
+
+label:
+  both: "%{title}, %{note}"
+
+error:
+  address: "Diese Adresse ist unvollständig. Sie beginnt mit https:// oder http://."
+  busy: Der Server ist ausgelastet. Versuch es gleich noch einmal.
+  capture: Dieses Bild ließ sich nicht speichern.
+  certificate: "Dem Zertifikat des Servers wird nicht vertraut. Ist es dein eigener, schalte in seinen Einstellungen „Selbst signiertem Zertifikat vertrauen“ ein."
+  changed: Die Datei hat sich auf dem Server geändert. Öffne sie noch einmal.
+  closed: Die Wiedergabe ist beendet. Öffne das Video noch einmal.
+  denied: Kadro darf deine Videos nicht lesen. Erlaube es in den Systemeinstellungen.
+  empty: Hier ist nichts.
+  file: "Diese Datei lässt sich nicht öffnen. Vielleicht wurde sie verschoben, oder das Lesen ist nicht erlaubt."
+  forbidden: Dieses Konto darf sie nicht öffnen.
+  notFound: Diese Datei gibt es nicht. Vielleicht wurde sie umbenannt oder gelöscht.
+  notMedia: "Diese Adresse führt zu einer Webseite, nicht zu einem Video. Nötig ist ein direkter Link."
+  other: Etwas ist schiefgegangen. Versuch es noch einmal.
+  passwordNeeded: Ein Passwort ist nötig.
+  pictures: Es ließ sich kein Bild entnehmen.
+  protocol: "Die Antwort des Servers ist unverständlich. Prüf, ob die Adresse zu WebDAV gehört."
+  server: Der Server hat einen Fehler gemeldet. Versuch es gleich noch einmal.
+  storage: "Auf den Datenträger lässt sich nicht schreiben. Prüf, ob er voll ist."
+  timeout: "Der Server antwortet nicht. Prüf das Netzwerk, oder versuch es später noch einmal."
+  unauthorized: Benutzername oder Passwort stimmen nicht.
+  unavailable: Das geht auf diesem System nicht.
+  unplayable: Die Decoder des Systems können dieses Video nicht abspielen.
+  unreachable: Der Server ist nicht erreichbar. Prüf Adresse und Netzwerk.
+
+settings:
+  about: Über Kadro
+  aboutNote: „Einzelbild“ auf Esperanto
+  appearance: Farbschema
+  cache: Gestreamte Videos auf diesem Gerät behalten
+  cacheBudget: Höchstens
+  cacheClear: Leeren
+  cacheCleared: Geleert
+  cacheUsed: "%{used} belegt"
+  cloud: Cloud
+  connections: Verbindungen je Server
+  connectionsNote: "Mehr Verbindungen, weniger Stocken. Manche Dienste erlauben nur eine oder zwei."
+  dark: Dunkel
+  gestures: Gesten
+  hardware: Hardware-Decodierung
+  hardwareNote: "Die Grafikkarte decodiert Videos und spart so Strom. Schalte sie aus, wenn ein Bild falsch aussieht."
+  heldSpeed: Tempo beim Gedrückthalten
+  heldSpeedNote: Halte das Bild gedrückt. Beim Loslassen gilt wieder das normale Tempo.
+  keepSpeed: Tempo je Video merken
+  keepSpeedNote: Ausgeschaltet beginnt jedes Video mit 1×.
+  keys: Tastenkürzel
+  language: Sprache
+  license: Freie Software unter der Apache-2.0-Lizenz.
+  light: Hell
+  look: Darstellung
+  playNext: Nächstes Video automatisch abspielen
+  playing: Wiedergabe
+  resume: An der letzten Stelle fortsetzen
+  resumeNote: Ausgeschaltet beginnen Videos von vorn.
+  sample: So sehen Untertitel aus
+  skip: Sekunden je Sprung
+  skipNote: Die Tasten ← → und die Knöpfe neben Abspielen.
+  subtitles: Untertitel
+  subtitlesNote: Sucht neben dem Video nach einer Untertiteldatei mit gleichem Namen.
+  subtitlesOn: Untertitel automatisch laden
+  system: Wie das System
+
+gesture:
+  across: Nach links oder rechts wischen
+  controls: Bedienelemente zeigen oder verbergen
+  faster: "So lange mit %{speed} abspielen"
+  hold: Gedrückt halten
+  left: Links nach oben oder unten wischen
+  light: Helligkeit
+  middle: In die Mitte doppeltippen
+  place: Eine Stelle suchen
+  right: Rechts nach oben oder unten wischen
+  sides: Auf eine Seite doppeltippen
+  skip: "%{seconds} Sekunden zurück oder vor"
+  spread: Zwei Finger spreizen
+  tap: Tippen
+
+subtitle:
+  color: Farbe
+  height: Abstand vom unteren Rand
+  shade: Hintergrund hinter dem Text
+  size: Größe
+  white: Weiß
+  yellow: Gelb
+
+language:
+  ar: Arabisch
+  de: Deutsch
+  en: Englisch
+  es: Spanisch
+  fr: Französisch
+  it: Italienisch
+  ja: Japanisch
+  ko: Koreanisch
+  pt: Portugiesisch
+  ru: Russisch
+  th: Thailändisch
+  vi: Vietnamesisch
+  zh: Chinesisch
+  zhHans: Chinesisch (vereinfacht)
+  zhHant: Chinesisch (traditionell)
+  own: Deutsch
+
+keys:
+  move: Stelle
+  picture: Bild und Ton
+  play: Wiedergabe
+  speed: Tempo
+  subtitles: Untertitel
+
+command:
+  ahead: Vorspringen
+  aheadMore: "30 Sekunden vor"
+  aheadMost: "1 Minute vor"
+  back: Zurückspringen
+  backMore: "30 Sekunden zurück"
+  backMost: "1 Minute zurück"
+  capture: Dieses Bild speichern
+  facts: Videodetails
+  faster: "0,1× schneller"
+  frameAhead: Nächstes Bild
+  frameBack: Voriges Bild
+  fullScreen: Vollbild
+  loopEnd: Schleife endet hier
+  loopOff: Schleife beenden
+  loopStart: Schleife beginnt hier
+  louder: Lauter
+  mute: Stumm
+  next: Nächstes Video
+  previous: Voriges Video
+  queue: Warteschlange
+  restart: Zurück zum Anfang
+  slower: "0,1× langsamer"
+  softer: Leiser
+  subtitles: Untertitel zeigen oder verbergen
+  subtitlesEarlier: "Untertitel 0,5 s früher"
+  subtitlesInTime: Untertitel wieder synchron
+  subtitlesLater: "Untertitel 0,5 s später"
+  toggle: Abspielen oder anhalten
+  usualSpeed: Zurück zu 1×
+
+player:
+  captured: Bild gespeichert
+  chooseFile: Datei wählen …
+  coming: "Wird gepuffert, %{speed}"
+  earlier: "%{seconds} s früher"
+  fill: Bildschirm füllen
+  inTime: Synchron
+  later: "%{seconds} s später"
+  light: "Helligkeit %{percent} %"
+  loop: Abschnitt wiederholen
+  loopFrom: "Schleife ab %{time}"
+  looping: "Schleife %{start} – %{end}"
+  mending: "Verbindung unterbrochen, wird neu aufgebaut"
+  noPictures: Diese Untertitel sind Bilder und lassen sich noch nicht zeigen.
+  noSubtitles: Keine
+  noText: In dieser Datei steht kein Text.
+  notSubtitles: Das ist keine Untertiteldatei.
+  pause: Anhalten
+  pin: Im Vordergrund halten
+  playNow: Jetzt abspielen
+  position: Stelle
+  resumed: "Ab %{time} fortgesetzt"
+  rotate: Querformat
+  smooth: "Mit dieser Verbindung flüssig bis %{speed}"
+  smoothAll: Mit dieser Verbindung bei jedem Tempo flüssig
+  stay: Hier bleiben
+  subtitlesOff: Untertitel aus
+  subtitlesOn: Untertitel an
+  takeOut: Aus der Warteschlange entfernen
+  timing: Zeitversatz
+  upNext: "Als Nächstes: %{title}"
+  volume: "Lautstärke %{percent} %"
+  volumeLabel: Lautstärke
+  whole: Ganzes Bild
+
+facts:
+  ahead: "%{time} voraus"
+  card: Hardware
+  channels: "%{count} Kanäle"
+  decoding: Decodierung
+  fellBack: Die Grafikkarte konnte dieses Video nicht decodieren. Der Prozessor hat übernommen.
+  file: Datei
+  format: Format
+  line: Netzwerk
+  lost: Ausgelassen
+  mono: Mono
+  picture: Bild
+  place: Ort
+  processor: Software
+  sound: Ton
+  stereo: Stereo

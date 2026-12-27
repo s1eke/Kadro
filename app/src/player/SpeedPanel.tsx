@@ -50,7 +50,7 @@ export function SpeedPanel(props: { session: Session; commands: Commands }) {
   return (
     <View class="gap-3">
       <Text class="text-center font-mono text-title font-semibold text-popover-foreground" allowFontScaling={false}>
-        {`${snap(at()).toFixed(2)}×`}
+        {speed(snap(at()), 2)}
       </Text>
       <View
         testID="speed"

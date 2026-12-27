@@ -1,0 +1,357 @@
+# Every text of Kadro in English. All languages have the same keys: `nsh check` tells what is missing.
+# %{…} stands for something that is filled in, and stays as it is.
+
+action:
+  add: Add
+  back: Back
+  cancel: Cancel
+  close: Close
+  copy: Copy
+  copyAddress: Copy address
+  create: Create
+  delete: Delete
+  more: More
+  open: Open
+  play: Play
+  playAll: Play all
+  playNext: Play next
+  remove: Remove
+  rename: Rename
+  restart: Play from the start
+  resume: Resume
+  retry: Try again
+  reveal: Show in folder
+  save: Save
+
+state:
+  copied: Copied
+  failed: This did not open
+  loading: Loading
+  noStart: Kadro could not start
+  wait: One moment…
+
+nav:
+  cloud: Cloud
+  device: This device
+  deviceVideos: Videos on this device
+  files: Files
+  history: History
+  library: Library
+  playlists: Playlists
+  settings: Settings
+
+library:
+  begun: Continue watching
+  fresh: Recently added
+  empty: No videos yet
+  emptyNote: "Drop a video on the window to play it. Add a folder, and its videos appear here."
+  emptyTouch: Videos you play appear here.
+
+history:
+  clear: Clear history
+  clearAsk: "Clear all history?"
+  clearNote: Where you left each video goes too. The videos and your playlists stay.
+  empty: Nothing played yet
+  emptyNote: "What you play is listed here by day, with where you left it."
+  forget: Remove from history
+  notFound: "Nothing found for “%{search}”"
+  search: Search history
+
+seen:
+  finished: Watched
+  left: "%{span} left"
+
+span:
+  both: "%{hours} h %{minutes} min"
+  hours: "%{hours} h"
+  minutes: "%{minutes} min"
+  seconds: "%{seconds} s"
+  pace: "%{size}/s"
+
+day:
+  today: Today
+  yesterday: Yesterday
+
+folder:
+  card: "Card %{name}"
+  asGrid: Show pictures
+  asList: Show as a list
+  documents: Kadro’s folder
+  downloads: Downloads
+  empty: No videos here
+  emptyNote: Only videos and folders are listed. Other files are left out.
+  keep: Keep in the sidebar
+  notFound: "No “%{search}” here"
+  remove: Remove from the sidebar
+  search: Filter
+  storage: Internal storage
+  videos: Videos
+
+sort:
+  down: Descending
+  label: Sort
+  modified: Modified
+  name: Name
+  size: Size
+  up: Ascending
+
+column:
+  length: Length
+
+open:
+  address: Open address
+  addressNote: "A direct link to a video. What you have watched is kept, so jumping back does not start over."
+  choose: Choose files…
+  drop: Drop to play
+  file: Open file
+  folder: Add folder
+  folders: Browse folders
+  foldersNote: Allow access to all files to find videos by folder.
+  more: Choose more
+  none: There is no video to play in there
+  settings: Open system settings
+  videos: Videos
+
+server:
+  add: Add server
+  added: "Added %{name}"
+  anyCertificate: Trust a self-signed certificate
+  anyCertificateNote: For this server only. A NAS at home often needs it.
+  connect: Connect
+  edit: Edit server
+  note: A cloud drive or a NAS that speaks WebDAV.
+  notRemembered: "Added. This device has no keyring, so the password lasts until you quit."
+  remove: Remove server
+  removeAsk: "Remove “%{name}”?"
+  removeNote: The files on it stay. The password kept here is deleted.
+  tryHttp: "No answer over https. If the server speaks http only, put http:// before the address."
+
+field:
+  address: Address
+  clear: Clear
+  hide: Hide password
+  kept: Keep the old one
+  name: Name
+  nameOptional: Name (optional)
+  password: Password
+  show: Show password
+  user: User name
+
+playlist:
+  addTo: Add to playlist
+  added: "Added to %{name}"
+  count: "%{count} videos"
+  one: "1 video"
+  nothing: Empty
+  deleteAsk: "Delete “%{name}”?"
+  deleteNote: The videos in it stay.
+  down: Move down
+  empty: This playlist is empty
+  emptyNote: Choose “Add to playlist” in the menu of any video.
+  new: New playlist
+  newMenu: New playlist…
+  none: No playlists yet
+  noneNote: Line up what you want to watch in a row.
+  rename: Rename playlist
+  takeOut: Remove from playlist
+  up: Move up
+
+strip:
+  back: Back along the strip
+  forward: Further along the strip
+
+label:
+  both: "%{title}, %{note}"
+
+error:
+  address: "This address is not complete. It starts with https:// or http://."
+  busy: The server is busy. Try again in a while.
+  capture: This frame could not be saved.
+  certificate: "The server’s certificate is not trusted. If it is your own, turn on “Trust a self-signed certificate” in its settings."
+  changed: The file changed on the server. Open it again.
+  closed: Playback has ended. Open it again.
+  denied: Kadro may not read your videos. Allow it in the system’s settings.
+  empty: There is nothing here.
+  file: "This file will not open. It may have been moved, or reading it is not allowed."
+  forbidden: This account may not open it.
+  notFound: There is no such file. It may have been renamed or deleted.
+  notMedia: "This address leads to a web page, not a video. A direct link to the video is needed."
+  other: Something went wrong. Try again.
+  passwordNeeded: A password is needed.
+  pictures: No picture could be taken.
+  protocol: The server’s answer makes no sense. Check that the address is one for WebDAV.
+  server: The server failed. Try again in a while.
+  storage: The disk cannot be written to. Check whether it is full.
+  timeout: "The server does not answer. Check the network, or try again in a while."
+  unauthorized: The user name or password is wrong.
+  unavailable: This system cannot do that.
+  unplayable: The system’s decoders cannot play this video.
+  unreachable: The server cannot be reached. Check the address and the network.
+
+settings:
+  about: About
+  aboutNote: “Frame” in Esperanto
+  appearance: Theme
+  cache: Keep streamed video on this device
+  cacheBudget: At most
+  cacheClear: Clear
+  cacheCleared: Cleared
+  cacheUsed: "%{used} used"
+  cloud: Cloud
+  connections: Connections to a server
+  connectionsNote: More of them mean fewer stalls. Some drives allow only one or two.
+  dark: Dark
+  gestures: Gestures
+  hardware: Hardware decoding
+  hardwareNote: "The graphics card decodes videos, which saves power. Turn it off if a picture looks wrong."
+  heldSpeed: Speed while holding
+  heldSpeedNote: Press the picture and hold. Let go to return to the usual speed.
+  keepSpeed: Remember each video’s speed
+  keepSpeedNote: "When off, every video begins at 1×."
+  keys: Shortcuts
+  language: Language
+  license: "Free software, under the Apache-2.0 license."
+  light: Light
+  look: Appearance
+  playNext: Play the next video automatically
+  playing: Playback
+  resume: Resume where you left off
+  resumeNote: "When off, videos play from the start."
+  sample: Subtitles look like this
+  skip: Seconds to skip
+  skipNote: The ← → keys and the buttons beside play.
+  subtitles: Subtitles
+  subtitlesNote: Looks next to the video for a subtitle file of the same name.
+  subtitlesOn: Load subtitles automatically
+  system: System
+
+gesture:
+  across: Swipe left or right
+  controls: Show or hide the controls
+  faster: "Play at %{speed} for as long"
+  hold: Press and hold
+  left: Swipe up or down on the left
+  light: Brightness
+  middle: Double-tap the middle
+  place: Find a place in the video
+  right: Swipe up or down on the right
+  sides: Double-tap a side
+  skip: "Skip %{seconds} seconds back or ahead"
+  spread: Spread two fingers
+  tap: Tap
+
+subtitle:
+  color: Color
+  height: Distance from the bottom
+  shade: Shade behind the text
+  size: Size
+  white: White
+  yellow: Yellow
+
+language:
+  ar: Arabic
+  de: German
+  en: English
+  es: Spanish
+  fr: French
+  it: Italian
+  ja: Japanese
+  ko: Korean
+  pt: Portuguese
+  ru: Russian
+  th: Thai
+  vi: Vietnamese
+  zh: Chinese
+  zhHans: Simplified Chinese
+  zhHant: Traditional Chinese
+  own: English
+
+keys:
+  move: Position
+  picture: Picture and sound
+  play: Playback
+  speed: Speed
+  subtitles: Subtitles
+
+command:
+  ahead: Skip ahead
+  aheadMore: Ahead 30 seconds
+  aheadMost: Ahead 1 minute
+  back: Skip back
+  backMore: Back 30 seconds
+  backMost: Back 1 minute
+  capture: Save this frame
+  facts: Video details
+  faster: Faster by 0.1×
+  frameAhead: Next frame
+  frameBack: Previous frame
+  fullScreen: Full screen
+  loopEnd: Loop ends here
+  loopOff: Stop looping
+  loopStart: Loop starts here
+  louder: Louder
+  mute: Mute
+  next: Next video
+  previous: Previous video
+  queue: Queue
+  restart: Back to the start
+  slower: Slower by 0.1×
+  softer: Softer
+  subtitles: Show or hide subtitles
+  subtitlesEarlier: Subtitles 0.5 s earlier
+  subtitlesInTime: Subtitles back in sync
+  subtitlesLater: Subtitles 0.5 s later
+  toggle: Play or pause
+  usualSpeed: Back to 1×
+
+player:
+  captured: Frame saved
+  chooseFile: Choose a file…
+  coming: "Buffering %{speed}"
+  earlier: "%{seconds} s earlier"
+  fill: Fill the screen
+  inTime: In sync
+  later: "%{seconds} s later"
+  light: "Brightness %{percent}%"
+  loop: Loop a part
+  loopFrom: "Loop from %{time}"
+  looping: "Looping %{start} – %{end}"
+  mending: Connection lost. Reconnecting
+  noPictures: "These subtitles are pictures, which cannot be shown yet."
+  noSubtitles: None
+  noText: There is no text in this file.
+  notSubtitles: This is not a subtitle file.
+  pause: Pause
+  pin: Keep on top
+  playNow: Play now
+  position: Position
+  resumed: "Resumed at %{time}"
+  rotate: Landscape
+  smooth: "Smooth up to %{speed} on this connection"
+  smoothAll: Smooth at any speed on this connection
+  stay: Stay here
+  subtitlesOff: Subtitles off
+  subtitlesOn: Subtitles on
+  takeOut: Remove from the queue
+  timing: Timing
+  upNext: "Next: %{title}"
+  volume: "Volume %{percent}%"
+  volumeLabel: Volume
+  whole: The whole picture
+
+facts:
+  ahead: "%{time} ahead"
+  card: Hardware
+  channels: "%{count} channels"
+  decoding: Decoding
+  fellBack: The graphics card could not decode this video. The processor took over.
+  file: File
+  format: Format
+  line: Network
+  lost: Lost frames
+  mono: Mono
+  picture: Picture
+  place: Location
+  processor: Software
+  sound: Sound
+  stereo: Stereo

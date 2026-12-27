@@ -4,7 +4,7 @@ import { type JSX, safeArea, Text, View, windowSize } from "nsh";
 import { TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import { root, touch } from "../nav";
-import { bytes, clock, speed } from "../store/format";
+import { clock, pace, speed } from "../store/format";
 import { settings } from "../store/settings";
 import { Button, Trigger } from "../ui/button";
 import { Slider } from "../ui/control";
@@ -91,7 +91,7 @@ function CloudState(props: { session: Session }) {
       <View class="flex-row items-center gap-1.5">
         <Icon name={net()?.trouble ? "cloud-off" : "cloud"} class="size-3.5 tint-cloud" />
         <Text allowFontScaling={false} class="font-mono text-code text-cloud">
-          {(net()?.speed ?? 0) > 0 ? `${bytes(net()!.speed)}/s` : ""}
+          {(net()?.speed ?? 0) > 0 ? pace(net()!.speed) : ""}
         </Text>
       </View>
     </If>

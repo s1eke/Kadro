@@ -172,13 +172,24 @@ export function seenOf(media: Media | null | undefined): number | null {
   return media.finished ? 1 : Math.min(1, media.position / media.duration);
 }
 
+/** Words before the number of an episode, or behind it. */
+const EPISODES = [
+  /第\s*(\d{1,4})\s*[集话話回期]/,
+  /(\d{1,4})\s*[화회]/,
+  /\b(?:S\d{1,2}[\s.]*)?EP?\s*(\d{1,4})\b/i,
+  /(?:episod[eio]*|épisode|episódio|cap[íi]tulo|chapter|folge|teil|part|серия|выпуск)\s*(\d{1,4})(?!\d)/iu,
+  /(?<!\d)(\d{1,4})\s*(?:-?я\s*)?серия/iu,
+];
+
+/** The only number of its own that a title has: no year, nothing that is part of a word. */
+const NUMBER = /(?:^|[\s\[(_-])(\d{1,3})(?:v\d)?(?:$|[\s\])_.-])(?!.*(?:^|[\s\[(_-])\d{1,3}(?:$|[\s\])_.-]))/;
+
 /** What the leader shows for a title: its episode, else its first character. */
 export function markOf(title: string): string {
-  const episode =
-    /第\s*(\d{1,4})\s*[集话話回期]/.exec(title) ??
-    /\b(?:S\d{1,2}\s*)?EP?\s*(\d{1,4})\b/i.exec(title) ??
-    /(?:^|[\s\[(_-])(\d{1,3})(?:v\d)?(?:$|[\s\])_.-])(?!.*(?:^|[\s\[(_-])\d{1,3}(?:$|[\s\])_.-]))/.exec(title);
-  if (episode) return String(Number(episode[1]));
+  for (const mark of [...EPISODES, NUMBER]) {
+    const episode = mark.exec(title)?.[1];
+    if (episode) return String(Number(episode));
+  }
   return ([...title.trim()][0] ?? "K").toUpperCase();
 }
 

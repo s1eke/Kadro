@@ -1,0 +1,357 @@
+# Every text of Kadro in Portuguese (Brazil). All languages have the same keys: `nsh check` tells what is missing.
+# %{…} stands for something that is filled in, and stays as it is.
+
+action:
+  add: Adicionar
+  back: Voltar
+  cancel: Cancelar
+  close: Fechar
+  copy: Copiar
+  copyAddress: Copiar endereço
+  create: Criar
+  delete: Excluir
+  more: Mais
+  open: Abrir
+  play: Reproduzir
+  playAll: Reproduzir tudo
+  playNext: Reproduzir a seguir
+  remove: Remover
+  rename: Renomear
+  restart: Reproduzir do início
+  resume: Continuar
+  retry: Tentar de novo
+  reveal: Mostrar na pasta
+  save: Salvar
+
+state:
+  copied: Copiado
+  failed: Não foi possível abrir
+  loading: Carregando
+  noStart: O Kadro não conseguiu iniciar
+  wait: Um momento…
+
+nav:
+  cloud: Nuvem
+  device: Este dispositivo
+  deviceVideos: Vídeos deste dispositivo
+  files: Arquivos
+  history: Histórico
+  library: Biblioteca
+  playlists: Listas
+  settings: Ajustes
+
+library:
+  begun: Continuar assistindo
+  fresh: Adicionados recentemente
+  empty: Nenhum vídeo ainda
+  emptyNote: Solte um vídeo na janela para reproduzi-lo. Adicione uma pasta e os vídeos dela aparecem aqui.
+  emptyTouch: Os vídeos que você reproduz aparecem aqui.
+
+history:
+  clear: Limpar histórico
+  clearAsk: "Limpar todo o histórico?"
+  clearNote: O ponto em que você parou em cada vídeo também será esquecido. Os vídeos e as listas continuam.
+  empty: Nada foi reproduzido ainda
+  emptyNote: "O que você assiste fica aqui por dia, com o ponto em que parou."
+  forget: Remover do histórico
+  notFound: "Nada encontrado para “%{search}”"
+  search: Buscar no histórico
+
+seen:
+  finished: Assistido
+  left: "Faltam %{span}"
+
+span:
+  both: "%{hours} h %{minutes} min"
+  hours: "%{hours} h"
+  minutes: "%{minutes} min"
+  seconds: "%{seconds} s"
+  pace: "%{size}/s"
+
+day:
+  today: Hoje
+  yesterday: Ontem
+
+folder:
+  card: "Cartão %{name}"
+  asGrid: Mostrar imagens
+  asList: Mostrar em lista
+  documents: Pasta do Kadro
+  downloads: Downloads
+  empty: Nenhum vídeo aqui
+  emptyNote: Só vídeos e pastas são listados. Outros arquivos ficam de fora.
+  keep: Fixar na barra lateral
+  notFound: "“%{search}” não está aqui"
+  remove: Remover da barra lateral
+  search: Filtrar
+  storage: Armazenamento interno
+  videos: Vídeos
+
+sort:
+  down: Decrescente
+  label: Ordenar
+  modified: Modificação
+  name: Nome
+  size: Tamanho
+  up: Crescente
+
+column:
+  length: Duração
+
+open:
+  address: Abrir endereço
+  addressNote: "Um link direto para um vídeo. O que você já viu fica guardado: voltar não faz esperar de novo."
+  choose: Escolher arquivos…
+  drop: Solte para reproduzir
+  file: Abrir arquivo
+  folder: Adicionar pasta
+  folders: Explorar pastas
+  foldersNote: Permita o acesso a todos os arquivos para achar vídeos por pasta.
+  more: Escolher mais
+  none: Não há vídeo para reproduzir aí
+  settings: Abrir os ajustes do sistema
+  videos: Vídeos
+
+server:
+  add: Adicionar servidor
+  added: "%{name} adicionado"
+  anyCertificate: Confiar em certificado autoassinado
+  anyCertificateNote: Só para este servidor. Um NAS em casa costuma precisar.
+  connect: Conectar
+  edit: Editar servidor
+  note: Um drive na nuvem ou um NAS compatível com WebDAV.
+  notRemembered: "Adicionado. Este dispositivo não tem chaveiro, então a senha vale até você sair."
+  remove: Remover servidor
+  removeAsk: "Remover “%{name}”?"
+  removeNote: Os arquivos nele continuam. A senha guardada aqui é excluída.
+  tryHttp: "Sem resposta por https. Se o servidor só usa http, coloque http:// antes do endereço."
+
+field:
+  address: Endereço
+  clear: Limpar
+  hide: Ocultar senha
+  kept: Manter a atual
+  name: Nome
+  nameOptional: Nome (opcional)
+  password: Senha
+  show: Mostrar senha
+  user: Usuário
+
+playlist:
+  addTo: Adicionar a uma lista
+  added: "Adicionado a %{name}"
+  count: "%{count} vídeos"
+  one: "1 vídeo"
+  nothing: Vazia
+  deleteAsk: "Excluir “%{name}”?"
+  deleteNote: Os vídeos dela continuam.
+  down: Mover para baixo
+  empty: Esta lista está vazia
+  emptyNote: Escolha “Adicionar a uma lista” no menu de qualquer vídeo.
+  new: Nova lista
+  newMenu: Nova lista…
+  none: Nenhuma lista ainda
+  noneNote: Coloque em fila o que quer assistir em sequência.
+  rename: Renomear lista
+  takeOut: Remover da lista
+  up: Mover para cima
+
+strip:
+  back: Voltar na tira
+  forward: Avançar na tira
+
+label:
+  both: "%{title}, %{note}"
+
+error:
+  address: "Este endereço está incompleto. Ele começa com https:// ou http://."
+  busy: O servidor está ocupado. Tente de novo daqui a pouco.
+  capture: Não foi possível salvar este quadro.
+  certificate: "O certificado do servidor não é confiável. Se ele for seu, ative “Confiar em certificado autoassinado” nos ajustes dele."
+  changed: O arquivo mudou no servidor. Abra-o de novo.
+  closed: A reprodução terminou. Abra o vídeo de novo.
+  denied: O Kadro não pode ler seus vídeos. Permita isso nos ajustes do sistema.
+  empty: Não há nada aqui.
+  file: "Este arquivo não abre. Ele pode ter sido movido, ou a leitura não é permitida."
+  forbidden: Esta conta não pode abri-lo.
+  notFound: Esse arquivo não existe. Ele pode ter sido renomeado ou excluído.
+  notMedia: "Este endereço leva a uma página da web, não a um vídeo. É preciso um link direto."
+  other: Algo deu errado. Tente de novo.
+  passwordNeeded: É preciso uma senha.
+  pictures: Não foi possível extrair uma imagem.
+  protocol: A resposta do servidor não faz sentido. Confira se o endereço é de WebDAV.
+  server: O servidor falhou. Tente de novo daqui a pouco.
+  storage: Não foi possível gravar no disco. Veja se ele está cheio.
+  timeout: O servidor não responde. Verifique a rede ou tente de novo mais tarde.
+  unauthorized: O usuário ou a senha estão errados.
+  unavailable: Este sistema não faz isso.
+  unplayable: Os decodificadores do sistema não reproduzem este vídeo.
+  unreachable: Não foi possível conectar ao servidor. Verifique o endereço e a rede.
+
+settings:
+  about: Sobre
+  aboutNote: “Quadro” em esperanto
+  appearance: Tema
+  cache: Guardar neste dispositivo o que vem da rede
+  cacheBudget: No máximo
+  cacheClear: Limpar
+  cacheCleared: Limpo
+  cacheUsed: "%{used} em uso"
+  cloud: Nuvem
+  connections: Conexões por servidor
+  connectionsNote: Com mais conexões há menos travamentos. Alguns serviços só permitem uma ou duas.
+  dark: Escuro
+  gestures: Gestos
+  hardware: Decodificação por hardware
+  hardwareNote: A placa de vídeo decodifica os vídeos e economiza energia. Desative se a imagem ficar errada.
+  heldSpeed: Velocidade ao segurar
+  heldSpeedNote: "Segure a imagem. Ao soltar, a velocidade volta ao normal."
+  keepSpeed: Lembrar a velocidade de cada vídeo
+  keepSpeedNote: "Desativado, todo vídeo começa em 1×."
+  keys: Atalhos
+  language: Idioma
+  license: "Software livre, sob a licença Apache-2.0."
+  light: Claro
+  look: Aparência
+  playNext: Reproduzir o próximo automaticamente
+  playing: Reprodução
+  resume: Continuar de onde parou
+  resumeNote: "Desativado, os vídeos começam do início."
+  sample: As legendas ficam assim
+  skip: Segundos por salto
+  skipNote: As teclas ← → e os botões ao lado de reproduzir.
+  subtitles: Legendas
+  subtitlesNote: Procura ao lado do vídeo um arquivo de legenda com o mesmo nome.
+  subtitlesOn: Carregar legendas automaticamente
+  system: Sistema
+
+gesture:
+  across: Deslizar para os lados
+  controls: Mostrar ou ocultar os controles
+  faster: "Reproduzir a %{speed} enquanto isso"
+  hold: Tocar e segurar
+  left: Deslizar na vertical à esquerda
+  light: Brilho
+  middle: Tocar duas vezes no centro
+  place: Procurar um ponto do vídeo
+  right: Deslizar na vertical à direita
+  sides: Tocar duas vezes em um lado
+  skip: "Pular %{seconds} segundos para trás ou para a frente"
+  spread: Afastar dois dedos
+  tap: Tocar
+
+subtitle:
+  color: Cor
+  height: Distância da base
+  shade: Fundo atrás do texto
+  size: Tamanho
+  white: Branco
+  yellow: Amarelo
+
+language:
+  ar: Árabe
+  de: Alemão
+  en: Inglês
+  es: Espanhol
+  fr: Francês
+  it: Italiano
+  ja: Japonês
+  ko: Coreano
+  pt: Português
+  ru: Russo
+  th: Tailandês
+  vi: Vietnamita
+  zh: Chinês
+  zhHans: Chinês simplificado
+  zhHant: Chinês tradicional
+  own: Português
+
+keys:
+  move: Posição
+  picture: Imagem e som
+  play: Reprodução
+  speed: Velocidade
+  subtitles: Legendas
+
+command:
+  ahead: Avançar
+  aheadMore: Avançar 30 segundos
+  aheadMost: Avançar 1 minuto
+  back: Retroceder
+  backMore: Retroceder 30 segundos
+  backMost: Retroceder 1 minuto
+  capture: Salvar este quadro
+  facts: Detalhes do vídeo
+  faster: "0,1× mais rápido"
+  frameAhead: Próximo quadro
+  frameBack: Quadro anterior
+  fullScreen: Tela cheia
+  loopEnd: A repetição termina aqui
+  loopOff: Parar a repetição
+  loopStart: A repetição começa aqui
+  louder: Aumentar o volume
+  mute: Silenciar
+  next: Próximo vídeo
+  previous: Vídeo anterior
+  queue: Fila
+  restart: Voltar ao início
+  slower: "0,1× mais lento"
+  softer: Diminuir o volume
+  subtitles: Mostrar ou ocultar legendas
+  subtitlesEarlier: "Legendas 0,5 s antes"
+  subtitlesInTime: Legendas no tempo certo
+  subtitlesLater: "Legendas 0,5 s depois"
+  toggle: Reproduzir ou pausar
+  usualSpeed: Voltar a 1×
+
+player:
+  captured: Quadro salvo
+  chooseFile: Escolher um arquivo…
+  coming: "Carregando, %{speed}"
+  earlier: "%{seconds} s antes"
+  fill: Preencher a tela
+  inTime: No tempo certo
+  later: "%{seconds} s depois"
+  light: "Brilho %{percent}%"
+  loop: Repetir um trecho
+  loopFrom: "Repetir a partir de %{time}"
+  looping: "Repetindo %{start} – %{end}"
+  mending: Conexão perdida. Reconectando
+  noPictures: "Estas legendas são imagens, que ainda não podem ser mostradas."
+  noSubtitles: Nenhuma
+  noText: Não há texto neste arquivo.
+  notSubtitles: Isto não é um arquivo de legenda.
+  pause: Pausar
+  pin: Manter no topo
+  playNow: Reproduzir agora
+  position: Posição
+  resumed: "Continuando de %{time}"
+  rotate: Paisagem
+  smooth: "Fluido até %{speed} nesta conexão"
+  smoothAll: Fluido em qualquer velocidade nesta conexão
+  stay: Ficar aqui
+  subtitlesOff: Legendas ocultas
+  subtitlesOn: Legendas visíveis
+  takeOut: Remover da fila
+  timing: Ajuste de tempo
+  upNext: "A seguir: %{title}"
+  volume: "Volume %{percent}%"
+  volumeLabel: Volume
+  whole: Imagem inteira
+
+facts:
+  ahead: "%{time} à frente"
+  card: Hardware
+  channels: "%{count} canais"
+  decoding: Decodificação
+  fellBack: A placa de vídeo não conseguiu decodificar este vídeo. O processador assumiu.
+  file: Arquivo
+  format: Formato
+  line: Rede
+  lost: Perdidos
+  mono: Mono
+  picture: Imagem
+  place: Local
+  processor: Software
+  sound: Som
+  stereo: Estéreo
