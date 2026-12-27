@@ -185,6 +185,7 @@ error:
   notMedia: "This address leads to a web page, not a video. A direct link to the video is needed."
   other: Something went wrong. Try again.
   passwordNeeded: A password is needed.
+  loginNeeded: It takes a user name and a password.
   pictures: No picture could be taken.
   protocol: The server’s answer makes no sense. Check that the address is one for WebDAV.
   server: The server failed. Try again in a while.

@@ -32,8 +32,12 @@ describe("a server", () => {
     await app.press("role:button[Add server] >> nth=0");
     await app.type("label:Address", LOCKED);
     await app.press("Connect");
-    await app.waitFor("The user name or password is wrong.", { timeout: 20_000 });
+    await app.waitFor("It takes a user name and a password.", { timeout: 20_000 });
     await app.type("label:User name", "kadro");
+    await app.type("label:Password", "open");
+    await app.press("Connect");
+    await app.waitFor("The user name or password is wrong.", { timeout: 20_000 });
+    await app.clear("label:Password");
     await app.type("label:Password", "sesame");
     await app.press("Connect");
     await app.waitFor("Harbour (2019)", { timeout: 20_000 });
@@ -52,6 +56,30 @@ describe("a server", () => {
     await app.waitFor("id:folder");
   });
 
+  test("opens the addresses of its films, and can be added from one that is locked", async () => {
+    const app = await start();
+    const openAddress = async (address: string) => {
+      await app.keyboard.press("mod+u");
+      await app.type("label:Address", address);
+      await app.press("role:button[Play]");
+      await app.waitFor("id:player");
+    };
+    await openAddress(`${LOCKED}/Lighthouse/Lighthouse%20E01.mkv`);
+    await app.waitFor("It takes a user name and a password.", { timeout: 20_000 });
+    await app.press("role:button[Add server]");
+    expect(app.value("label:Address")).toBe(`${LOCKED}/Lighthouse/`);
+    await app.type("label:User name", "kadro");
+    await app.type("label:Password", "sesame");
+    await app.press("Connect");
+    // It plays: this address, and any other one on that server.
+    await app.waitFor("It takes a user name and a password.", { state: "gone", timeout: 20_000 });
+    await app.keyboard.press("escape");
+    await openAddress(`${LOCKED.replace("http", "webdav")}/Lighthouse/Lighthouse%20E02.mkv`);
+    await app.waitFor("Lighthouse E02");
+    // How fast it comes in.
+    await app.waitUntil(() => app.texts().some((text) => text.endsWith("B/s")), { timeout: 20_000 });
+  });
+
   test("can be changed, and removed after a question", async () => {
     const app = await added(FREE, "Attic");
     const edit = async () => {
@@ -63,7 +91,7 @@ describe("a server", () => {
     await app.clear("label:Address");
     await app.type("label:Address", LOCKED);
     await app.press("role:button[Save]");
-    await app.waitFor("The user name or password is wrong.", { timeout: 20_000 });
+    await app.waitFor("It takes a user name and a password.", { timeout: 20_000 });
     await app.type("label:User name", "kadro");
     await app.type("label:Password", "sesame");
     await app.press("role:button[Save]");

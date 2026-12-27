@@ -96,7 +96,7 @@ function ServerForm() {
   // A password that is kept is not shown; left alone, it stays.
   const form = linkedSignal<SourceForm>(() => {
     const server = serverAsk()?.server;
-    if (!server) return BLANK;
+    if (!server) return { ...BLANK, address: serverAsk()?.address ?? "" };
     const { name, address, user, anyCertificate } = server;
     return { name, address, user, anyCertificate, password: null };
   });
@@ -128,6 +128,9 @@ function ServerForm() {
   };
   const errorAt = (codes: string[]) => (failed() && codes.includes(codeOf(failed()) ?? "") ? explain(failed()) : null);
   const withLogin = ["unauthorized", "forbidden", "passwordNeeded"];
+  /** What is wrong with the login. */
+  const refused = () =>
+    codeOf(failed()) === "unauthorized" && !form().user ? explain({ code: "loginNeeded" }) : errorAt(withLogin);
   /** What is wrong with the address, or behind it. */
   const wrong = () => {
     const code = codeOf(failed());
@@ -151,7 +154,7 @@ function ServerForm() {
         label={t("field.address")}
         placeholder="https://nas.local/dav"
         address
-        autoFocus={!old()}
+        autoFocus={!old() && !serverAsk()?.address}
         value={form().address}
         error={wrong()}
         onChange={(address) => set({ address })}
@@ -162,6 +165,7 @@ function ServerForm() {
           <Field
             label={t("field.user")}
             address
+            autoFocus={!!serverAsk()?.address}
             value={form().user}
             onChange={(user) => set({ user })}
             onSubmit={() => void done()}
@@ -178,7 +182,7 @@ function ServerForm() {
           />
         </View>
       </View>
-      <If when={errorAt(withLogin)}>
+      <If when={refused()}>
         {(error) => <Text class="-mt-2 text-label text-destructive">{error()}</Text>}
       </If>
       <Field
@@ -187,7 +191,11 @@ function ServerForm() {
         onChange={(name) => set({ name })}
         onSubmit={() => void done()}
       />
-      <Line title={t("server.anyCertificate")} note={t("server.anyCertificateNote")}>
+      <Line
+        title={t("server.anyCertificate")}
+        note={t("server.anyCertificateNote")}
+        onPress={() => set({ anyCertificate: !form().anyCertificate })}
+      >
         <Switch
           label={t("server.anyCertificate")}
           on={form().anyCertificate}

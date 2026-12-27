@@ -7,7 +7,7 @@ use std::{
 };
 
 use kadro_files::is_video;
-use kadro_stream::{Access, Http, parse_address};
+use kadro_stream::{Http, parse_address};
 use kadro_subtitle::{Hints, is_subtitle, language_of, matching};
 use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
@@ -353,10 +353,14 @@ async fn read(
         }
         ("url", _) => {
             let url = parse_address(&path)?;
+            let access = {
+                let (core, url) = (core.clone(), url.clone());
+                joined(blocking(move || core.access_to(&url)).await)?
+            };
             let http: Http = core.http.clone();
             let reading = core
                 .runtime
-                .spawn(async move { http.read(&Access::default(), &url, LARGEST).await });
+                .spawn(async move { http.read(&access, &url, LARGEST).await });
             reading.await.map_err(|error| Failure::new("closed", error))??
         }
         _ => return Err(unknown()),

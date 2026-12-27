@@ -72,6 +72,11 @@ impl Dav {
         &self.root
     }
 
+    /// What opens it.
+    pub fn access(&self) -> &Access {
+        &self.access
+    }
+
     /// Where the listing starts.
     pub fn root(&self) -> &str {
         self.root.path()

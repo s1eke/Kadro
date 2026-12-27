@@ -6,7 +6,7 @@ import { fromEntry, play, playerShown } from "../player/queue";
 import { entriesOf, frameOf, noteOf } from "../store/actions";
 import { serverAsk } from "../store/asks";
 import { bytes, clock, date } from "../store/format";
-import { changes, keyOf, lengthOf, markOf, samePlace, seenOf, servers, stillOf } from "../store/library";
+import { changes, keyOf, lengthOf, markOf, samePlace, seenOf, serverOf, servers, stillOf } from "../store/library";
 import { keepFolder } from "../store/open";
 import { change, settings, type Settings } from "../store/settings";
 import { codeOf } from "../store/words";
@@ -46,7 +46,7 @@ export function FolderPage(props: { place: Place; title: string }) {
 }
 
 function NotYet(props: { error: unknown; place: Place; retry: () => void }) {
-  const server = () => servers().find((server) => server.id === props.place.source);
+  const server = () => serverOf(props.place);
   const refused = () => ["unauthorized", "passwordNeeded", "certificate", "address"].includes(codeOf(props.error) ?? "");
   return (
     <If when={props.error} else={<Waiting />}>

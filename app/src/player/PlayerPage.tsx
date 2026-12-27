@@ -19,7 +19,8 @@ import { t } from "nsh/i18n";
 import { root, touch } from "../nav";
 import { clock, pace, speed } from "../store/format";
 import { serverAsk } from "../store/asks";
-import { keyOf, markOf, servers, stillOf } from "../store/library";
+import { folderAt, readAddress } from "../store/address";
+import { keyOf, markOf, serverOf, stillOf } from "../store/library";
 import { pathsOf, playPaths } from "../store/open";
 import { countOf } from "../store/playlists";
 import { settings } from "../store/settings";
@@ -195,7 +196,15 @@ function Centre(props: PlayerParts) {
   });
   const net = () => session.net();
   /** The server it is on, whose login may be what is wrong. */
-  const server = () => servers().find((server) => server.id === session.item()?.place.source);
+  const server = () => {
+    const item = session.item();
+    return item && serverOf(item.place);
+  };
+  /** Nobody gave a login for it yet: where to add the server. */
+  const locked = () => {
+    const { kind, path } = session.item()?.place ?? {};
+    return kind === "url" && !server() && !readAddress(path!)?.username ? folderAt(path!) : null;
+  };
   return (
     <>
       <If when={slow() && session.rolling()}>
@@ -219,7 +228,16 @@ function Centre(props: PlayerParts) {
       <If when={session.failure()}>
         {(code) => (
           <View class="absolute inset-0 justify-center bg-background">
-            <Failed error={{ code: code() }} onRetry={session.retry}>
+            <Failed error={{ code: code() === "unauthorized" && locked() ? "loginNeeded" : code() }} onRetry={session.retry}>
+              <If when={code() === "unauthorized" || code() === "certificate" ? locked() : null}>
+                {(address) => (
+                  <Button
+                    text={t("server.add")}
+                    icon="server"
+                    onPress={() => serverAsk.set({ address: address(), then: session.retry })}
+                  />
+                )}
+              </If>
               <If when={code() === "unauthorized" || code() === "certificate" ? server() : null}>
                 {(server) => (
                   <Button

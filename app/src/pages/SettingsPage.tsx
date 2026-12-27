@@ -12,9 +12,11 @@ import { change, settings } from "../store/settings";
 import { removeServer } from "../store/sources";
 import { Button, Trigger } from "../ui/button";
 import { Choice, Line, Slider, Switch } from "../ui/control";
+import { Icon } from "../ui/icon";
 import { Keys } from "../ui/keys";
 import { Menu } from "../ui/menu";
 import { INSET, Page } from "../ui/page";
+import { Row } from "../ui/row";
 import { say } from "../ui/toast";
 import { CueText } from "../player/Cues";
 
@@ -57,7 +59,7 @@ type Toggle = "resume" | "playNext" | "keepSpeed" | "hardware" | "subtitles" | "
 
 function Toggled(props: { of: Toggle; title: string; note?: string }) {
   return (
-    <Line title={props.title} note={props.note}>
+    <Line title={props.title} note={props.note} onPress={() => change(props.of, !settings[props.of]())}>
       <Switch on={settings[props.of]()} label={props.title} onChange={(on) => change(props.of, on)} />
     </Line>
   );
@@ -311,14 +313,14 @@ function About() {
       <Line title="Kadro" note={t("settings.aboutNote")}>
         <Text class="font-mono text-code text-muted-foreground">{appInfo().version ?? ""}</Text>
       </Line>
-      <Line title={t("settings.notices")} note={t("settings.license")}>
-        <Button
-          kind="ghost"
-          icon="chevron-right"
-          label={t("settings.notices")}
-          onPress={() => nav.push({ name: "notices" })}
-        />
-      </Line>
+      <Row
+        class="-mx-2.5"
+        title={t("settings.notices")}
+        note={t("settings.license")}
+        onPress={() => nav.push({ name: "notices" })}
+      >
+        <Icon name="chevron-right" class="tint-muted-foreground" />
+      </Row>
     </Part>
   );
 }

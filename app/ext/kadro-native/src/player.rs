@@ -11,7 +11,7 @@ use std::{
 };
 
 use kadro_library::title_of;
-use kadro_stream::{Access, Config, HttpFile, Index, Playing, Ready, parse_address};
+use kadro_stream::{Config, HttpFile, Index, Playing, Ready, parse_address};
 use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
 
@@ -389,6 +389,23 @@ impl Player {
         Ok(save_picture(name, joined(taken.await)?).await?)
     }
 
+    /// Remembers where a video is, as `close` does, while it stays open: the
+    /// system may end an app that is out of sight without a word.
+    pub async fn keep(id: u32, time: f64, duration: f64) -> Result<(), JsError> {
+        let core = core()?;
+        let Some(open) = opened(id) else {
+            return Ok(());
+        };
+        let kept = blocking(move || {
+            core.library.save_position(open.media, time, duration)?;
+            Ok(take_left(&core, &open, time, duration).is_some())
+        });
+        if joined(kept.await)? {
+            changed(|changes| changes.history += 1);
+        }
+        Ok(())
+    }
+
     /// Ends a video, left at `time`. Where it was left is remembered with a
     /// picture; `duration` is 0 when it never began to play.
     pub async fn close(id: u32, time: f64, duration: f64) -> Result<(), JsError> {
@@ -411,9 +428,7 @@ impl Player {
         }
         // The stream stays open until the picture is taken.
         let ended = blocking(move || {
-            // At the very end there is only black.
-            let at = time.min(duration * 0.96);
-            let taken = duration > 0.0 && take_left(&core, &open, at).is_some();
+            let taken = duration > 0.0 && take_left(&core, &open, time, duration).is_some();
             if let Some(stream) = open.stream {
                 core.streams.close(stream);
             }
@@ -496,7 +511,7 @@ enum Found {
     Stream(Ready),
 }
 
-async fn open_address(core: &Core, address: &str) -> Result<Found, Failure> {
+async fn open_address(core: &Arc<Core>, address: &str) -> Result<Found, Failure> {
     let url = parse_address(address)?;
     if !matches!(url.scheme(), "http" | "https") {
         // `rtsp:` and others, where the system's player knows them.
@@ -504,7 +519,11 @@ async fn open_address(core: &Core, address: &str) -> Result<Found, Failure> {
         return Ok(Found::Direct(url.into(), local));
     }
     let name = name_of(url.path());
-    let file = HttpFile::new(core.http.clone(), url, Access::default())?;
+    let access = {
+        let (core, url) = (core.clone(), url.clone());
+        joined(blocking(move || core.access_to(&url)).await)?
+    };
+    let file = HttpFile::new(core.http.clone(), url, access)?;
     Ok(Found::Stream(open_stream(core, file, name).await?))
 }
 
@@ -551,7 +570,9 @@ async fn save_picture(name: String, picture: Vec<u8>) -> Result<String, Failure>
 }
 
 /// Remembers a picture of where a video was left.
-fn take_left(core: &Core, open: &Open, time: f64) -> Option<()> {
+fn take_left(core: &Core, open: &Open, time: f64, duration: f64) -> Option<()> {
+    // At the very end there is only black.
+    let time = time.min(duration * 0.96);
     // The pictures over the seek bar are smaller: open it anew.
     open.pictures.lock().unwrap().take();
     let stills = open.stills(Some(stills::WIDTH));

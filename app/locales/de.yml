@@ -185,6 +185,7 @@ error:
   notMedia: "Diese Adresse führt zu einer Webseite, nicht zu einem Video. Nötig ist ein direkter Link."
   other: Etwas ist schiefgegangen. Versuch es noch einmal.
   passwordNeeded: Ein Passwort ist nötig.
+  loginNeeded: Dafür sind Benutzername und Passwort nötig.
   pictures: Es ließ sich kein Bild entnehmen.
   protocol: "Die Antwort des Servers ist unverständlich. Prüf, ob die Adresse zu WebDAV gehört."
   server: Der Server hat einen Fehler gemeldet. Versuch es gleich noch einmal.

@@ -7,8 +7,9 @@ use std::{
 };
 
 use kadro_library::{Library, NewSource, Source, secret};
-use kadro_stream::{Access, Dav, Http, Streams};
+use kadro_stream::{Access, Dav, Http, Streams, parse_address};
 use tokio::{runtime::Runtime, sync::Semaphore};
+use url::Url;
 
 use crate::{player::Open, stills::Pictures, values::Failure};
 
@@ -176,6 +177,19 @@ impl Core {
         self.dav_with(&source, &password)
     }
 
+    /// What opens `address`: the login of the server it lies on, if the user
+    /// added that one. It may wait for the password store: not for the
+    /// interface's thread.
+    pub fn access_to(&self, address: &Url) -> Result<Access, Failure> {
+        let sources = self.library.sources()?.into_iter();
+        let on = sources.filter(|source| lies_on(address, &source.address));
+        // Of one server within another, the inner.
+        match on.max_by_key(|source| source.address.len()) {
+            Some(source) => Ok(self.dav(source.id)?.access().clone()),
+            None => Ok(Access::default()),
+        }
+    }
+
     /// The server `new` with the password of the one added as `id`, which
     /// stays with the host it was given for.
     pub fn dav_like(&self, id: i64, new: &NewSource) -> Result<Dav, Failure> {
@@ -197,6 +211,13 @@ impl Core {
     }
 }
 
+/// A login goes to the server it is for, and to what lies below its address.
+fn lies_on(address: &Url, server: &str) -> bool {
+    parse_address(server).is_ok_and(|server| {
+        address.origin() == server.origin() && address.path().starts_with(server.path())
+    })
+}
+
 pub fn access(user: &str, password: &str, any_certificate: bool) -> Access {
     let mut access = match user {
         "" => Access::default(),
@@ -204,4 +225,24 @@ pub fn access(user: &str, password: &str, any_certificate: bool) -> Access {
     };
     access.any_certificate = any_certificate;
     access
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_login_opens_what_lies_on_its_server_only() {
+        let on = |address: &str, server| lies_on(&parse_address(address).unwrap(), server);
+        assert!(on("https://nas.local/dav/films/a.mkv", "https://nas.local/dav/"));
+        assert!(on("webdavs://nas.local/dav/a.mkv", "https://nas.local/dav/"));
+        assert!(on("https://nas.local:443/dav/a.mkv", "https://nas.local/dav/"));
+        assert!(!on("https://nas.local/davos/a.mkv", "https://nas.local/dav/"));
+        assert!(!on("https://nas.local/dav/../other/a.mkv", "https://nas.local/dav/"));
+        assert!(!on("https://nas.local/dav/%2e%2e/other/a.mkv", "https://nas.local/dav/"));
+        assert!(!on("http://nas.local/dav/a.mkv", "https://nas.local/dav/"));
+        assert!(!on("https://nas.local:5006/dav/a.mkv", "https://nas.local/dav/"));
+        assert!(!on("https://nas.local.example.com/dav/a.mkv", "https://nas.local/dav/"));
+        assert!(!on("https://nas.local@example.com/dav/a.mkv", "https://nas.local/dav/"));
+    }
 }

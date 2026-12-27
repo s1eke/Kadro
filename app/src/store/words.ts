@@ -4,7 +4,7 @@ import { t, type TranslationKey } from "nsh/i18n";
 const CODES = [
   "address", "unreachable", "certificate", "unauthorized", "forbidden", "notFound", "busy", "server",
   "protocol", "timeout", "notMedia", "changed", "closed", "storage", "file", "capture", "pictures",
-  "empty", "passwordNeeded", "unavailable", "denied", "unplayable",
+  "empty", "passwordNeeded", "loginNeeded", "unavailable", "denied", "unplayable",
 ] as const;
 
 type Code = (typeof CODES)[number];

@@ -9,12 +9,14 @@ import {
   type Media,
   type Place,
   Player,
+  type Source,
   Sources,
   type Started,
   System,
   type UsualFolder,
 } from "kadro-native";
 import { computed, platform, resource, signal, type Signal, untracked } from "nsh";
+import { readAddress } from "./address";
 import { restore, settings } from "./settings";
 
 export const started = signal<Started | null>(null);
@@ -96,6 +98,14 @@ export const arrivals = resource(
 
 export const samePlace = (a: Place, b: Place) =>
   a.kind === b.kind && a.path === b.path && (a.source ?? null) === (b.source ?? null);
+
+/** The server a video is on, if the user added it: what opens the server opens the video. */
+export function serverOf(place: Place): Source | undefined {
+  if (place.kind === "dav") return servers().find((server) => server.id === place.source);
+  const url = place.kind === "url" ? readAddress(place.path) : null;
+  const on = servers().filter((server) => url && (url.origin + url.pathname).startsWith(server.address));
+  return on.sort((a, b) => b.address.length - a.address.length)[0];
+}
 
 /** On this device: a file, or what another app on it hands over (Android). */
 export const isLocal = (place: Place) => place.kind === "file" || place.path.startsWith("content:");

@@ -1,6 +1,7 @@
 // Films of many frames: a strip to pull through, and a proof sheet.
 import { computed, type JSX, List, Scroll, type ScrollRef, signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { touch } from "../nav";
 import { inset } from "./page";
 import { Button } from "./button";
 import { Blank, Frame, type FrameProps } from "./film";
@@ -41,8 +42,9 @@ export function useStrip() {
   const pull = (by: number) =>
     scroll?.scrollTo({ x: Math.max(0, at + by * Math.max(PITCH, Math.floor(width / PITCH - 0.4) * PITCH)), animated: true });
 
+  // Fingers pull the film itself.
   const Buttons = () => (
-    <If when={more().before || more().after}>
+    <If when={!touch && (more().before || more().after)}>
       <View class="flex-row gap-1">
         <Button
           kind="ghost"

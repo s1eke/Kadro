@@ -185,6 +185,7 @@ error:
   notMedia: "Esta dirección lleva a una página web, no a un vídeo. Hace falta un enlace directo."
   other: Algo salió mal. Inténtalo de nuevo.
   passwordNeeded: Hace falta una contraseña.
+  loginNeeded: Hacen falta un usuario y una contraseña.
   pictures: No se pudo sacar ninguna imagen.
   protocol: No se entiende la respuesta del servidor. Comprueba que la dirección sea de WebDAV.
   server: El servidor ha fallado. Inténtalo dentro de un rato.

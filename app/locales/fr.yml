@@ -185,6 +185,7 @@ error:
   notMedia: "Cette adresse mène à une page web, pas à une vidéo. Il faut un lien direct."
   other: Un problème est survenu. Réessayez.
   passwordNeeded: Un mot de passe est nécessaire.
+  loginNeeded: Il faut un nom d’utilisateur et un mot de passe.
   pictures: Aucune image n’a pu être extraite.
   protocol: La réponse du serveur est incompréhensible. Vérifiez que l’adresse est bien celle d’un WebDAV.
   server: Le serveur a rencontré une erreur. Réessayez dans un moment.

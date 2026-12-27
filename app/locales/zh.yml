@@ -185,6 +185,7 @@ error:
   notMedia: 这个地址给出的是网页，不是视频。需要视频的直接链接。
   other: 出了点问题。再试一次。
   passwordNeeded: 需要密码。
+  loginNeeded: 打开它需要用户名和密码。
   pictures: 没能取出画面。
   protocol: 服务器的回答看不懂。确认地址指向的是 WebDAV。
   server: 服务器出错了。过一会儿再试。

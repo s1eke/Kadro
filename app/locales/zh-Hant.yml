@@ -185,6 +185,7 @@ error:
   notMedia: 這個網址給的是網頁，不是影片。需要影片的直接連結。
   other: 出了點問題。請再試一次。
   passwordNeeded: 需要密碼。
+  loginNeeded: 開啟它需要使用者名稱和密碼。
   pictures: 沒能取出畫面。
   protocol: 看不懂伺服器的回應。請確認網址指向的是 WebDAV。
   server: 伺服器出錯了。過一會兒再試。

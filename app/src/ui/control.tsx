@@ -86,9 +86,20 @@ export function Choice<T extends string | number>(props: {
 }
 
 /** A line of a form or of the settings: what it is, and its control at the end. */
-export function Line(props: { title: string; note?: string; children?: JSX.Element; stacked?: boolean }) {
+export function Line(props: {
+  title: string;
+  note?: string;
+  children?: JSX.Element;
+  stacked?: boolean;
+  /** Pressing the words does what the control does. */
+  onPress?: () => void;
+}) {
   return (
-    <View class={`min-h-(--row) gap-x-6 gap-y-2 py-2 ${props.stacked ? "" : "flex-row items-center"}`}>
+    <View
+      class={`min-h-(--row) gap-x-6 gap-y-2 py-2 ${props.stacked ? "" : "flex-row items-center"}`}
+      focusable={props.onPress ? false : undefined}
+      onPress={props.onPress && (() => props.onPress!())}
+    >
       <View class={props.stacked ? "" : "min-w-0 flex-1"}>
         <Text class="text-body text-foreground">{props.title}</Text>
         <If when={props.note}>

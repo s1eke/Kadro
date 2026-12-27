@@ -2,6 +2,7 @@
 // `Video` plays it; the page shows what is told here.
 import { type Held, Library, type Opened, Player, type Progress, System } from "kadro-native";
 import { batch, cleanup, computed, effect, lifecycle, platform, signal, untracked, type VideoRef } from "nsh";
+import { touch } from "../nav";
 import { known } from "../store/actions";
 import { isLocal, samePlace } from "../store/library";
 import { settings } from "../store/settings";
@@ -314,6 +315,12 @@ export function createSession(shown: () => boolean) {
     if (now_ && loaded()) void Library.savePosition(now_.media.id, now(), duration()).catch(() => {});
   }
 
+  /** With a picture of where it is, for the library. */
+  function keepAll() {
+    const now_ = opened();
+    if (now_ && loaded()) void Player.keep(now_.id, now(), duration()).catch(() => {});
+  }
+
   const every = (ms: number, work: () => void) => {
     const timer = setInterval(work, ms);
     cleanup(() => clearInterval(timer));
@@ -344,7 +351,8 @@ export function createSession(shown: () => boolean) {
   effect(() => System.keepAwake(playing() && !ended() && !failure()));
   effect(() => {
     // The system may end an app that is not in front without a word.
-    if (lifecycle() !== "active") untracked(keep);
+    const state = lifecycle();
+    if (state !== "active") untracked(() => (touch && state === "background" ? keepAll() : keep()));
   });
   cleanup(() => {
     System.keepAwake(false);

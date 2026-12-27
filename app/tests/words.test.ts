@@ -2,7 +2,7 @@
 import { setLocale } from "nsh/i18n";
 import { afterEach, describe, expect, test } from "nsh/test";
 import { titleOf } from "../src/player/queue";
-import { isAddress, nameAt, tidyAddress } from "../src/store/address";
+import { folderAt, isAddress, nameAt, tidyAddress } from "../src/store/address";
 import { bytes, clock, labelOf, pace, span, speed, timecode } from "../src/store/format";
 import { markOf } from "../src/store/library";
 import { folderName, pathsOf } from "../src/store/open";
@@ -21,6 +21,14 @@ each("an address as it was meant", tidyAddress, [
   // Behind the server's name they may belong to a file.
   ["https://example.com/第1集：开始。.mp4", "https://example.com/第1集：开始。.mp4"],
   ["", ""],
+]);
+
+each("the folder of what is at an address", folderAt, [
+  ["https://nas.local/dav/films/a%20b.mkv?key=1", "https://nas.local/dav/films/"],
+  ["webdavs://nas.local/dav/a.mkv", "https://nas.local/dav/"],
+  ["https://me:secret@nas.local", "https://nas.local/"],
+  ["rtsp://camera.local/1", null],
+  ["no address", null],
 ]);
 
 each("what is an address", isAddress, [
