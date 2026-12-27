@@ -100,6 +100,13 @@ pub fn prepare() -> Result<(), InstallError> {
         gstgtk4::plugin_register_static()
             .map_err(|_| InstallError::MissingElement("gtk4paintablesink"))?;
     }
+    // The system's own where it has one. No other decoder of the processor
+    // plays AV1 in 4K.
+    if gst::ElementFactory::find("dav1ddec").is_none()
+        && let Err(error) = gstdav1d::plugin_register_static()
+    {
+        log::warn!("AV1 is left to the system's decoders: {error}");
+    }
     for name in ["playbin3", "scaletempo", "audioconvert", "videoconvert"] {
         if gst::ElementFactory::find(name).is_none() {
             return Err(InstallError::MissingElement(name));
@@ -217,4 +224,21 @@ fn track(stream: &MediaFile, uri: &str) -> f64 {
         streams.push(stream.downgrade());
     });
     RATES.with_borrow(|rates| rates.get(uri).copied().unwrap_or(1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use gst::prelude::*;
+
+    #[test]
+    fn plays_av1_with_the_fastest_decoder_of_the_processor() {
+        super::prepare().unwrap();
+        let rank = |name: &str| gst::ElementFactory::find(name).map(|decoder| decoder.rank());
+        let ours = rank("dav1ddec").unwrap();
+        assert!(rank("av1dec").is_none_or(|slow| slow < ours));
+        // The graphics card still comes first.
+        for card in ["nvav1dec", "vaav1dec"] {
+            assert!(rank(card).is_none_or(|card| card > ours), "{card}");
+        }
+    }
 }

@@ -32,6 +32,12 @@ gstgtk4 = { package = "gst-plugin-gtk4", version = "0.15", default-features = fa
     "x11glx",
 ] }
 
+# AV1 on the processor. GStreamer's own (`av1dec`) is several times slower, and
+# plays no 4K; FFmpeg brings the library this one needs.
+gstdav1d = { package = "gst-plugin-dav1d", version = "0.15", default-features = false, features = [
+    "static",
+] }
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # The comparison in `src/engine/smooth.rs`.
 kadro-origin = { path = "../kadro-origin" }
