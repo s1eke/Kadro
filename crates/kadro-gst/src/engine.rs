@@ -257,6 +257,7 @@ impl Engine {
         self.applied.set(1.0);
         (self.listener)(Event::Reopening);
         let _ = self.playbin.set_state(gst::State::Null);
+        let _ = self.playbin.set_state(gst::State::Paused);
         self.sync_state();
     }
 
@@ -264,18 +265,35 @@ impl Engine {
         facts::of(&self.playbin, &self.streams.borrow(), self.fell_back.get())
     }
 
-    /// The state the pipeline should be in, given what the app wants and what
-    /// the buffer allows.
+    /// Brings the pipeline to the state it should be in, given what the app
+    /// wants and what the buffer allows.
+    ///
+    /// It is never left to go on to `Playing` by itself once it has a frame.
+    /// When `Paused` is asked for in that moment, GStreamer takes it for the
+    /// end of what played before, and a film just sent somewhere goes on as
+    /// much further as it had played until then. So it is paused for a seek,
+    /// and told to play when it waits for nothing any more.
     fn sync_state(&self) {
         if self.failed.get() {
             return;
         }
-        let state = if self.playing.get() && !self.buffering.get() && !self.ended.get() {
-            gst::State::Playing
-        } else {
-            gst::State::Paused
-        };
-        let _ = self.playbin.set_state(state);
+        let runs = self.playing.get()
+            && !self.buffering.get()
+            && !self.ended.get()
+            && self.seeking.get().is_none();
+        if !runs {
+            let _ = self.playbin.set_state(gst::State::Paused);
+        } else if !self.awaits_frame() {
+            let _ = self.playbin.set_state(gst::State::Playing);
+        }
+        // Else the frame calls `on_async_done`, which comes back here.
+    }
+
+    /// Whether the pipeline has yet to get the frame it is to show: since it
+    /// opened, since a seek, or since it was paused with none in hand.
+    fn awaits_frame(&self) -> bool {
+        let (_, _, pending) = self.playbin.state(gst::ClockTime::ZERO);
+        pending == gst::State::Paused
     }
 
     /// Goes on from here at the speed asked for.
@@ -297,6 +315,7 @@ impl Engine {
     }
 
     fn start(&self, seek: Seek) {
+        let _ = self.playbin.set_state(gst::State::Paused);
         let flags = gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE;
         let started = self.playbin.seek(
             seek.rate,
@@ -312,6 +331,7 @@ impl Engine {
         } else {
             // A live or unseekable stream: it plays on from where it is.
             (self.listener)(Event::Seeked);
+            self.sync_state();
         }
     }
 
@@ -389,42 +409,49 @@ impl Engine {
         its_own || !error.error().is::<gst::ResourceError>()
     }
 
-    /// The pipeline has a frame to show: after it opened, or after a seek.
+    /// The pipeline has a frame to show: after it opened, after a seek, or
+    /// after a pause.
     fn on_async_done(&self) {
-        if !self.prepared.replace(true) {
-            // The decoders are chosen.
-            self.software.take();
-            if !self.told.replace(true) {
-                let has = |kind| {
-                    let streams = self.streams.borrow();
-                    streams.iter().any(|stream| stream.stream_type().contains(kind))
-                };
-                (self.listener)(Event::Prepared {
-                    has_audio: has(gst::StreamType::AUDIO),
-                    has_video: has(gst::StreamType::VIDEO),
-                    seekable: self.seekable(),
-                    duration: self.duration(),
-                });
-            }
-            let rate = self.rate.get();
-            match self.next.take() {
-                Some(seek) => self.start(seek),
-                // Unless it was sent somewhere just now, on being prepared.
-                None if rate != 1.0 && self.seeking.get().is_none() => self.start(Seek {
-                    to: gst::ClockTime::ZERO,
-                    rate,
-                }),
-                None => {}
-            }
+        if self.awaits_frame() {
+            // That was the one before the seek under way.
             return;
         }
-        let Some(done) = self.seeking.take() else {
-            return;
-        };
-        self.last.set(done.to);
+        if !self.prepared.replace(true) {
+            self.on_open();
+        } else if let Some(done) = self.seeking.take() {
+            self.last.set(done.to);
+            match self.next.take() {
+                Some(seek) => self.start(seek),
+                None => (self.listener)(Event::Seeked),
+            }
+        }
+        self.sync_state();
+    }
+
+    /// The decoders are chosen, and it can seek.
+    fn on_open(&self) {
+        self.software.take();
+        if !self.told.replace(true) {
+            let has = |kind| {
+                let streams = self.streams.borrow();
+                streams.iter().any(|stream| stream.stream_type().contains(kind))
+            };
+            (self.listener)(Event::Prepared {
+                has_audio: has(gst::StreamType::AUDIO),
+                has_video: has(gst::StreamType::VIDEO),
+                seekable: self.seekable(),
+                duration: self.duration(),
+            });
+        }
+        let rate = self.rate.get();
         match self.next.take() {
             Some(seek) => self.start(seek),
-            None => (self.listener)(Event::Seeked),
+            // Unless it was sent somewhere just now, on being prepared.
+            None if rate != 1.0 && self.seeking.get().is_none() => self.start(Seek {
+                to: gst::ClockTime::ZERO,
+                rate,
+            }),
+            None => {}
         }
     }
 
@@ -550,5 +577,7 @@ fn is_loopback(uri: &str) -> bool {
 mod cards;
 #[cfg(test)]
 mod smooth;
+#[cfg(test)]
+mod sparse;
 #[cfg(test)]
 mod tests;

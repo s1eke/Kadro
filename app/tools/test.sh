@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests the app on its real core, without a screen: tools/test.sh [FILE…]
-# Two servers with the sample films run meanwhile, for the tests in tests/cloud.
+# With --linux, films play in it too: GTK and GStreamer are real then.
+# Two servers with the sample films run meanwhile.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build --quiet --manifest-path ../Cargo.toml -p kadro-origin
@@ -8,5 +9,17 @@ origin="${CARGO_TARGET_DIR:-../target}/debug/kadro-origin"
 "$origin" --listen 127.0.0.1:18391 tests/films & free=$!
 "$origin" --listen 127.0.0.1:18392 --login digest tests/films & locked=$!
 trap 'kill $free $locked 2>/dev/null' EXIT
-[ $# -gt 0 ] || set -- tests/*.test.ts* tests/cloud/*.test.ts*
-nsh test "$@"
+if [ "${1:-}" = --linux ]; then
+  shift
+  [ $# -gt 0 ] || set -- tests/linux/*.test.ts*
+  # The library it finds is a new one, and so are the folders it looks into.
+  home=$(mktemp -d)
+  trap 'kill $free $locked 2>/dev/null; rm -r "$home"' EXIT
+  mkdir "$home/Videos"
+  printf 'XDG_VIDEOS_DIR="%s/Videos"\nXDG_DOWNLOAD_DIR="%s"\nXDG_PICTURES_DIR="%s"\n' \
+    "$home" "$home" "$home" > "$home/user-dirs.dirs"
+  XDG_CONFIG_HOME=$home LANG=en_US.UTF-8 LANGUAGE=en nsh test "$@" --target linux --headless
+else
+  [ $# -gt 0 ] || set -- tests/*.test.ts* tests/cloud/*.test.ts*
+  LANG=en_US.UTF-8 nsh test "$@"
+fi

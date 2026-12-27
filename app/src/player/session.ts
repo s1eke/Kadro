@@ -83,8 +83,8 @@ export function createSession(shown: () => boolean) {
   let video: VideoRef | undefined;
   /** Where the player said it is, and when. */
   let told = { time: 0, at: 0 };
-  /** Where it was sent. It may still tell of where it was. */
-  let sent: { to: number; until: number } | null = null;
+  /** Where it was sent, and where it was or was on its way to. It may still tell of those. */
+  let sent: { to: number; was: number[]; until: number } | null = null;
   /** The last place it told, and how often in a row. */
   let last = { time: -1, times: 0 };
   let start = 0;
@@ -207,7 +207,7 @@ export function createSession(shown: () => boolean) {
     // It goes there as soon as it can.
     if (start > 0) {
       node.seek(start);
-      sent = { to: start, until: Infinity };
+      sent = { to: start, was: [0], until: Infinity };
     }
   }
 
@@ -231,7 +231,10 @@ export function createSession(shown: () => boolean) {
     const { currentTime } = event;
     if (sent) {
       const there = Math.abs(currentTime - sent.to) < 0.75 + 0.5 * speed();
-      if (!there && performance.now() < sent.until) return;
+      // One that plays on where it was did not go, and one that is elsewhere landed there.
+      const gone = sent.was.map((place) => currentTime - place);
+      const before = gone.some((seconds) => seconds > -0.5 && seconds < 3 * speed());
+      if (!there && before && performance.now() < sent.until) return;
       sent = null;
       if (opened()!.cached) Player.aim(opened()!.id, null);
     }
@@ -385,12 +388,13 @@ export function createSession(shown: () => boolean) {
     if (!now_) return;
     stay();
     const target = within(to);
+    const was = [...(sent?.was ?? []), now()];
     batch(() => {
       ended.set(false);
       still.set(true);
       tell(target);
     });
-    sent = { to: target, until: performance.now() + (now_.remote ? 30_000 : 3000) };
+    sent = { to: target, was, until: performance.now() + (now_.remote ? 30_000 : 3000) };
     if (now_.cached) Player.go(now_.id, target);
     video?.seek(target);
   }

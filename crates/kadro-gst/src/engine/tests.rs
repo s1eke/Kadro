@@ -3,7 +3,7 @@
 
 use std::{
     collections::BTreeMap,
-    path::{Path, PathBuf},
+    path::Path,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -21,17 +21,26 @@ fn clip() -> &'static Path {
     clip_of(160)
 }
 
-/// The clip with a picture this wide, made once per run.
+/// The clip with a picture this wide. It is made once, and kept for later runs.
 pub(super) fn clip_of(width: u32) -> &'static Path {
+    gst::init().unwrap();
     static CLIPS: Mutex<BTreeMap<u32, &'static Path>> = Mutex::new(BTreeMap::new());
     let mut clips = CLIPS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    clips.entry(width).or_insert_with(|| Box::leak(make_clip(width).into_boxed_path()))
+    clips.entry(width).or_insert_with(|| {
+        let folder = std::env::temp_dir().join("kadro-gst-clips");
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(format!("tone-{width}.mkv"));
+        if !path.exists() {
+            // Whole or not at all: another run may look for it meanwhile.
+            let unfinished = folder.join(format!("{width}-{}.part", std::process::id()));
+            make_clip(&unfinished, width);
+            std::fs::rename(&unfinished, &path).unwrap();
+        }
+        Box::leak(path.into_boxed_path())
+    })
 }
 
-fn make_clip(width: u32) -> PathBuf {
-    gst::init().unwrap();
-    let name = format!("kadro-gst-{}-{width}.mkv", std::process::id());
-    let path = std::env::temp_dir().join(name);
+fn make_clip(path: &Path, width: u32) {
     let pipeline = gst::parse::launch(&format!(
         "matroskamux name=mux ! filesink location={} \
          videotestsrc num-buffers=500 ! video/x-raw,width={width},height=90,framerate=25/1 \
@@ -49,7 +58,6 @@ fn make_clip(width: u32) -> PathBuf {
     pipeline.set_state(gst::State::Null).unwrap();
     let done = done.expect("the clip is made in time");
     assert_eq!(done.type_(), gst::MessageType::Eos, "{done:?}");
-    path
 }
 
 /// A stream under test: its engine, what it reported and what it played.
@@ -292,6 +300,35 @@ fn seeks_asked_for_meanwhile_leave_only_the_last() {
         // One for the first and the last together.
         let seeked = |e: &&String| e.as_str() == "Seeked";
         assert_eq!(rig.events.borrow().iter().filter(seeked).count(), 1);
+    });
+}
+
+#[test]
+fn a_buffer_that_runs_empty_as_a_seek_ends_does_not_carry_the_film_on() {
+    with_rig(1.0, |rig| {
+        let bus = rig.engine.playbin.bus().unwrap();
+        // As a queue that has let go of the first frame says it, at the worst
+        // moment: the pipeline has what it waited for, and nobody was told.
+        bus.set_sync_handler(|bus, message| {
+            if let gst::MessageView::AsyncDone(_) = message.view() {
+                bus.post(gst::message::Buffering::new(0)).unwrap();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            gst::BusSyncReply::Pass
+        });
+        rig.engine.play();
+        for second in [4, 12, 6] {
+            // What it has played until now is not to be added.
+            rig.run_for(Duration::from_millis(1500));
+            rig.engine.seek(gst::ClockTime::from_seconds(second));
+            rig.settle();
+            rig.run_for(Duration::from_millis(100));
+            bus.post(gst::message::Buffering::new(100)).unwrap();
+            rig.run_for(Duration::from_millis(500));
+            let gone = rig.engine.position().nseconds() as f64 / 1e9 - second as f64;
+            assert!((0.3..0.6).contains(&gone), "{gone:.2} s past {second} s");
+        }
+        rig.listen().assert_at(1.0);
     });
 }
 

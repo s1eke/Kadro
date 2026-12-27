@@ -1,0 +1,151 @@
+// Films that play: with real GTK and GStreamer, on a screen nobody sees.
+//   tools/test.sh --linux
+import { type App, describe, expect, open, test } from "nsh/test";
+
+const film = (name: string) => new URL(`../films/${encodeURI(name)}`, import.meta.url).href;
+
+async function start() {
+  const app = await open("../../App.tsx", { platform: "linux", width: 1180, height: 760, network: "live" });
+  await app.waitFor("id:library", { timeout: 20_000 });
+  return app;
+}
+
+const seconds = (clock: string) => clock.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
+
+/** Where the film is, in seconds, and how long it is. */
+function clock(app: App) {
+  const text = app.texts().find((text) => /^[\d:]+ \/ [\d:]+$/.test(text));
+  const [now, length] = (text ?? "0:00 / 0:00").split(" / ").map(seconds);
+  return { now: now!, length: length! };
+}
+
+/** Once its picture is there and its time goes on. */
+async function playing(app: App) {
+  const begun = clock(app).now;
+  await app.waitUntil(() => clock(app).length > 0 && clock(app).now > begun, { timeout: 20_000 });
+}
+
+async function plays(name: string) {
+  const app = await start();
+  await app.dropFiles("id:library", [film(name)]);
+  await app.waitFor("id:video", { timeout: 20_000 });
+  await playing(app);
+  return app;
+}
+
+/** Brings the controls back, which go when nothing moves. */
+async function controls(app: App) {
+  await app.hover("id:seek");
+  await app.wait(300);
+}
+
+/** Seconds of film in `ms` of the wall's clock. */
+async function gone(app: App, ms: number) {
+  const from = clock(app).now;
+  const began = Date.now();
+  await app.wait(ms);
+  return ((clock(app).now - from) * ms) / (Date.now() - began);
+}
+
+describe("a film", () => {
+  test("runs at the speed it is told", async () => {
+    const app = await plays("Harbour (2019).mp4");
+    expect(clock(app).length).toBe(5400);
+    // The clock shows whole seconds.
+    expect(Math.abs((await gone(app, 5000)) - 5)).toBeLessThanOrEqual(1.2);
+    await controls(app);
+    await app.press("id:speed-open");
+    await app.press("role:button[3×]");
+    await app.keyboard.press("escape");
+    await app.wait(500);
+    expect(Math.abs((await gone(app, 5000)) - 15)).toBeLessThanOrEqual(1.8);
+    await app.keyboard.press("space");
+    await app.wait(300);
+    expect(await gone(app, 1500)).toBe(0);
+  }, 60_000);
+
+  test("goes on where it was left, and starts over when asked", async () => {
+    const app = await plays("Harbour (2019).mp4");
+    for (let n = 0; n < 5; n++) await app.keyboard.press("shift+right");
+    await app.waitUntil(() => clock(app).now >= 300);
+    await playing(app);
+    await app.keyboard.press("escape");
+    await app.waitFor("Continue watching");
+    await app.press("Harbour (2019)");
+    await app.waitUntil(() => app.texts().some((text) => /^Resumed at 0:05:0\d$/.test(text)), { timeout: 20_000 });
+    await playing(app);
+    expect(clock(app).now).toBeGreaterThanOrEqual(300);
+    await app.press("role:button[Play from the start]");
+    await app.waitUntil(() => clock(app).now < 10);
+    await playing(app);
+    expect(clock(app).now).toBeLessThan(10);
+  }, 60_000);
+
+  test("shows its subtitles when they are due", async () => {
+    const app = await plays("Lighthouse/Lighthouse E01.mkv");
+    await app.waitFor("Good morning.", { timeout: 20_000 });
+    for (let n = 0; n < 10; n++) await app.keyboard.press("shift+right");
+    await app.waitFor("Good night.", { timeout: 20_000 });
+    expect(app.texts()).not.toContain("Good morning.");
+    // A minute before, it was not due yet.
+    await app.keyboard.press("mod+left");
+    await app.keyboard.press("mod+left");
+    await app.waitFor("Good morning.", { timeout: 20_000 });
+  }, 60_000);
+
+  test("repeats a part of it", async () => {
+    const app = await plays("Harbour (2019).mp4");
+    await app.keyboard.press("mod+right");
+    await app.waitUntil(() => clock(app).now >= 30);
+    await playing(app);
+    await app.keyboard.press("[");
+    const from = clock(app).now;
+    await app.wait(2500);
+    await app.keyboard.press("]");
+    await app.wait(4000);
+    expect(clock(app).now).toBeLessThanOrEqual(from + 3);
+    expect(clock(app).now).toBeGreaterThanOrEqual(from);
+    await app.keyboard.press("\\");
+    await app.wait(3500);
+    expect(clock(app).now).toBeGreaterThanOrEqual(from + 3);
+  }, 60_000);
+
+  test("that ends is followed by the next, after a countdown", async () => {
+    const app = await plays("Lighthouse/Lighthouse E01.mkv");
+    await controls(app);
+    const { width } = app.layout("id:seek")!;
+    await app.drag("id:seek", { x: width / 2 - 2 });
+    await app.waitFor("Next: Lighthouse E02", { timeout: 20_000 });
+    await app.waitFor("2/4", { timeout: 20_000 });
+    await playing(app);
+    expect(clock(app).length).toBe(1410);
+  }, 60_000);
+
+  test("that is none says so, and leaves a way back", async () => {
+    const app = await start();
+    await app.keyboard.press("mod+u");
+    await app.type("label:Address", "http://127.0.0.1:18391/Lighthouse/notes.txt");
+    await app.submit("label:Address");
+    await app.waitFor("This did not open", { timeout: 20_000 });
+    await app.wait(3000);
+    await app.press("role:button[Back]");
+    await app.waitFor("id:library");
+  }, 60_000);
+});
+
+describe("a film on a server", () => {
+  test("plays, goes where it is sent, and keeps its time", async () => {
+    const app = await start();
+    await app.keyboard.press("mod+u");
+    await app.type("label:Address", "http://127.0.0.1:18391/Harbour%20(2019).mp4");
+    await app.submit("label:Address");
+    await app.waitFor("id:video", { timeout: 20_000 });
+    await playing(app);
+    expect(app.texts()).toContain("Harbour (2019)");
+    await controls(app);
+    await app.drag("id:seek", { x: 200 });
+    await app.waitUntil(() => clock(app).now > 3000, { timeout: 20_000 });
+    await playing(app);
+    expect(Math.abs((await gone(app, 4000)) - 4)).toBeLessThanOrEqual(1.2);
+  }, 60_000);
+});
