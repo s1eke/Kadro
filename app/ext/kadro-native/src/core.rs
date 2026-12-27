@@ -48,17 +48,25 @@ pub fn core() -> Result<Arc<Core>, Failure> {
 /// not for the interface's thread.
 pub fn start(data: Option<PathBuf>, cache: Option<PathBuf>) -> Result<Arc<Core>, Failure> {
     let mut core = CORE.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // A library in memory is not looked for: every test of the interface
+    // begins with an empty one.
     if let Some(core) = &*core
+        && data.is_some()
         && core.data == data
     {
         return Ok(core.clone());
     }
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .thread_name("kadro-stream")
-        .enable_all()
-        .build()?;
-    let runtime: &'static Runtime = Box::leak(Box::new(runtime));
+    let runtime = match &*core {
+        Some(core) => core.runtime,
+        None => {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .thread_name("kadro-stream")
+                .enable_all()
+                .build()?;
+            Box::leak(Box::new(runtime))
+        }
+    };
     let (library, forgetful) = match data.as_deref().map(open_library) {
         Some(Ok(library)) => (library, false),
         failed => {

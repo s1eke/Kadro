@@ -61,8 +61,10 @@ function AddressForm() {
   const good = () => isAddress(tidyAddress(address()));
   const done = () => {
     if (!good()) return;
+    const item = fromAddress(tidyAddress(address()));
+    // This empties the field.
     addressAsk.set(false);
-    play([fromAddress(tidyAddress(address()))]);
+    play([item]);
   };
   return (
     <Dialog

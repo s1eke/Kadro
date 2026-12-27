@@ -2,7 +2,7 @@ import { Library, type Media } from "kadro-native";
 import { computed, locale, platform, resource, signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { fromMedia, playAmong } from "../player/queue";
-import { entriesOf, noteOf } from "../store/actions";
+import { attempt, entriesOf, noteOf } from "../store/actions";
 import { day } from "../store/format";
 import { changes, isLocal, keyOf, markOf, seenOf, servers, stillOf } from "../store/library";
 import { folderName } from "../store/open";
@@ -49,7 +49,7 @@ export function HistoryPage() {
       message: t("history.clearNote"),
       action: t("history.clear"),
     });
-    if (sure) await Library.forgetAll();
+    if (sure) await attempt(() => Library.forgetAll());
   };
 
   return (
