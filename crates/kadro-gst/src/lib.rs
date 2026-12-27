@@ -15,6 +15,7 @@
 //! - frames that stay on the graphics card from its decoder to the window, a
 //!   switch for that decoder ([`set_hardware_decoding`]), and the processor
 //!   going on in its place when it fails;
+//! - HDR films in the light and the colours of a usual screen;
 //! - what a stream is and how it is played ([`facts`](fn@facts));
 //! - [`release`], which frees a decoder NSH keeps alive on purpose (it leaks
 //!   the stream object on Wayland with GTK before 4.24.2).
@@ -31,6 +32,7 @@ mod facts;
 mod graphics;
 mod media_file;
 mod still;
+mod tone;
 
 use std::{cell::RefCell, collections::HashMap};
 

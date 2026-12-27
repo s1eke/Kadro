@@ -13,6 +13,7 @@ use crate::{
     engine::{Engine, Event},
     facts::Facts,
     graphics,
+    tone::filter::{ToneFilter, offer_textures},
 };
 
 /// The backend's name on GTK's extension point (`GTK_MEDIA=kadro` picks it).
@@ -338,20 +339,22 @@ fn video_sink() -> Result<(gst::Element, gdk::Paintable), glib::BoolError> {
     let has_gl = frame
         .property::<Option<gdk::GLContext>>("gl-context")
         .is_some();
-    if has_gl && gst::ElementFactory::find("glsinkbin").is_some() {
+    let make = |name: &str| gst::ElementFactory::make(name).build();
+    let chain = if has_gl && gst::ElementFactory::find("glupload").is_some() {
         graphics::match_gtk(&sink);
-        let bin = gst::ElementFactory::make("glsinkbin")
-            .property("sink", &sink)
-            .build()?;
-        return Ok((bin, frame));
-    }
-    let convert = gst::ElementFactory::make("videoconvert").build()?;
+        let upload = make("glupload")?;
+        offer_textures(&upload);
+        // As `glsinkbin` has it, with HDR in between.
+        vec![upload, ToneFilter::new().upcast(), make("glcolorconvert")?, sink]
+    } else {
+        vec![make("videoconvert")?, sink]
+    };
     let bin = gst::Bin::new();
-    bin.add_many([&convert, &sink])?;
-    convert.link(&sink)?;
-    let pad = convert
+    bin.add_many(&chain)?;
+    gst::Element::link_many(&chain)?;
+    let pad = chain[0]
         .static_pad("sink")
-        .ok_or_else(|| glib::bool_error!("videoconvert has no sink pad"))?;
+        .ok_or_else(|| glib::bool_error!("the first element has no sink pad"))?;
     bin.add_pad(&gst::GhostPad::with_target(&pad)?)?;
     Ok((bin.upcast(), frame))
 }

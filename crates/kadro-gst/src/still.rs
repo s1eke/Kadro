@@ -1,7 +1,10 @@
 //! Still pictures out of a video: for lists, and for the seek bar.
 
 use std::{
-    sync::atomic::{AtomicU32, Ordering},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU32, Ordering},
+    },
     time::Instant,
 };
 
@@ -10,6 +13,7 @@ use gst::prelude::*;
 use crate::{
     decoders::{self, Software},
     engine,
+    tone::Tone,
 };
 
 /// How long a video may take to open, or to get to another place. A picture
@@ -82,25 +86,7 @@ impl Stills {
     }
 
     fn build(uri: &str, width: Option<u32>) -> Result<Self, StillError> {
-        let size = match width {
-            // The height follows from the picture's shape.
-            Some(width) => format!(
-                "videoconvertscale ! video/x-raw,width={},pixel-aspect-ratio=1/1",
-                width.max(16)
-            ),
-            None => "videoconvertscale ! video/x-raw,pixel-aspect-ratio=1/1".to_owned(),
-        };
-        let quality = if width.is_some() { 82 } else { 95 };
-        let description = format!(
-            "videoflip method=automatic ! {size} ! jpegenc quality={quality} \
-             ! appsink name=stills sync=false max-buffers=1"
-        );
-        let bin = gst::parse::bin_from_description(&description, true)
-            .map_err(StillError::Failed)?;
-        let sink = bin
-            .by_name("stills")
-            .and_downcast::<gst_app::AppSink>()
-            .expect("the bin has an appsink");
+        let (bin, sink) = taker(width)?;
         let playbin = gst::ElementFactory::make("playbin3")
             .property("uri", uri)
             .property("video-sink", &bin)
@@ -220,6 +206,72 @@ impl Drop for Stills {
     }
 }
 
+/// Where the video goes: a JPEG of the frame it stands at.
+fn taker(width: Option<u32>) -> Result<(gst::Bin, gst_app::AppSink), StillError> {
+    // The height follows from the picture's shape.
+    let mut size = gst::Caps::builder("video/x-raw")
+        .field("pixel-aspect-ratio", gst::Fraction::new(1, 1))
+        .build();
+    if let Some(width) = width {
+        size.make_mut().set("width", width.max(16) as i32);
+    }
+    let quality = if width.is_some() { 82 } else { 95 };
+    // The first element takes all kinds of pictures. Without it what comes
+    // before the bin would make them fit, and HDR would not be told as such.
+    // A JPEG's values go from 0 to 255, and its colours are those of standard
+    // definition: the encoder does not see to that.
+    let description = format!(
+        "videoconvert name=film ! videoflip method=automatic \
+         ! videoconvertscale ! capsfilter name=size \
+         ! videoconvert ! video/x-raw,format=I420,colorimetry=1:4:0:0 \
+         ! jpegenc quality={quality} ! appsink name=stills sync=false max-buffers=1"
+    );
+    let bin =
+        gst::parse::bin_from_description(&description, true).map_err(StillError::Failed)?;
+    // In eight bits every step of the way rounds down: nothing to see in a
+    // small picture, but a saved frame is to look as it did on the screen.
+    let mut fine = size.clone();
+    fine.make_mut().set("format", "RGBA64_LE");
+    show_as_usual(&bin, if width.is_some() { size } else { fine.clone() }, fine);
+    let sink = bin
+        .by_name("stills")
+        .and_downcast::<gst_app::AppSink>()
+        .expect("the bin has an appsink");
+    Ok((bin, sink))
+}
+
+/// Gives pictures their `size`, and those of HDR films the light and the
+/// colours of a usual screen. That takes values as fine as `fine` has them.
+fn show_as_usual(bin: &gst::Bin, size: gst::Caps, fine: gst::Caps) {
+    let element = |name| bin.by_name(name).expect("the bin has these elements");
+    let pad = |name, pad| element(name).static_pad(pad).expect("a filter has two pads");
+    let filter = element("size");
+    filter.set_property("caps", &size);
+
+    let tone = Arc::new(Mutex::new(None));
+    let film = tone.clone();
+    pad("film", "sink").add_probe(gst::PadProbeType::EVENT_DOWNSTREAM, move |_, info| {
+        if let Some(gst::EventView::Caps(event)) = info.event().map(|event| event.view()) {
+            let mut film = film.lock().unwrap();
+            let tone = Tone::of(event.caps());
+            if tone.is_some() != film.is_some() {
+                filter.set_property("caps", if tone.is_some() { &fine } else { &size });
+            }
+            *film = tone;
+        }
+        gst::PadProbeReturn::Ok
+    });
+    pad("size", "src").add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+        if let Some(tone) = *tone.lock().unwrap()
+            && let Some(picture) = info.buffer_mut()
+            && let Ok(mut picture) = picture.make_mut().map_writable()
+        {
+            tone.convert(&mut picture);
+        }
+        gst::PadProbeReturn::Ok
+    });
+}
+
 /// Hands the memory decoders are done with back to the system. The C library
 /// would keep it for the next ones: hundreds of megabytes, after a folder of
 /// films.
@@ -303,6 +355,55 @@ mod tests {
         assert!(stills.is_empty(&black), "{} bytes", black.len());
         let telling = stills.telling().unwrap();
         assert!(!stills.is_empty(&telling), "{} bytes", telling.len());
+    }
+
+    /// What a still shows of a film that is grey all over, `value` of 255.
+    fn grey(colorimetry: &str, value: u32) -> u8 {
+        gst::init().unwrap();
+        let (bin, sink) = taker(Some(64)).unwrap();
+        let colour = 0xFF00_0000 | value << 16 | value << 8 | value;
+        let film = format!(
+            "videotestsrc num-buffers=1 pattern=solid-color foreground-color={colour} \
+             ! capsfilter caps=\"video/x-raw,format=I420_10LE,width=128,height=64,\
+             framerate=1/1,colorimetry={colorimetry}\""
+        );
+        let film = gst::parse::bin_from_description(&film, true).unwrap();
+        let pipeline = gst::Pipeline::new();
+        pipeline.add_many([&film, &bin]).unwrap();
+        film.link(&bin).unwrap();
+        pipeline.set_state(gst::State::Playing).unwrap();
+        let sample = sink.try_pull_sample(gst::ClockTime::from_seconds(10)).unwrap();
+        pipeline.set_state(gst::State::Null).unwrap();
+
+        let pixels = gst::parse::launch(
+            "appsrc name=jpeg ! jpegdec ! videoconvert ! video/x-raw,format=GRAY8 \
+             ! appsink name=pixels sync=false",
+        )
+        .unwrap()
+        .downcast::<gst::Pipeline>()
+        .unwrap();
+        let source = pixels.by_name("jpeg").and_downcast::<gst_app::AppSrc>().unwrap();
+        source.set_caps(sample.caps_owned().as_ref());
+        source.push_buffer(sample.buffer_owned().unwrap()).unwrap();
+        source.end_of_stream().unwrap();
+        let sink = pixels.by_name("pixels").and_downcast::<gst_app::AppSink>().unwrap();
+        pixels.set_state(gst::State::Playing).unwrap();
+        let sample = sink.try_pull_sample(gst::ClockTime::from_seconds(10)).unwrap();
+        pixels.set_state(gst::State::Null).unwrap();
+        sample.buffer().unwrap().map_readable().unwrap()[64 * 16 + 32]
+    }
+
+    #[test]
+    fn shows_hdr_as_a_usual_screen_does() {
+        // The white of a page is 58 % of PQ's scale.
+        let page = grey("bt2100-pq", 148);
+        assert!((215..=245).contains(&page), "{page}");
+        // What is as dark as in a usual film stays so: 20 of 203 cd/m².
+        let dark = grey("bt2100-pq", 90);
+        assert!((83..=91).contains(&dark), "{dark}");
+        // And a usual film is left alone.
+        let usual = grey("bt709", 90);
+        assert!((88..=92).contains(&usual), "{usual}");
     }
 
     #[test]
