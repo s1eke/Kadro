@@ -13,7 +13,7 @@ use reqwest::{Method, header};
 use url::Url;
 
 use crate::{
-    Access, Error, Http, HttpFile, Result,
+    Access, Error, Http, HttpFile, Result, parse_address,
     http::split_login,
 };
 
@@ -47,19 +47,11 @@ pub struct Entry {
 impl Dav {
     /// `address` as the user typed it: `https://` is taken for granted.
     pub fn new(http: Http, address: &str, mut access: Access) -> Result<Self> {
-        let address = address.trim();
-        let address = if address.contains("://") {
-            address.to_owned()
+        let url = if address.contains("://") {
+            parse_address(address)?
         } else {
-            format!("https://{address}")
+            parse_address(&format!("https://{}", address.trim()))?
         };
-        // `webdav:`, `dav:` and their secure kin are HTTP under other names.
-        let address = match address.split_once("://") {
-            Some(("webdav" | "dav", rest)) => format!("http://{rest}"),
-            Some(("webdavs" | "davs", rest)) => format!("https://{rest}"),
-            _ => address,
-        };
-        let url = Url::parse(&address).map_err(|error| Error::Address(error.to_string()))?;
         if !matches!(url.scheme(), "http" | "https") {
             return Err(Error::Address(format!("the scheme {}", url.scheme())));
         }

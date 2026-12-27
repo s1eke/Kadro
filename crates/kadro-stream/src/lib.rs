@@ -41,7 +41,7 @@ pub use auth::Login;
 pub use descriptor::Descriptor;
 pub use disk::Disk;
 pub use error::{Error, Result};
-pub use http::{Access, Http, HttpFile};
+pub use http::{Access, Http, HttpFile, parse_address};
 pub use index::Index;
 pub use session::{Config, Goal, Opening, Pace, Role, Session, Status};
 pub use streams::{Playing, Progress, Ready, Streams};

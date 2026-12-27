@@ -248,6 +248,22 @@ impl Http {
     }
 }
 
+/// The address in `text`. `webdav:`, `dav:` and their secure kin are HTTP under
+/// other names, which file managers use.
+pub fn parse_address(text: &str) -> Result<Url> {
+    let text = text.trim();
+    let plain = text.split_once("://").and_then(|(scheme, rest)| {
+        let scheme = match scheme.to_ascii_lowercase().as_str() {
+            "webdav" | "dav" => "http",
+            "webdavs" | "davs" => "https",
+            _ => return None,
+        };
+        Some(format!("{scheme}://{rest}"))
+    });
+    let address = plain.as_deref().unwrap_or(text);
+    Url::parse(address).map_err(|error| Error::Address(error.to_string()))
+}
+
 /// Splits a login out of an address (`https://me:secret@host/…`).
 pub fn split_login(mut url: Url) -> (Url, Option<Login>) {
     let decode = |text: &str| {
@@ -525,6 +541,15 @@ mod tests {
         assert_eq!(sent.headers.len(), 1);
         let again = Url::parse("https://host/b.mp4").unwrap();
         assert!(file.access_for(&again).login.is_some());
+    }
+
+    #[test]
+    fn webdav_addresses_are_http() {
+        let read = |text| parse_address(text).unwrap().to_string();
+        assert_eq!(read(" webdav://nas:5005/a%20b.mkv"), "http://nas:5005/a%20b.mkv");
+        assert_eq!(read("DAVS://nas/a.mkv"), "https://nas/a.mkv");
+        assert_eq!(read("rtsp://nas/a"), "rtsp://nas/a");
+        assert!(matches!(parse_address("nas/a.mkv"), Err(Error::Address(_))));
     }
 
     #[test]

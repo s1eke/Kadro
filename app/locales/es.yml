@@ -218,6 +218,7 @@ settings:
   keys: Atajos
   language: Idioma
   license: "Software libre, con licencia Apache-2.0."
+  notices: Licencias de código abierto
   light: Claro
   look: Apariencia
   playNext: Reproducir el siguiente automáticamente

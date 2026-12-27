@@ -7,11 +7,10 @@ use std::{
 };
 
 use kadro_files::is_video;
-use kadro_stream::{Access, Http};
+use kadro_stream::{Access, Http, parse_address};
 use kadro_subtitle::{Hints, is_subtitle, language_of, matching};
 use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
-use url::Url;
 
 use crate::{
     browser::parent,
@@ -297,7 +296,7 @@ async fn near_remote(source: i64, place: &Place) -> Result<Vec<Near>, Failure> {
 /// A web server lists nothing. What people put next to a video is named like
 /// it, and whether it is there shows when it is read.
 fn guesses(address: &str) -> Vec<SubtitleFile> {
-    let Ok(url) = Url::parse(address) else {
+    let Ok(url) = parse_address(address) else {
         return Vec::new();
     };
     let Some((stem, _)) = url.path().rsplit_once('.') else {
@@ -353,7 +352,7 @@ async fn read(
             reading.await.map_err(|error| Failure::new("closed", error))??
         }
         ("url", _) => {
-            let url = Url::parse(&path).map_err(|error| Failure::new("address", error))?;
+            let url = parse_address(&path)?;
             let http: Http = core.http.clone();
             let reading = core
                 .runtime

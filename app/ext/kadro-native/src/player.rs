@@ -11,10 +11,9 @@ use std::{
 };
 
 use kadro_library::title_of;
-use kadro_stream::{Access, Config, HttpFile, Index, Playing, Ready};
+use kadro_stream::{Access, Config, HttpFile, Index, Playing, Ready, parse_address};
 use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
-use url::Url;
 
 use crate::{
     core::{Core, core},
@@ -498,7 +497,7 @@ enum Found {
 }
 
 async fn open_address(core: &Core, address: &str) -> Result<Found, Failure> {
-    let url = Url::parse(address.trim()).map_err(|error| Failure::new("address", error))?;
+    let url = parse_address(address)?;
     if !matches!(url.scheme(), "http" | "https") {
         // `rtsp:` and others, where the system's player knows them.
         let local = url.scheme() == "content";

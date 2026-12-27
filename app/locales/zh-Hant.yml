@@ -218,6 +218,7 @@ settings:
   keys: 快速鍵
   language: 語言
   license: 自由軟體，以 Apache-2.0 授權發布。
+  notices: 開源軟體授權
   light: 淺色
   look: 外觀
   playNext: 自動播放下一部

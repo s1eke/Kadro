@@ -218,6 +218,7 @@ settings:
   keys: Raccourcis
   language: Langue
   license: "Logiciel libre, sous licence Apache-2.0."
+  notices: Licences open source
   light: Clair
   look: Apparence
   playNext: Lire la vidéo suivante automatiquement

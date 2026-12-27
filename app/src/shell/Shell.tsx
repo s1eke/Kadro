@@ -7,6 +7,7 @@ import { DevicePage, FilesPage } from "../pages/FilesPage";
 import { FolderPage } from "../pages/FolderPage";
 import { HistoryPage } from "../pages/HistoryPage";
 import { LibraryPage } from "../pages/LibraryPage";
+import { NoticesPage } from "../pages/NoticesPage";
 import { PlaylistPage } from "../pages/PlaylistPage";
 import { PlaylistsPage } from "../pages/PlaylistsPage";
 import { SettingsPage } from "../pages/SettingsPage";
@@ -71,6 +72,8 @@ export function Shell() {
                     return <PlaylistPage id={route.id} />;
                   case "settings":
                     return <SettingsPage />;
+                  case "notices":
+                    return <NoticesPage />;
                 }
               }}
             </NavStack>

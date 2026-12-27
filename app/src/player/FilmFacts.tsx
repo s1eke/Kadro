@@ -20,7 +20,9 @@ interface Fact {
 }
 
 const count = (number: number, digits = 0) => number.toLocaleString(locale(), { maximumFractionDigits: digits });
-const joined = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" · ");
+/** Lines break between the parts, never between a number and its unit. */
+const joined = (...parts: (string | false | null | undefined)[]) =>
+  parts.flatMap((part) => (part ? [part.replaceAll(" ", "\u00a0")] : [])).join(" · ");
 
 function channels(count: number): string {
   if (count === 1) return t("facts.mono");
@@ -99,7 +101,8 @@ export function FilmFacts(props: PlayerParts) {
 
   const copy = () => {
     const lines = facts().filter((fact) => !fact.own);
-    void Clipboard.writeText(lines.map((fact) => `${t(fact.name)}: ${joined(fact.text, fact.note)}`).join("\n"));
+    const text = lines.map((fact) => `${t(fact.name)}: ${joined(fact.text, fact.note)}`).join("\n");
+    void Clipboard.writeText(text.replaceAll("\u00a0", " "));
     say(t("state.copied"), { icon: "check" });
   };
 

@@ -286,3 +286,14 @@ describe("on a Mac", () => {
     await app.waitFor("role:tab[Files]");
   });
 });
+
+test("the licenses of what is built in are there to read", async () => {
+  const app = await start();
+  await app.press("role:link[Settings]");
+  await app.waitFor("id:settings");
+  await app.press("role:button[Open-source licenses]");
+  await app.waitUntil(() => app.texts().some((text) => /\bserde \d/.test(text)));
+  expect(app.texts().join("\n")).toContain("Permission is hereby granted");
+  await app.press("role:button[Back]");
+  await app.waitFor("id:settings");
+});

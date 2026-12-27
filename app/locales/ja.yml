@@ -218,6 +218,7 @@ settings:
   keys: ショートカット
   language: 言語
   license: Apache-2.0 ライセンスのフリーソフトウェアです。
+  notices: オープンソースライセンス
   light: ライト
   look: 外観
   playNext: 次の動画を自動で再生

@@ -218,6 +218,7 @@ settings:
   keys: 快捷键
   language: 语言
   license: 自由软件，以 Apache-2.0 许可发布。
+  notices: 开源软件许可
   light: 浅色
   look: 外观
   playNext: 自动播放下一部

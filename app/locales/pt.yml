@@ -218,6 +218,7 @@ settings:
   keys: Atalhos
   language: Idioma
   license: "Software livre, sob a licença Apache-2.0."
+  notices: Licenças de código aberto
   light: Claro
   look: Aparência
   playNext: Reproduzir o próximo automaticamente

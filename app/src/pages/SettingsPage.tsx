@@ -1,7 +1,7 @@
 import { System } from "kadro-native";
 import { appInfo, type JSX, Scroll, signal, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
-import { touch } from "../nav";
+import { nav, touch } from "../nav";
 import { KEYS } from "../player/keys";
 import { attempt } from "../store/actions";
 import { serverAsk } from "../store/asks";
@@ -12,7 +12,6 @@ import { change, settings } from "../store/settings";
 import { removeServer } from "../store/sources";
 import { Button, Trigger } from "../ui/button";
 import { Choice, Line, Slider, Switch } from "../ui/control";
-import { Icon } from "../ui/icon";
 import { Keys } from "../ui/keys";
 import { Menu } from "../ui/menu";
 import { INSET, Page } from "../ui/page";
@@ -312,10 +311,14 @@ function About() {
       <Line title="Kadro" note={t("settings.aboutNote")}>
         <Text class="font-mono text-code text-muted-foreground">{appInfo().version ?? ""}</Text>
       </Line>
-      <View class="flex-row items-center gap-2 pt-1">
-        <Icon name="info" class="tint-muted-foreground" />
-        <Text class="flex-1 text-label text-muted-foreground">{t("settings.license")}</Text>
-      </View>
+      <Line title={t("settings.notices")} note={t("settings.license")}>
+        <Button
+          kind="ghost"
+          icon="chevron-right"
+          label={t("settings.notices")}
+          onPress={() => nav.push({ name: "notices" })}
+        />
+      </Line>
     </Part>
   );
 }

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What software centres show. tools/linux.py adds the types of files and the release. -->
+<component type="desktop-application">
+  <id>app.kadro.player</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>Kadro</name>
+  <developer id="app.kadro">
+    <name>Kadro contributors</name>
+  </developer>
+  <summary>Play videos from disk and servers</summary>
+  <summary xml:lang="de">Videos vom Computer und von Servern</summary>
+  <summary xml:lang="es">Vídeos del equipo y de servidores</summary>
+  <summary xml:lang="fr">Vos vidéos, sur disque ou sur serveur</summary>
+  <summary xml:lang="ja">手元の動画もサーバーの動画も再生</summary>
+  <summary xml:lang="ko">컴퓨터와 서버의 동영상을 재생</summary>
+  <summary xml:lang="pt">Vídeos do computador e de servidores</summary>
+  <summary xml:lang="ru">Видео с компьютера и с серверов</summary>
+  <summary xml:lang="zh_CN">播放电脑和服务器上的视频</summary>
+  <summary xml:lang="zh_HK">播放電腦和伺服器上的影片</summary>
+  <summary xml:lang="zh_TW">播放電腦和伺服器上的影片</summary>
+  <description>
+    <p>Kadro plays videos from this computer, from web addresses and from WebDAV servers. It reads ahead over several connections and keeps what it has read, so films from the network stay smooth when you jump around in them or play them faster.</p>
+    <p xml:lang="de">Kadro spielt Videos von diesem Computer, von Webadressen und von WebDAV-Servern. Es liest über mehrere Verbindungen voraus und behält das Gelesene. So laufen Filme aus dem Netz auch dann flüssig, wenn du darin springst oder sie schneller abspielst.</p>
+    <p xml:lang="es">Kadro reproduce vídeos de este equipo, de direcciones web y de servidores WebDAV. Lee por adelantado con varias conexiones y guarda lo leído, así que las películas de la red van fluidas aunque saltes de un punto a otro o las veas más rápido.</p>
+    <p xml:lang="fr">Kadro lit les vidéos de cet ordinateur, d’adresses web et de serveurs WebDAV. Il lit en avance par plusieurs connexions et garde ce qu’il a lu : les films du réseau restent fluides quand vous vous y déplacez ou accélérez la lecture.</p>
+    <p xml:lang="ja">Kadro は、このコンピューターの動画、ウェブアドレスの動画、WebDAV サーバーの動画を再生します。複数の接続で先読みし、読んだ分は手元に残すので、ネットワーク上の動画でもシークや倍速再生が滑らかです。</p>
+    <p xml:lang="ko">Kadro는 이 컴퓨터와 웹 주소, WebDAV 서버에 있는 동영상을 재생합니다. 여러 연결로 미리 읽고 읽은 내용을 보관하므로, 네트워크 동영상도 이동하거나 배속으로 볼 때 끊김이 적습니다.</p>
+    <p xml:lang="pt">O Kadro reproduz vídeos deste computador, de endereços da web e de servidores WebDAV. Ele lê adiantado por várias conexões e guarda o que já leu, então os filmes da rede continuam fluidos quando você pula de um ponto a outro ou acelera a reprodução.</p>
+    <p xml:lang="ru">Kadro воспроизводит видео с этого компьютера, по веб-адресам и с серверов WebDAV. Он читает вперёд по нескольким соединениям и хранит прочитанное, поэтому фильмы из сети идут плавно и при перемотке, и на повышенной скорости.</p>
+    <p xml:lang="zh_CN">Kadro 播放这台电脑上的视频，也播放网址和 WebDAV 服务器上的视频。它用多个连接提前读取，读过的部分留在本机，所以网络影片拖动进度、加快播放时也保持流畅。</p>
+    <p xml:lang="zh_HK">Kadro 播放這台電腦上的影片，也播放網址和 WebDAV 伺服器上的影片。它用多個連線提前讀取，讀過的部分留在本機，所以網路影片拖動進度、加快播放時也保持流暢。</p>
+    <p xml:lang="zh_TW">Kadro 播放這台電腦上的影片，也播放網址和 WebDAV 伺服器上的影片。它用多個連線提前讀取，讀過的部分留在本機，所以網路影片拖動進度、加快播放時也保持流暢。</p>
+    <p>The speed goes from 0.25× to 4× and voices keep their pitch. Subtitle files are found by their names, playback goes on where you left it, and there are playlists and a history.</p>
+    <p xml:lang="de">Die Geschwindigkeit reicht von 0,25× bis 4×, Stimmen behalten ihre Tonhöhe. Untertiteldateien werden am Namen erkannt, die Wiedergabe geht dort weiter, wo du aufgehört hast, und es gibt Listen und einen Verlauf.</p>
+    <p xml:lang="es">La velocidad va de 0,25× a 4× y las voces conservan su tono. Los subtítulos se encuentran por su nombre, la reproducción sigue donde la dejaste, y hay listas e historial.</p>
+    <p xml:lang="fr">La vitesse va de 0,25× à 4× et les voix gardent leur hauteur. Les fichiers de sous-titres sont trouvés par leur nom, la lecture reprend où vous l’avez laissée, et il y a des listes et un historique.</p>
+    <p xml:lang="ja">速度は 0.25× から 4× まで変えられ、声の高さは変わりません。字幕ファイルは名前で見つけ、続きから再生でき、再生リストと履歴もあります。</p>
+    <p xml:lang="ko">속도는 0.25×에서 4×까지 바꿀 수 있고 목소리 높이는 그대로입니다. 자막 파일을 이름으로 찾고, 보던 곳부터 이어서 재생하며, 재생목록과 기록도 있습니다.</p>
+    <p xml:lang="pt">A velocidade vai de 0,25× a 4× e as vozes mantêm o tom. As legendas são encontradas pelo nome, a reprodução continua de onde você parou, e há listas e histórico.</p>
+    <p xml:lang="ru">Скорость меняется от 0,25× до 4×, высота голоса сохраняется. Файлы субтитров находятся по имени, просмотр продолжается с места остановки, есть списки и история.</p>
+    <p xml:lang="zh_CN">速度从 0.25× 到 4×，人声不变调。字幕文件按名字自动找到，下次从上次停下的地方接着看，还有播放列表和历史记录。</p>
+    <p xml:lang="zh_HK">速度從 0.25× 到 4×，人聲不變調。字幕檔按名稱自動找到，下次從上次停下的地方接著看，還有播放清單和歷史記錄。</p>
+    <p xml:lang="zh_TW">速度從 0.25× 到 4×，人聲不變調。字幕檔依名稱自動找到，下次從上次停下的地方接著看，還有播放清單和歷史記錄。</p>
+  </description>
+  <launchable type="desktop-id">app.kadro.player.desktop</launchable>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">380</display_length>
+  </requires>
+  <content_rating type="oars-1.1"/>
+</component>
