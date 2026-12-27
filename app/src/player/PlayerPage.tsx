@@ -16,12 +16,13 @@ import {
 } from "nsh";
 import { NavPage } from "nsh/base";
 import { t } from "nsh/i18n";
-import { root, touch } from "../nav";
+import { root, roomy, touch } from "../nav";
 import { clock, pace, speed } from "../store/format";
 import { serverAsk } from "../store/asks";
 import { folderAt, readAddress } from "../store/address";
 import { keyOf, markOf, serverOf, stillOf } from "../store/library";
 import { pathsOf, playPaths } from "../store/open";
+import { whereOf } from "../store/places";
 import { countOf } from "../store/playlists";
 import { settings } from "../store/settings";
 import { Busy } from "../ui/busy";
@@ -128,7 +129,7 @@ export function PlayerPage() {
           <ThumbControls {...parts} />
         </If>
         <Said {...parts} />
-        <If when={!touch}>
+        <If when={roomy()}>
           <Drawer {...parts} />
         </If>
         <UpperBand {...parts} title={title()} />
@@ -315,7 +316,11 @@ function Drawer(props: PlayerParts) {
       class={`absolute right-0 w-80 max-w-full border-l border-line bg-background transition duration-150 ease-settle ${
         open() ? "" : "pointer-events-none translate-x-1 opacity-0"
       }`}
-      style={{ top: TOP, bottom: BOTTOM }}
+      style={{
+        top: TOP + (touch ? safeArea().top : 0),
+        bottom: BOTTOM + (touch ? safeArea().bottom : 0),
+        paddingRight: touch ? safeArea().right : 0,
+      }}
       accessibilityElementsHidden={!open()}
     >
       <View class="h-11 flex-row items-center gap-2 pl-4 pr-1.5">
@@ -333,11 +338,12 @@ function Drawer(props: PlayerParts) {
 /** The keys on keyboards and headphones, and what the system shows of what plays. */
 function useMediaKeys(session: Session) {
   effect(() => {
-    const title = session.opened()?.media.title;
+    const media = session.opened()?.media;
     const playing = session.playing() && !session.ended();
     try {
-      MediaSession.metadata = title ? { title } : null;
-      MediaSession.playbackState = title ? (playing ? "playing" : "paused") : "none";
+      // The line below the title is the artist's. Where there is none, systems say "unknown" or worse.
+      MediaSession.metadata = media ? { title: media.title, artist: whereOf(media.place) } : null;
+      MediaSession.playbackState = media ? (playing ? "playing" : "paused") : "none";
     } catch (error) {
       console.warn("no media session", platform.os, error);
     }

@@ -22,7 +22,7 @@ export function countOf(count: number): string {
 /** How many videos there are in a playlist, and how long they are together. */
 export function sumOf(list: Pick<Playlist, "count" | "duration">): string {
   const count = countOf(list.count);
-  return list.duration > 0 ? `${count} · ${span(list.duration)}` : count;
+  return list.duration ? `${count} · ${span(list.duration)}` : count;
 }
 
 /** What can be done with a playlist. */

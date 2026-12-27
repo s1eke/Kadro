@@ -4,8 +4,8 @@ import { t } from "nsh/i18n";
 import { fromMedia, playAmong } from "../player/queue";
 import { attempt, entriesOf, noteOf } from "../store/actions";
 import { day } from "../store/format";
-import { changes, isLocal, keyOf, markOf, seenOf, servers, stillOf } from "../store/library";
-import { folderName } from "../store/open";
+import { changes, keyOf, markOf, seenOf, stillOf } from "../store/library";
+import { whereOf } from "../store/places";
 import { Button } from "../ui/button";
 import { confirm } from "../ui/dialog";
 import { Search } from "../ui/field";
@@ -15,15 +15,6 @@ import { Rows } from "../ui/rows";
 import { Empty, Failed, Waiting } from "../ui/state";
 
 type Line = { day: string } | { media: Media };
-
-/** Where a video is, in a few words. */
-function whereOf(media: Media): string {
-  const { place } = media;
-  if (place.kind === "dav") return servers().find((server) => server.id === place.source)?.name ?? "WebDAV";
-  if (place.kind === "url" && isLocal(place)) return t("nav.device");
-  if (place.kind === "url") return /^\w+:\/\/(?:[^@/]*@)?([^/:?#]+)/.exec(place.path)?.[1] ?? place.path;
-  return folderName(place.path.replace(/[\\/][^\\/]*$/, ""));
-}
 
 /** What was played, by day. */
 export function HistoryPage() {
@@ -93,7 +84,7 @@ export function HistoryPage() {
                   <Row
                     ref={ref}
                     title={item().title}
-                    note={[noteOf(item()), whereOf(media())].filter(Boolean).join(" · ")}
+                    note={[noteOf(item()), whereOf(media().place)].filter(Boolean).join(" · ")}
                     lead={
                       <Thumb
                         still={stillOf(media().place, media())}

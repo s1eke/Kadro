@@ -10,8 +10,8 @@ pub struct Playlist {
     pub name: String,
     pub changed: i64,
     pub count: u32,
-    /// Of the videos whose length is known.
-    pub duration: f64,
+    /// Of all of its videos together, once each is known.
+    pub duration: Option<f64>,
 }
 
 /// A video in a playlist. The same one may be there twice.
@@ -27,7 +27,8 @@ impl Library {
         let db = self.db();
         let mut statement = db.prepare_cached(
             "SELECT playlist.id, playlist.name, playlist.changed,
-                count(media.id), total(media.duration)
+                count(media.id),
+                iif(count(media.id) = count(media.duration), sum(media.duration), NULL)
              FROM playlist
              LEFT JOIN playlist_item ON playlist_item.playlist = playlist.id
              LEFT JOIN media ON media.id = playlist_item.media
@@ -186,7 +187,12 @@ mod tests {
         let lists = library.playlists().unwrap();
         assert_eq!(lists.len(), 1);
         assert_eq!((lists[0].name.as_str(), lists[0].count), ("周末", 3));
-        assert_eq!(lists[0].duration, 90.0);
+        // Nobody knows how long `c` is.
+        assert_eq!(lists[0].duration, None);
+        library.save_duration(c, 10.0).unwrap();
+        // What played it knows better.
+        library.save_duration(a, 1.0).unwrap();
+        assert_eq!(library.playlists().unwrap()[0].duration, Some(100.0));
     }
 
     #[test]

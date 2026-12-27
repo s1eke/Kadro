@@ -1,6 +1,8 @@
+// What places are called, in a few words.
+import type { Place } from "kadro-native";
 import { t } from "nsh/i18n";
 import type { IconName } from "../ui/icon";
-import type { Folder } from "./library";
+import { type Folder, folders, isLocal, serverOf } from "./library";
 import { folderName } from "./open";
 
 /** What a folder of this device is called. The system's own have names in the app's language. */
@@ -19,6 +21,18 @@ export function nameOf(folder: Folder): string {
     case null:
       return folderName(folder.place.path);
   }
+}
+
+/** Where a video is: its folder, or its server. */
+export function whereOf(place: Place): string {
+  if (place.kind === "file") {
+    const path = place.path.replace(/[\\/][^\\/]*$/, "");
+    const folder = folders().find((folder) => folder.place.path === path);
+    return folder ? nameOf(folder) : folderName(path);
+  }
+  if (isLocal(place)) return t("nav.device");
+  const host = place.kind === "url" ? /^\w+:\/\/(?:[^@/]*@)?([^/:?#]+)/.exec(place.path)?.[1] : "WebDAV";
+  return serverOf(place)?.name ?? host ?? place.path;
 }
 
 export function iconOf(folder: Folder): IconName {

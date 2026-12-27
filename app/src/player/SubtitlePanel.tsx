@@ -1,5 +1,5 @@
 import { Subtitles } from "kadro-native";
-import { Picker, Scroll, Text, View } from "nsh";
+import { type Bounds, Picker, Scroll, type ScrollRef, Text, View } from "nsh";
 import { FileDialog } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { touch } from "../nav";
@@ -36,9 +36,28 @@ export async function pickSubtitle(subtitles: SubtitleState) {
 
 export function SubtitlePanel(props: { session: Session; subtitles: SubtitleState }) {
   const { session, subtitles } = props;
+  let list: ScrollRef | undefined;
+  /** How high the list is, and where in it the chosen one is. */
+  let room = 0;
+  let chosen: Bounds | undefined;
+  let brought = false;
+  /** When the panel opens the chosen one is in view. After that the list stays where it is. */
+  const bring = () => {
+    if (brought || !chosen || room === 0) return;
+    brought = true;
+    const { origin, size } = chosen;
+    if (origin.y + size.height > room) list?.scrollTo({ y: origin.y - (room - size.height) / 2, animated: false });
+  };
   return (
-    <View class="gap-3">
-      <Scroll class="max-h-52 grow-0">
+    <View class="min-h-0 shrink gap-3">
+      <Scroll
+        ref={(node) => (list = node)}
+        class="max-h-52 min-h-20 shrink grow-0"
+        onLayout={({ bounds }) => {
+          room = bounds.size.height;
+          bring();
+        }}
+      >
         <View role="radiogroup" accessibilityLabel={t("settings.subtitles")} class="gap-0.5">
           <Choice text={t("player.noSubtitles")} on={!subtitles.track()} onPress={() => void subtitles.choose("")} />
           <Each of={subtitles.files()} key={(file) => file.id}>
@@ -47,6 +66,10 @@ export function SubtitlePanel(props: { session: Session; subtitles: SubtitleStat
                 text={calledOf(file())}
                 note={file().label ? file().name : undefined}
                 on={subtitles.track()?.id === file().id}
+                onPlace={(bounds) => {
+                  chosen = bounds;
+                  bring();
+                }}
                 onPress={() => void subtitles.choose(file().id)}
               />
             )}
@@ -103,9 +126,19 @@ export function SubtitlePanel(props: { session: Session; subtitles: SubtitleStat
   );
 }
 
-function Choice(props: { text: string; note?: string; on: boolean; onPress: () => void }) {
+function Choice(props: {
+  text: string;
+  note?: string;
+  on: boolean;
+  /** It is the chosen one, and laid out. */
+  onPlace?: (bounds: Bounds) => void;
+  onPress: () => void;
+}) {
   return (
     <View
+      onLayout={({ bounds }) => {
+        if (props.on) props.onPlace?.(bounds);
+      }}
       role="radio"
       accessibilityLabel={props.text}
       accessibilityState={{ checked: props.on }}

@@ -218,6 +218,15 @@ impl Library {
         Ok(())
     }
 
+    /// Remembers how long a video plays, by what its file says: until it is played.
+    pub fn save_duration(&self, id: i64, duration: f64) -> Result<()> {
+        self.db().execute(
+            "UPDATE media SET duration = ?2 WHERE id = ?1 AND duration IS NULL",
+            params![id, duration],
+        )?;
+        Ok(())
+    }
+
     pub fn save_picture_size(&self, id: i64, width: u32, height: u32) -> Result<()> {
         self.db().execute(
             "UPDATE media SET width = ?2, height = ?3 WHERE id = ?1",

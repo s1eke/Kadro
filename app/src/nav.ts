@@ -32,6 +32,9 @@ export const layout = computed<"narrow" | "rail" | "wide">(() => {
 /** Phones and tablets: larger targets, sheets, the system's headers. */
 export const touch = !platform.desktop;
 
+/** Room for things next to what they belong to: a menu at its button, the queue beside the picture. On phones they come up from the lower edge. */
+export const roomy = () => !touch || layout() === "wide";
+
 /** Shows a page as the start of a way of its own. Without a sidebar, that way begins at the tab it belongs to. */
 export function open(route: Route) {
   const start = TABS[route.name];

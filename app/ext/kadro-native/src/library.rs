@@ -1,12 +1,15 @@
 //! The videos Kadro knows: history and playlists.
 
+use std::path::Path;
+
 use kadro_library::{Choices, Details};
+use kadro_stream::index::length_of;
 use nsh_core::prelude::*;
 
 use crate::{
     core::{Core, core},
     system::joined,
-    values::{Changes, Failure, Media, Place},
+    values::{Changes, Failure, Media, Place, PlaceKind},
 };
 
 /// A playlist.
@@ -15,8 +18,10 @@ pub struct Playlist {
     pub id: i64,
     pub name: String,
     pub count: u32,
-    /// In seconds, of the videos whose length is known.
-    pub duration: f64,
+    /// In seconds, of all its videos. `null` when Kadro does not know how long
+    /// one of them is.
+    #[prop(nullable)]
+    pub duration: Option<f64>,
     /// The first three of its videos, for their pictures.
     pub first: Vec<Media>,
 }
@@ -193,7 +198,16 @@ impl Library {
     /// Puts videos at the end of a playlist.
     pub async fn add_to_playlist(id: i64, videos: Vec<Known>) -> Result<(), JsError> {
         with(move |core| {
-            let media = videos.into_iter().map(|video| Ok(known(core, video)?.id));
+            let media = videos.into_iter().map(|video| {
+                let file = (video.place.kind == PlaceKind::File).then(|| video.place.path.clone());
+                let media = known(core, video)?;
+                if media.duration.is_none()
+                    && let Some(length) = file.and_then(|file| length_of(Path::new(&file)))
+                {
+                    core.library.save_duration(media.id, length)?;
+                }
+                Ok(media.id)
+            });
             let media = media.collect::<Result<Vec<_>, Failure>>()?;
             Ok(core.library.add_to_playlist(id, &media)?)
         })

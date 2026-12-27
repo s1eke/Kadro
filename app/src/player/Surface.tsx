@@ -74,7 +74,11 @@ function Fingers(props: PlayerParts) {
     const again = performance.now() - last.at < 300 && Math.abs(x - last.x) < 80;
     last = { at: performance.now(), x };
     if (!again) {
-      single = setTimeout(() => (stage.shown() ? stage.putAway() : stage.wake()), 260);
+      single = setTimeout(() => {
+        if (stage.panel() !== null) stage.panel.set(null);
+        else if (stage.shown()) stage.putAway();
+        else stage.wake();
+      }, 260);
       return;
     }
     const share = x / windowSize().width;

@@ -1,5 +1,5 @@
 // Menus: the actions of a thing, as data, so that its button and its context
-// menu offer the same. A popup on desktops, a sheet on phones.
+// menu offer the same. A popup where there is room, a sheet on phones.
 import { type JSX, platform, safeArea, Text, View } from "nsh";
 import {
   ContextMenu as BaseContextMenu,
@@ -8,6 +8,7 @@ import {
   MenuSeparator,
   Submenu,
 } from "nsh/base";
+import { roomy } from "../nav";
 import { Icon, type IconName } from "./icon";
 import { Keys } from "./keys";
 
@@ -34,20 +35,25 @@ const ROW =
 /** What menus, panels and dialogs lie on. */
 export const SURFACE = "border border-border bg-popover shadow-xl";
 
-export const popup = {
-  popupClass: platform.desktop
-    ? `min-w-48 max-w-80 rounded-panel p-1 ${SURFACE} transition duration-150 ease-settle`
-    : "rounded-t-panel bg-popover p-2",
+/** What stands in for them on phones. On a tablet it is no wider than a hand. */
+export const SHEET = "mx-auto w-full max-w-[560px] rounded-t-panel bg-popover";
+
+/** How what pops up at its button comes and goes. */
+export const POPUP = {
   popupStartingClass: "opacity-0 -translate-y-1",
   popupEndingClass: "opacity-0 duration-100",
-  backdropClass: "bg-scrim",
   margin: 8,
   offset: 4,
 };
 
+const menuClass = () =>
+  roomy()
+    ? `min-w-48 max-w-80 rounded-panel ${platform.desktop ? "p-1" : "p-1.5"} ${SURFACE} transition duration-150 ease-settle`
+    : `p-2 ${SHEET}`;
+
 /** A sheet is outside of any page, so no `env()` tells it what the system keeps for itself at the bottom. */
 export const aboveBar = (least: number) =>
-  platform.desktop ? undefined : { paddingBottom: Math.max(safeArea().bottom + 4, least) };
+  roomy() ? undefined : { paddingBottom: Math.max(safeArea().bottom + 4, least) };
 
 function Face(props: { action: Action }) {
   return (
@@ -131,8 +137,11 @@ export function Menu(props: {
 }) {
   return (
     <BaseMenu
-      {...popup}
+      {...POPUP}
+      presentation={roomy() ? "popover" : "sheet"}
+      popupClass={menuClass()}
       popupStyle={aboveBar(12)}
+      backdropClass="bg-scrim"
       class={props.class}
       placement={props.placement ?? "bottom"}
       align={props.align ?? "start"}
@@ -152,8 +161,11 @@ export function ContextMenu(props: {
 }) {
   return (
     <BaseContextMenu
-      {...popup}
+      {...POPUP}
+      presentation={roomy() ? "popover" : "sheet"}
+      popupClass={menuClass()}
       popupStyle={aboveBar(12)}
+      backdropClass="bg-scrim"
       class={props.class}
       disabled={props.disabled}
       trigger={props.children}

@@ -118,7 +118,7 @@ describe("a playlist", () => {
     expect(titles(app)).toEqual(EPISODES);
     // Read from the files: none of them was played to a point where the library knows it.
     await app.waitFor("23:30");
-    expect(app.texts().join(" ")).toContain("4 videos");
+    expect(app.texts()).toContain("4 videos · 1 h 37 min");
     await choose(app, "Lighthouse E10", "Move up");
     await app.waitUntil(() => titles(app)[2] === "Lighthouse E10");
     await app.drag("Lighthouse E01", "Lighthouse E03");

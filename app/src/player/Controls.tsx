@@ -3,7 +3,7 @@
 import { type JSX, safeArea, Text, View, windowSize } from "nsh";
 import { TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
-import { root, touch } from "../nav";
+import { root, roomy, touch } from "../nav";
 import { clock, pace, speed } from "../store/format";
 import { settings } from "../store/settings";
 import { Button, Trigger } from "../ui/button";
@@ -192,14 +192,14 @@ export function LowerBand(props: PlayerParts) {
           <SubtitlePanel session={session} subtitles={subtitles} />
         </Panel>
         <If when={queue().length > 1}>
-          <If when={touch} else={<Tool command="queue" icon="list-video" on={stage.panel() === "queue"} />}>
+          <If when={!roomy()} else={<Tool command="queue" icon="list-video" on={stage.panel() === "queue"} />}>
             <Panel
               open={stage.panel() === "queue"}
               onChange={(open) => stage.panel.set(open ? "queue" : null)}
               title={t("command.queue")}
               trigger={<Trigger kind="ghost" icon="list-video" label={t("command.queue")} />}
             >
-              <View class="-mx-4 h-[420px]">
+              <View class="-mx-4 h-[420px] shrink">
                 <QueueStrip />
               </View>
             </Panel>
