@@ -268,7 +268,7 @@ impl Source<'_> {
             return Err(Error::Protocol(format!("an index of {len} bytes")));
         }
         match self {
-            Source::Stream(session) => session.read_all(pos..pos + len, Role::Lookup).await,
+            Source::Stream(session) => session.read_all(pos..pos + len, Role::Index).await,
             Source::File(file, _) => {
                 let mut file = file;
                 let mut bytes = Vec::new();

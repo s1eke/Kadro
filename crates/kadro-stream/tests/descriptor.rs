@@ -20,12 +20,41 @@ const KIB: u64 = 1024;
 const MIB: u64 = 1024 * KIB;
 
 async fn open(size: u64, conditions: Conditions) -> (Origin, Session) {
+    open_with(size, conditions, Config::default()).await
+}
+
+async fn open_with(size: u64, conditions: Conditions, config: Config) -> (Origin, Session) {
     let origin = Origin::start(Files::one("/a.mp4", size), conditions).await;
     let url = origin.url("/a.mp4").parse().unwrap();
     let file = HttpFile::new(Http::new().unwrap(), url, Access::default()).unwrap();
-    match Session::open(Arc::new(file), None, Config::default()).await {
+    match Session::open(Arc::new(file), None, config).await {
         Ok(Opening::Seekable(session)) => (origin, session),
         _ => panic!("not opened"),
+    }
+}
+
+/// Reads ahead so many seconds, whatever the film.
+fn ahead(seconds: u64) -> Config {
+    Config {
+        ahead: Duration::from_secs(seconds),
+        ahead_bytes: BLOCK..256 * MIB,
+        ..Config::default()
+    }
+}
+
+/// Waits until `len` bytes from `pos` on are here, in one piece.
+async fn comes(session: &Session, pos: u64, len: u64) {
+    let asked = Instant::now();
+    loop {
+        let buffered = session.status().buffered;
+        let piece = buffered.iter().find(|piece| piece.contains(&pos));
+        let here = piece.map_or(0, |piece| piece.end - pos);
+        if here >= len {
+            break;
+        }
+        let late = asked.elapsed() > Duration::from_secs(10);
+        assert!(!late, "at {} KiB only {} KiB are here", pos / KIB, here / KIB);
+        sleep(Duration::from_millis(5)).await;
     }
 }
 
@@ -40,7 +69,7 @@ fn line(total: u64) -> Conditions {
 
 /// Has the player pause until all of `range` is here.
 fn pausing(range: Range<u64>) -> Option<Goal> {
-    Some(Goal { range, pause: true })
+    Some(Goal { ranges: vec![range], pause: true })
 }
 
 /// A film of `bitrate` bytes a second, played as it is meant to be.
@@ -88,11 +117,12 @@ async fn a_seek_has_the_line_to_itself() {
     sleep(Duration::from_millis(300)).await;
     let target = 500 * MIB;
     let mark = origin.served().len();
+    let needed = target..target + 2 * MIB;
     let goal = Goal {
-        range: target..target + 2 * MIB,
+        ranges: vec![needed.clone()],
         pause: false,
     };
-    session.go(goal.range.clone(), Some(goal));
+    session.go(needed, Some(goal));
     // It still reads where it was, for a moment.
     read(&mut file, MIB, 128 * KIB).await;
     sleep(Duration::from_millis(50)).await;
@@ -173,6 +203,7 @@ async fn keeps_ahead_of_picture_and_sound_far_apart() {
 /// A phone's line, some way from the server: `total` bytes a second.
 fn far(total: u64) -> Conditions {
     Conditions {
+        handshake: Duration::from_millis(100),
         delay: Duration::from_millis(100),
         total: Some(total),
         ..Conditions::default()
@@ -192,7 +223,7 @@ async fn drags(rate: f64, total: u64) -> Vec<Played> {
     player.play(0.0, Duration::from_secs(4)).await;
     let mut drags = Vec::new();
     for time in [217.3, 434.6, 651.9, 869.2] {
-        let start = start(&session, rate);
+        let start = start(&session, film.pace());
         drags.push(player.go(time, start.film, start.pause, Duration::from_secs(4)).await);
     }
     drags
@@ -210,6 +241,58 @@ async fn plays_on_soon_wherever_it_is_sent() {
             assert!(done.pauses.is_empty(), "{rate}×: {done:?}");
             assert!(done.frozen + done.silent < Duration::from_millis(100), "{rate}×: {done:?}");
         }
+    }
+}
+
+/// The system keeps what was read, and does not ask for that again when the
+/// user goes back to it.
+#[tokio::test(flavor = "multi_thread")]
+async fn stays_ahead_of_a_player_that_does_not_read() {
+    let (_origin, session) = open_with(1000 * MIB, line(32 * MIB), ahead(10)).await;
+    session.set_pace(pace(MIB));
+    let mut file = Descriptor::new(session.clone(), Role::Player);
+    read(&mut file, 0, 128 * KIB).await;
+    let target = 500 * MIB;
+    session.go(target..target + 2 * MIB, pausing(target..target + 2 * MIB));
+    // Ten of its seconds, but for what is not worth another request yet.
+    let ahead = 7 * MIB;
+    comes(&session, target, ahead).await;
+    // It plays for half a minute, by its own account.
+    for gone in [8, 16, 24, 32] {
+        session.is_at(target + gone * MIB);
+        comes(&session, target + gone * MIB, ahead).await;
+    }
+    // Then it reads again, and that is where it is.
+    let place = target + 36 * MIB;
+    let took = read(&mut file, place, 128 * KIB).await;
+    assert!(took < Duration::from_millis(50), "{took:?}");
+    comes(&session, place, ahead).await;
+}
+
+/// Reading ahead is for later. It does not hold up what is needed next.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_comes_next_has_the_line_to_itself() {
+    let (origin, session) = open_with(1000 * MIB, far(2 * MIB), ahead(10)).await;
+    session.set_pace(pace(MIB / 2));
+    session.is_at(0);
+    comes(&session, 0, 3 * MIB).await;
+    // It plays for a while. One request at a time is enough for that, and
+    // brings a lot at once.
+    for second in 0..12 {
+        session.is_at(second * MIB / 2);
+        sleep(Duration::from_millis(400)).await;
+    }
+    for target in [200 * MIB, 400 * MIB, 600 * MIB] {
+        let mark = origin.served().len();
+        session.go(target..target + MIB, pausing(target..target + MIB));
+        // It went on, and is about to need three seconds of film: a third of
+        // them is missing.
+        comes(&session, target, MIB + BLOCK).await;
+        let later = target + 3 * MIB / 2;
+        let served = origin.served().split_off(mark);
+        let ahead = served.iter().filter(|request| request.range.as_ref().unwrap().start >= later);
+        assert_eq!(ahead.count(), 0, "{served:?}");
+        comes(&session, target, 4 * MIB).await;
     }
 }
 

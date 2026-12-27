@@ -120,8 +120,9 @@ impl Player {
     pub async fn go(&mut self, time: f64, film: f64, pause: bool, wall: Duration) -> Played {
         let start = self.film.picture((time * 1000.0) as u64);
         let range = |film: f64| start..start + (self.film.bitrate as f64 * film) as u64;
+        let needed = start..range(film).end + PART;
         let goal = Goal {
-            range: start..range(film).end + PART,
+            ranges: vec![needed],
             pause,
         };
         self.session.go(range(2.0), Some(goal));
@@ -183,10 +184,16 @@ impl Player {
         };
         let (begun, mut time) = (Instant::now(), start as f64);
         let (mut before, mut paused) = (begun, None);
+        let mut told = begun;
         while begun.elapsed() < wall {
             sleep(Duration::from_millis(10)).await;
             let gone = before.elapsed();
             before = Instant::now();
+            // The app tells once a second.
+            if told.elapsed() > Duration::from_secs(1) {
+                told = before;
+                self.session.is_at(self.film.picture(time as u64));
+            }
             if *self.held.borrow() {
                 paused.get_or_insert(before);
                 continue;

@@ -246,6 +246,82 @@ fn film(seconds: u32, gop: u32, frame: u32) -> Vec<u8> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn goes_on_at_the_keyframe_before_where_a_film_was_left() {
+    let folder = Folder::new("resume");
+    // 200 KB a second, a keyframe every ten, or every forty.
+    folder.write("a.mp4", &film(120, 10, 20_000));
+    folder.write("b.mp4", &film(120, 40, 20_000));
+    let slow = Conditions {
+        delay: Duration::from_millis(50),
+        total: Some(1_000_000),
+        ..Conditions::default()
+    };
+    let origin = Origin::start(Files::Folder(folder.0.clone()), slow).await;
+    let streams = Streams::start(None, 0).await.unwrap();
+    let open = async |name: &str| {
+        let ready = streams.open(url_file(&origin, name), None, Config::default());
+        ready.await.unwrap().id
+    };
+    let near = async |id: u32, time: f64, to: f64| {
+        let place = streams.resume(id, time).await;
+        assert!((place - to).abs() < 0.01, "{time} leads to {place}");
+    };
+    let id = open("/a.mp4").await;
+    near(id, 78.0, 70.0).await;
+    // Less than a second of film from there: no wait to speak of.
+    near(id, 71.0, 71.0).await;
+    // Whoever comes back again does not lose more every time.
+    near(id, 70.005, 70.005).await;
+    let mut file = streams.descriptor(id, Role::Player).unwrap();
+    file.read(70 * 200_000, &mut vec![0; 2 * MIB as usize]).await.unwrap();
+    near(id, 78.0, 78.0).await;
+    // Half a minute is too much to see again.
+    near(open("/b.mp4").await, 78.0, 78.0).await;
+    streams.close(id);
+    near(id, 78.0, 78.0).await;
+}
+
+/// A player that opens a film takes in its beginning, wherever it is sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn brings_the_beginning_then_the_place_and_nothing_else() {
+    // A megabyte a second, a keyframe every ten.
+    let folder = Folder::new("opening");
+    folder.write("a.mp4", &film(100, 10, 100_000));
+    let slow = Conditions {
+        delay: Duration::from_millis(50),
+        total: Some(4_000_000),
+        ..Conditions::default()
+    };
+    let origin = Origin::start(Files::Folder(folder.0.clone()), slow).await;
+    let streams = Streams::start(None, 0).await.unwrap();
+    let ready = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());
+    let id = ready.await.unwrap().id;
+    let begun = Instant::now();
+    let place = streams.resume(id, 78.0).await;
+    assert!((place - 70.0).abs() < 0.01, "{place}");
+    streams.go(id, place, 1.0);
+    let mut held = streams.held(id).unwrap();
+    let mut file = streams.descriptor(id, Role::Player).unwrap();
+    file.read(0, &mut vec![0; 2_200_000]).await.unwrap();
+    // It had the line to itself, and what is needed there comes after it.
+    let took = begun.elapsed();
+    assert!(took < Duration::from_millis(850), "{took:?}");
+    // The line is known by now: it is to wait for all it needs on this one.
+    assert!(*held.borrow_and_update());
+    held.changed().await.unwrap();
+    assert!(!*held.borrow());
+    for request in origin.served() {
+        let start = request.range.unwrap().start;
+        let place = 69_900_000..76_000_000;
+        assert!(start < 2_600_000 || place.contains(&start), "why {start}?");
+    }
+    // What it begins with there is here by then.
+    let begun = Instant::now();
+    file.read(70_005_000, &mut vec![0; 1_800_000]).await.unwrap();
+    assert!(begun.elapsed() < Duration::from_millis(100), "{:?}", begun.elapsed());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn goes_to_the_keyframe_where_the_rest_would_take_long() {
     // 200 KB a second, a keyframe every ten.
     let folder = Folder::new("landing");
@@ -283,7 +359,7 @@ async fn goes_to_the_keyframe_where_the_rest_would_take_long() {
     let second = |n: u64| n * 200_000 + 5_000;
     let mut film = vec![0; 1_000_000];
     let begun = Instant::now();
-    streams.go(id, streams.landing(id, 74.0, 10.0));
+    streams.go(id, streams.landing(id, 74.0, 10.0), 1.0);
     assert!(!*held.borrow());
     file.read(second(70), &mut film[..200_000]).await.unwrap();
     // All it needs to begin is 0.6 MB, and comes side by side.
@@ -292,7 +368,7 @@ async fn goes_to_the_keyframe_where_the_rest_would_take_long() {
     // Further on it pauses until all from the keyframe on is here, and what
     // it begins with.
     let begun = Instant::now();
-    streams.go(id, 94.0);
+    streams.go(id, 94.0, 1.0);
     assert!(*held.borrow_and_update());
     held.changed().await.unwrap();
     assert!(!*held.borrow());

@@ -200,10 +200,11 @@ async fn a_seek_leaves_nothing_behind() {
     // Once the place left is forgotten, everything goes to the new one.
     tokio::time::sleep(Duration::from_millis(2600)).await;
     let mark = origin.served().len();
+    let here = || session.status().buffered.iter().map(|part| part.end - part.start).sum::<u64>();
+    let before = here();
     tokio::time::sleep(Duration::from_millis(1800)).await;
-    let late: Vec<_> = origin.served()[mark..].to_vec();
-    assert!(!late.is_empty());
-    for request in late {
+    assert!(here() > before + 8 * MIB, "{} MiB more", (here() - before) / MIB);
+    for request in origin.served().split_off(mark) {
         let range = request.range.unwrap();
         assert!(range.start >= target, "{range:?} is no longer wanted");
     }
@@ -270,6 +271,71 @@ async fn rides_out_a_server_that_goes_down() {
     });
     reading.await.unwrap().unwrap();
     assert_eq!(session.status().trouble, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn holds_out_while_there_is_something_to_play() {
+    let size = 400 * MIB;
+    let line = Conditions {
+        total: Some(40 * MIB),
+        ..Conditions::default()
+    };
+    let origin = origin(size, line).await;
+    let config = Config {
+        ahead_bytes: 16 * MIB..16 * MIB,
+        patience: Duration::from_secs(1),
+        ..Config::default()
+    };
+    let session = open_with(&origin, None, config).await;
+    let mut reader = session.read(0..size, Role::Player);
+    let more = async |reader: &mut kadro_stream::session::Reader, to: u64| {
+        while reader.pos() < to {
+            reader.next().await?;
+        }
+        Ok::<_, Error>(())
+    };
+    more(&mut reader, 4 * MIB).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    // Down for much longer than it is patient, but there are 16 MiB in hand.
+    let down = |down: bool| origin.change(|now| now.down = down);
+    down(true);
+    for mib in 5..9 {
+        more(&mut reader, mib * MIB).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(700)).await;
+    }
+    assert_eq!(session.status().failed, None);
+    down(false);
+    more(&mut reader, 60 * MIB).await.unwrap();
+    // This time it does not come back.
+    down(true);
+    let start = Instant::now();
+    assert!(more(&mut reader, size).await.is_err());
+    assert!(start.elapsed() > Duration::from_secs(1), "{:?}", start.elapsed());
+    assert!(start.elapsed() < Duration::from_secs(8), "{:?}", start.elapsed());
+    assert!(session.status().failed.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_is_not_waited_for_forever() {
+    let size = 400 * MIB;
+    let origin = origin(size, Conditions::default()).await;
+    let config = Config {
+        ahead_bytes: 16 * MIB..16 * MIB,
+        patience: Duration::from_secs(1),
+        ..Config::default()
+    };
+    let session = open_with(&origin, None, config).await;
+    let mut reader = session.read(0..size, Role::Player);
+    reader.next().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    origin.change(|now| now.down = true);
+    let place = 300 * MIB;
+    let looked = session.read_all(place..place + 1000, Role::Lookup);
+    let looked = tokio::time::timeout(Duration::from_secs(8), looked).await;
+    assert!(looked.expect("it ends").is_err());
+    // The film goes on.
+    assert_eq!(session.status().failed, None);
+    reader.next().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -471,4 +537,94 @@ async fn reads_ahead_as_far_as_it_plays_fast() {
     // And no further.
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(session.status().buffered[0].end - thrice <= 2 * BLOCK);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reads_far_ahead_only_once() {
+    let size = 400 * MIB;
+    let line = Conditions {
+        delay: Duration::from_millis(5),
+        total: Some(40 * MIB),
+        ..Conditions::default()
+    };
+    let origin = origin(size, line).await;
+    // Much more is read ahead than memory holds: the rest is on the disk.
+    let folder = Folder::new("far-ahead");
+    let disk = Arc::new(Disk::open(&folder.0, 1024 * MIB).unwrap());
+    let config = Config {
+        memory: 8 * MIB,
+        ahead_bytes: 64 * MIB..64 * MIB,
+        ..Config::default()
+    };
+    let session = open_with(&origin, Some(disk), config).await;
+    let mut reader = session.read(0..size, Role::Player);
+    reader.next().await.unwrap();
+    let start = Instant::now();
+    while session.status().buffered.first().is_none_or(|here| here.end < 60 * MIB) {
+        assert!(start.elapsed() < Duration::from_secs(20), "{:?}", session.status());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let sent = origin.sent();
+    assert!(sent <= 66 * MIB, "{} MiB sent for 64", sent / MIB);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn keeps_the_place_aimed_at_when_memory_is_full() {
+    let size = 2000 * MIB;
+    let origin = origin(size, Conditions::default()).await;
+    let config = Config {
+        memory: 16 * MIB,
+        ahead_bytes: 8 * MIB..8 * MIB,
+        ..Config::default()
+    };
+    let session = open_with(&origin, None, config).await;
+    // It has played for a while: what it left behind fills the memory.
+    let mut reader = session.read(0..size, Role::Player);
+    while reader.pos() < 40 * MIB {
+        reader.next().await.unwrap();
+    }
+    let place = 1500 * MIB..1504 * MIB;
+    let sent = origin.sent();
+    session.aim(Some(place.clone()));
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let sent = origin.sent() - sent;
+    assert!(sent <= 14 * MIB, "{} MiB sent for 4, and 8 ahead", sent / MIB);
+    let buffered = session.status().buffered;
+    let whole = buffered.iter().any(|here| here.start <= place.start && here.end >= place.end);
+    assert!(whole, "{buffered:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reads_less_far_ahead_when_the_disk_is_full() {
+    let size = 400 * MIB;
+    let line = Conditions {
+        delay: Duration::from_millis(5),
+        total: Some(40 * MIB),
+        ..Conditions::default()
+    };
+    let origin = origin(size, line).await;
+    let folder = Folder::new("full-disk");
+    let disk = Arc::new(Disk::open(&folder.0, 1024 * MIB).unwrap());
+    // Nothing can be written below a file.
+    std::fs::remove_dir_all(&folder.0).unwrap();
+    std::fs::write(&folder.0, "").unwrap();
+    let config = Config {
+        memory: 16 * MIB,
+        ahead_bytes: 64 * MIB..64 * MIB,
+        ..Config::default()
+    };
+    let session = open_with(&origin, Some(disk), config).await;
+    let mut reader = session.read(0..size, Role::Player);
+    while reader.pos() < 20 * MIB {
+        reader.next().await.unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let sent = origin.sent();
+    let buffered = session.status().buffered;
+    let _ = std::fs::remove_file(&folder.0);
+    // Half of the memory is for what comes next.
+    assert!(sent <= 32 * MIB, "{} MiB sent for 28", sent / MIB);
+    // The last two MiB of them may not be worth a request yet.
+    assert!(buffered.last().unwrap().end >= 26 * MIB, "{buffered:?}");
 }

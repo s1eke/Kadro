@@ -5,15 +5,22 @@ use std::{
     io,
     ops::Range,
     path::PathBuf,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+    },
     time::Duration,
 };
 
-use tokio::{runtime::Handle, sync::watch};
+use tokio::{
+    runtime::Handle,
+    sync::{SetOnce, watch},
+    time::timeout,
+};
 
 use crate::{
     Config, Descriptor, Disk, Error, Goal, HttpFile, Index, Opening, Pace, Result, Role, Session,
-    descriptor::{BEYOND, start},
+    descriptor::{BEYOND, GULP, start},
     server::{Address, Server},
     source::{FileInfo, RemoteFile},
 };
@@ -24,8 +31,17 @@ const AIM: f64 = 2.0;
 /// How many seconds after a keyframe a player can begin and still have
 /// picture and sound together.
 const CLOSE: f64 = 1.0;
+/// How far into a keyframe a player is sent to begin with it, in seconds. On
+/// its edge, rounding leads to the one before.
+const EDGE: f64 = 0.005;
 /// A wait nobody minds.
 const SHORT: Duration = Duration::from_millis(300);
+/// How many seconds of film a viewer who comes back sees again, at the most.
+const AGAIN: f64 = 12.0;
+/// How long the index is waited for before a film goes on without it.
+const INDEX_FOR: Duration = Duration::from_secs(3);
+/// The lowest playback speed.
+const SLOWEST: f64 = 0.25;
 
 /// Every open stream, the server players read them from, and the cache they
 /// share.
@@ -43,13 +59,17 @@ pub struct Streams {
 struct Stream {
     address: Option<Address>,
     session: Option<Session>,
-    /// Where the player was sent before the index was read.
+    /// Where the player was sent before the index was read, and how often it
+    /// was sent somewhere.
     sent: Mutex<Option<f64>>,
+    turns: AtomicU32,
+    /// The player has it open: it told where it is.
+    begun: AtomicBool,
     /// How fast it is played.
     rate: Mutex<f64>,
     /// From the file itself.
     /// `None` in it: the file has none.
-    index: OnceLock<Option<Index>>,
+    index: SetOnce<Option<Index>>,
     /// Made up from the length the player tells, while there is no other.
     even: Mutex<Option<Index>>,
 }
@@ -192,8 +212,10 @@ impl Streams {
             address,
             session,
             sent: Mutex::default(),
+            turns: AtomicU32::new(0),
+            begun: AtomicBool::new(false),
             rate: Mutex::new(1.0),
-            index: OnceLock::new(),
+            index: SetOnce::new(),
             even: Mutex::default(),
         };
         self.open.lock().unwrap().insert(id, Arc::new(stream));
@@ -236,14 +258,19 @@ impl Streams {
         let Some(session) = &stream.session else {
             return;
         };
+        stream.begun.store(true, Ordering::Relaxed);
         if playing.duration > 0.0 && stream.exact().is_none() {
             *stream.even.lock().unwrap() = Some(Index::even(playing.duration, session.size()));
         }
-        let rate = playing.rate.max(0.25);
+        let rate = playing.rate.max(SLOWEST);
         *stream.rate.lock().unwrap() = rate;
         let bitrate = stream.with_index(|index| index.bitrate(playing.time));
         if let Some(bitrate) = bitrate {
             session.set_pace(Pace { bitrate, rate });
+        }
+        // A guess would be worse than what it reads.
+        if let Some(index) = stream.exact() {
+            session.is_at(index.point(playing.time).pos);
         }
     }
 
@@ -258,12 +285,28 @@ impl Streams {
         }
     }
 
-    /// The player is sent to `time`: what it needs there comes first, and
-    /// where it was, nothing is fetched any more.
-    pub fn go(&self, id: u32, time: f64) {
-        if let Some(stream) = self.stream(id) {
-            stream.go(time);
-        }
+    /// The player is sent to `time`, to play at the speed `rate` from there:
+    /// what it needs for that comes first, and where it was, nothing is
+    /// fetched any more.
+    pub fn go(&self, id: u32, time: f64, rate: f64) {
+        let Some(stream) = self.stream(id) else {
+            return;
+        };
+        *stream.rate.lock().unwrap() = rate.max(SLOWEST);
+        let turn = stream.turns.fetch_add(1, Ordering::Relaxed) + 1;
+        stream.go(time);
+        let Some(session) = stream.session.clone().filter(|session| session.room().is_none())
+        else {
+            return;
+        };
+        // How much it needs there depends on the line, of which nothing is
+        // known yet. It is told anew as soon as that has changed.
+        self.runtime.spawn(async move {
+            session.known().await;
+            if session.awaits() && stream.turns.load(Ordering::Relaxed) == turn {
+                stream.go(time);
+            }
+        });
     }
 
     /// Where to go when the user drags to `time`, if up to `slack` seconds
@@ -277,13 +320,31 @@ impl Streams {
         let landing = || {
             let stream = self.stream(id)?;
             let (session, index) = stream.session.as_ref().zip(stream.exact())?;
-            // Not on its edge, where rounding leads to the one before.
-            let nearest = index.nearest(time).time + 0.005;
+            let nearest = index.nearest(time).time + EDGE;
             let way = index.stretch(time, 0.0);
             let worth = (nearest - time).abs() <= slack && session.takes(way)? > SHORT;
             worth.then_some(nearest)
         };
         landing().unwrap_or(time)
+    }
+
+    /// Where a film that was left at `time` goes on: there, or at the keyframe
+    /// before, where all from that one on would take long to come. It waits
+    /// for the index, which the player needs as well.
+    pub async fn resume(&self, id: u32, time: f64) -> f64 {
+        let Some(stream) = self.stream(id) else {
+            return time;
+        };
+        let index = timeout(INDEX_FOR, stream.index.wait()).await;
+        let Some((session, Ok(Some(index)))) = stream.session.as_ref().zip(Some(index)) else {
+            return time;
+        };
+        let before = index.point(time).time + EDGE;
+        let far = session.may_take(index.stretch(time, 0.0)) > SHORT;
+        match far && index.is_exact() && before < time && time - before <= AGAIN {
+            true => before,
+            false => time,
+        }
     }
 
     /// The player is about to end: it is not to wait for anything any more.
@@ -339,15 +400,10 @@ impl Streams {
     /// Frames a second, when the file's index says so. It waits until the
     /// index was read.
     pub async fn frame_rate(&self, id: u32) -> Option<f64> {
-        for _ in 0..100 {
-            let stream = self.stream(id)?;
-            stream.session.as_ref()?;
-            if let Some(index) = stream.index.get() {
-                return index.as_ref()?.frame_rate;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        None
+        let stream = self.stream(id)?;
+        stream.session.as_ref()?;
+        // Closing the stream ends the reading, too.
+        stream.index.wait().await.as_ref()?.frame_rate
     }
 
     /// Ends a stream. What it fetched stays in the cache.
@@ -382,19 +438,35 @@ impl Stream {
         let Some(range) = self.needed_at(time, AIM) else {
             return;
         };
+        let rate = *self.rate.lock().unwrap();
+        let pace = |index: &Index| Pace {
+            bitrate: index.bitrate(time),
+            rate,
+        };
         let goal = self.exact().map(|index| {
-            let start = start(session, *self.rate.lock().unwrap());
+            let start = start(session, pace(index));
             // At a keyframe it waits for what it needs by itself. Further on
             // it would begin with the sound, and skip the picture until that
             // has caught up.
             let far = time - index.point(time).time > CLOSE;
             let needed = index.stretch(time, start.film);
+            let needed = needed.start..needed.end + BEYOND;
+            let mut ranges = vec![needed];
+            if !self.begun.load(Ordering::Relaxed) {
+                // While it opens the file it takes in the beginning, wherever
+                // it is sent, and the system reads far ahead of it.
+                let first = index.stretch(0.0, GULP);
+                ranges.insert(0, first.start..first.end + 5 * BEYOND);
+            }
             Goal {
-                range: needed.start..needed.end + BEYOND,
+                ranges,
                 pause: far || start.pause,
             }
         });
         session.go(range, goal);
+        if let Some(pace) = self.with_index(pace) {
+            session.set_pace(pace);
+        }
     }
 
     /// What a player asks for to begin at `time`, and to play on for `more`

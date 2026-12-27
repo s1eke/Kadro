@@ -38,7 +38,7 @@ const FORGOTTEN: Duration = Duration::from_secs(10);
 /// The seconds of film a player begins with at the most, when it has them: it
 /// takes in 1.4 at a time. It does not begin with less than that, and waits
 /// for it by itself.
-const GULP: f64 = 1.7;
+pub(crate) const GULP: f64 = 1.7;
 /// The seconds of film it has taken in soon after it began, to have sound in
 /// hand. At its usual speed that is after so many of them, at a higher one at
 /// once.
@@ -66,12 +66,12 @@ pub struct Start {
     pub pause: bool,
 }
 
-/// What a player at the speed `rate` needs of the stream to begin and to go
-/// on without a wait. Nothing is known of the line at first: it gets the
+/// What a player needs of the stream to begin where it uses it up at `pace`,
+/// and to go on without a wait. A line of which nothing is known yet gets the
 /// benefit of the doubt.
-pub fn start(session: &Session, rate: f64) -> Start {
-    let headroom = session.headroom().unwrap_or(10.0);
-    let film = needs(rate, headroom, session.link().delay);
+pub fn start(session: &Session, pace: Pace) -> Start {
+    let headroom = session.room().map_or(10.0, |room| room / pace.demand());
+    let film = needs(pace.rate, headroom, session.link().delay);
     Start {
         film,
         pause: film > GULP,
@@ -171,7 +171,7 @@ impl Descriptor {
                 self.places.retain(|place| !place.reader.is_leaving());
                 let reader = self.session.read(range, self.role);
                 if let Some(pace) = self.pace() {
-                    let start = start(&self.session, pace.rate);
+                    let start = start(&self.session, pace);
                     reader.begins(start.film, start.pause);
                 }
                 Place {

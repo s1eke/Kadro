@@ -154,14 +154,17 @@ export function createSession(shown: () => boolean) {
     });
     try {
       const ready = await Player.open(known(next));
-      if (closed || mine !== turn()) {
+      const { media } = ready;
+      const wanted = () => !closed && mine === turn();
+      const left = from ?? (settings.resume() ? (media.resume ?? 0) : 0);
+      const place = wanted() && ready.cached && left > 0 ? await Player.resume(ready.id, left) : left;
+      if (!wanted()) {
         void Player.close(ready.id, 0, 0).catch(() => {});
         return;
       }
-      const { media } = ready;
-      start = from ?? (settings.resume() ? (media.resume ?? 0) : 0);
+      start = place;
       const usual = settings.keepSpeed() ? (media.rate ?? 1) : 1;
-      if (ready.cached) Player.go(ready.id, start);
+      if (ready.cached) Player.go(ready.id, start, usual);
       if (speedIsOurs) Player.setRate(ready.src, usual);
       batch(() => {
         subtitle.set(media.subtitle);
@@ -403,7 +406,7 @@ export function createSession(shown: () => boolean) {
       tell(target);
     });
     sent = { to: target, was, until: performance.now() + (now_.remote ? 30_000 : 3000) };
-    if (now_.cached) Player.go(now_.id, target);
+    if (now_.cached) Player.go(now_.id, target, speed());
     video?.seek(target);
   }
 

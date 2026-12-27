@@ -294,11 +294,24 @@ impl Player {
         }
     }
 
-    /// The player is sent to `time`: what it needs there comes first, and no
-    /// more of where it was.
-    pub fn go(id: u32, time: f64) {
+    /// Where a video that was left at `time` goes on: there, or up to twelve
+    /// seconds before, where it would take long to begin otherwise.
+    pub async fn resume(id: u32, time: f64) -> f64 {
+        let Some((core, stream)) = stream_of(id) else {
+            return time;
+        };
+        let asked = core.runtime.spawn({
+            let core = core.clone();
+            async move { core.streams.resume(stream, time).await }
+        });
+        asked.await.unwrap_or(time)
+    }
+
+    /// The player is sent to `time`, to play at the speed `rate` from there:
+    /// what it needs for that comes first, and no more of where it was.
+    pub fn go(id: u32, time: f64, rate: f64) {
         if let Some((core, stream)) = stream_of(id) {
-            core.streams.go(stream, time);
+            core.streams.go(stream, time, rate);
         }
     }
 

@@ -6,8 +6,9 @@
 //! The file is divided into blocks. While a player waits, every connection
 //! works on the stripes right in front of it: the gap closes at the speed of
 //! all of them together, whether the server limits each connection or the
-//! line is what is slow. Further ahead, longer stripes waste less time on
-//! round trips.
+//! line is what is slow. The further ahead of it, the longer are the stripes:
+//! they waste less time on round trips, and there is time until all of one is
+//! needed.
 
 use std::{ops::Range, time::Duration};
 
@@ -47,10 +48,14 @@ pub struct Window {
 pub struct Link {
     /// From asking to the first byte.
     pub delay: Duration,
-    /// Bytes a second, on one connection.
+    /// Bytes a second, on one connection while the others are at work too, and
+    /// while they are not. Where the line is what is slow, that is much more.
     pub speed: f64,
+    pub alone: f64,
     /// Requests it takes at once.
     pub connections: usize,
+    /// Bytes a second the player uses up.
+    pub demand: f64,
 }
 
 impl Default for Link {
@@ -59,7 +64,9 @@ impl Default for Link {
         Link {
             delay: Duration::from_millis(150),
             speed: 1.5e6,
+            alone: 1.5e6,
             connections: 4,
+            demand: 1.25e6,
         }
     }
 }
@@ -76,10 +83,10 @@ impl Link {
         ((bytes / BLOCK as f64) as u32).max(1)
     }
 
-    /// How far a connection may be behind a waiting player before a new
-    /// request gets there first.
-    pub fn catch_up(&self) -> u64 {
-        let bytes = self.speed * self.delay.as_secs_f64() * 2.0;
+    /// How far a connection of that `speed` may be behind a waiting player
+    /// before a new request gets there first.
+    pub fn catch_up(&self, speed: f64) -> u64 {
+        let bytes = speed * self.delay.as_secs_f64() * 2.0;
         (bytes as u64).max(BLOCK)
     }
 }
@@ -92,8 +99,9 @@ pub fn next(windows: &[Window], have: &Bits, busy: &Bits, link: &Link) -> Option
         .find_map(|window| next_in(window, have, busy, link))
 }
 
-/// The most blocks of a window that one connection is to bring.
-pub fn share(window: &Window, link: &Link) -> u32 {
+/// The most blocks of a window that one connection is to bring from `start`
+/// on.
+pub fn share(window: &Window, start: u32, link: &Link) -> u32 {
     match window.need {
         // Several requests are answered side by side, but read in order: the
         // shorter they are, the sooner there is no gap at the front.
@@ -101,17 +109,22 @@ pub fn share(window: &Window, link: &Link) -> u32 {
         // The picture moves on when all of it is there: divided evenly, that
         // takes one round trip.
         Need::Goal | Need::Aim => window.blocks.len().div_ceil(link.connections) as u32,
-        Need::Ahead | Need::Left => link.stripe(1.5),
+        // It has come long before the player is there, even if the connection
+        // turns out to be a quarter as fast.
+        Need::Ahead => {
+            let bytes = u64::from(start - window.blocks.start) * BLOCK;
+            link.stripe((bytes as f64 / link.demand / 4.0).max(0.5))
+        }
+        Need::Left => link.stripe(1.5),
     }
 }
 
 fn next_in(window: &Window, have: &Bits, busy: &Bits, link: &Link) -> Option<Window> {
     let end = window.blocks.end.min(have.len());
-    let longest = share(window, link).max(1);
     let shortest = match window.need {
         // The window moves on by a block at a time: wait until a request is
-        // worth its round trip.
-        Need::Ahead | Need::Left => link.stripe(0.5).clamp(1, 16),
+        // worth its round trip, and lets a phone's radio rest in between.
+        Need::Ahead | Need::Left => (window.blocks.len() as u32 / 8).clamp(1, 16),
         _ => 1,
     };
     let mut at = window.blocks.start;
@@ -121,7 +134,7 @@ fn next_in(window: &Window, have: &Bits, busy: &Bits, link: &Link) -> Option<Win
         if closed || gap_end - start >= shortest {
             return Some(Window {
                 need: window.need,
-                blocks: start..gap_end.min(start + longest),
+                blocks: start..gap_end.min(start + share(window, start, link).max(1)),
             });
         }
         at = gap_end;
@@ -156,7 +169,9 @@ mod tests {
     const LINK: Link = Link {
         delay: Duration::from_millis(100),
         speed: 4.0 * BLOCK as f64,
+        alone: 4.0 * BLOCK as f64,
         connections: 4,
+        demand: 2.0 * BLOCK as f64,
     };
 
     fn window(need: Need, blocks: Range<u32>) -> Window {
@@ -186,20 +201,31 @@ mod tests {
     }
 
     #[test]
-    fn reads_ahead_in_long_stretches() {
-        let windows = [window(Need::Ahead, 0..200)];
-        let (mut have, busy) = (Bits::new(1000), Bits::new(1000));
-        assert_eq!(
-            next(&windows, &have, &busy, &LINK).unwrap().blocks,
-            0..6,
-            "a second and a half"
-        );
-        // One block at the end of the window is not worth a request yet …
-        have.insert_range(0..199);
+    fn reads_ahead_in_longer_and_longer_stretches() {
+        let windows = [window(Need::Ahead, 0..400)];
+        let (mut have, mut busy) = (Bits::new(1000), Bits::new(1000));
+        let mut stretches = Vec::new();
+        while let Some(next) = next(&windows, &have, &busy, &LINK) {
+            busy.insert_range(next.blocks.clone());
+            stretches.push(next.blocks);
+        }
+        // Each lasts a quarter of the time until the player is there.
+        assert_eq!(stretches[..3], [0..2, 2..4, 4..6]);
+        assert!(stretches.contains(&(9..13)), "{stretches:?}");
+        let longest = stretches.iter().map(|stretch| stretch.len()).max();
+        assert!(longest > Some(100), "{stretches:?}");
+        for stretch in &stretches {
+            let lasts = stretch.len() as f64 / 4.0;
+            let until = f64::from(stretch.start) / 2.0;
+            assert!(lasts <= (until / 4.0).max(0.5), "{stretch:?}");
+        }
+        // A few blocks at the end of the window are not worth a request yet …
+        busy = Bits::new(1000);
+        have.insert_range(0..385);
         assert_eq!(next(&windows, &have, &busy, &LINK), None);
-        // … two are.
-        have.remove(198);
-        assert_eq!(next(&windows, &have, &busy, &LINK).unwrap().blocks, 198..200);
+        // … an eighth of it is, or two megabytes.
+        have.remove(384);
+        assert_eq!(next(&windows, &have, &busy, &LINK).unwrap().blocks, 384..400);
     }
 
     #[test]
@@ -238,13 +264,19 @@ mod tests {
 
     #[test]
     fn asks_for_more_at_once_on_a_faster_line() {
-        let (have, busy) = (Bits::new(100_000), Bits::new(100_000));
+        let (mut have, busy) = (Bits::new(100_000), Bits::new(100_000));
+        // Six seconds of film are here.
+        have.insert_range(0..60);
         let length = |speed| {
-            let link = Link { speed, ..LINK };
+            let link = Link {
+                speed,
+                demand: 10.0 * BLOCK as f64,
+                ..LINK
+            };
             let windows = [window(Need::Ahead, 0..100_000)];
             next(&windows, &have, &busy, &link).unwrap().blocks.len()
         };
-        assert!(length(1e5) == 1);
+        assert_eq!(length(5e4), 1);
         assert!(length(5e6) > 40);
         assert_eq!(length(1e10), 128, "16 MiB at most");
     }
