@@ -1,12 +1,13 @@
 // Bringing videos in: from files, folders, drops and other apps.
 import { Browser, type Entry } from "kadro-native";
 import { platform } from "nsh";
-import { FileDialog } from "nsh/desktop";
+import { type ApplicationSecondInstance, FileDialog } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { open } from "../nav";
-import { fromEntry, play, playAmong } from "../player/queue";
+import { fromAddress, fromEntry, play, playAmong } from "../player/queue";
 import { say } from "../ui/toast";
 import { attempt } from "./actions";
+import { isAddress } from "./address";
 import { allFiles, allowed } from "./library";
 import { change, settings } from "./settings";
 
@@ -64,6 +65,21 @@ export async function playPaths(paths: readonly string[]) {
   if (paths.length === 0) return;
   const found = await attempt(() => Browser.videos([...paths]));
   if (found) playEntries(found);
+}
+
+/**
+ * Plays what a command line names beyond files, which come by themselves: addresses on the network, and folders.
+ * Anybody may start the app with anything.
+ */
+export function playArguments({ args, cwd }: ApplicationSecondInstance) {
+  const addresses = args.filter((arg) => isAddress(arg) && !/^file:/i.test(arg));
+  if (addresses.length > 0) return play(addresses.map(fromAddress));
+  const whole = (path: string) => (/^(?:[/\\]|[a-z]:[/\\])/i.test(path) || !cwd ? path : `${cwd}/${path}`);
+  const paths = args.flatMap((arg) => {
+    if (arg.startsWith("-")) return [];
+    return isAddress(arg) ? pathsOf([arg]) : [whole(arg)];
+  });
+  void playPaths(paths.filter((path) => !EXTENSIONS.includes(/\.([^./\\]+)$/.exec(path)?.[1]?.toLowerCase() ?? "")));
 }
 
 /** Android: plays what other apps opened with Kadro. */

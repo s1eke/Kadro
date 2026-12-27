@@ -1,7 +1,7 @@
 // The app: starts the core, then shows the shell, with the player over it.
 import "./assets/fonts/MartianMono-CnMd.ttf";
 import "./assets/fonts/MartianMono-CnRg.ttf";
-import { System } from "kadro-native";
+import { Player, System } from "kadro-native";
 import { effect, lifecycle, mount, platform, setColorScheme, View } from "nsh";
 import { NavStack } from "nsh/base";
 import { Application, Window } from "nsh/desktop";
@@ -12,7 +12,7 @@ import { playerShown } from "./src/player/queue";
 import { Forms } from "./src/shell/Forms";
 import { Shell } from "./src/shell/Shell";
 import { broken, start, started } from "./src/store/library";
-import { playHandedOver, playPaths } from "./src/store/open";
+import { playArguments, playHandedOver, playPaths } from "./src/store/open";
 import { settings } from "./src/store/settings";
 import { Questions } from "./src/ui/dialog";
 import { Failed } from "./src/ui/state";
@@ -35,12 +35,20 @@ function App() {
     chosen = true;
     queueMicrotask(() => setLocale(language === "system" ? null : language));
   });
+  effect(() => {
+    if (started()?.hardware) Player.setHardware(settings.hardware());
+  });
   // A phone may have closed the door behind which streams are served.
   effect(() => {
     if (lifecycle() === "active" && started()) void System.revive().catch(() => {});
   });
   effect(() => {
     if (started()) return Application.on("openFiles", ({ paths }) => void playPaths(paths));
+  });
+  effect(() => {
+    if (!started()) return;
+    playArguments(Application.launch());
+    return Application.on("secondInstance", playArguments);
   });
   effect(() => {
     if (platform.os === "android" && lifecycle() === "active" && started()) void playHandedOver();

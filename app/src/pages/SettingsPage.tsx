@@ -6,7 +6,7 @@ import { KEYS } from "../player/keys";
 import { attempt } from "../store/actions";
 import { serverAsk } from "../store/asks";
 import { bytes } from "../store/format";
-import { servers } from "../store/library";
+import { servers, started } from "../store/library";
 import { change, settings } from "../store/settings";
 import { removeServer } from "../store/sources";
 import { Button, Trigger } from "../ui/button";
@@ -53,7 +53,7 @@ function Part(props: { title: string; aside?: JSX.Element; children: JSX.Element
   );
 }
 
-type Toggle = "resume" | "playNext" | "keepSpeed" | "subtitles" | "subtitleShade";
+type Toggle = "resume" | "playNext" | "keepSpeed" | "hardware" | "subtitles" | "subtitleShade";
 
 function Toggled(props: { of: Toggle; title: string; note?: string }) {
   return (
@@ -85,6 +85,9 @@ function Playing() {
           onChange={(value) => change("heldSpeed", value)}
         />
       </Line>
+      <If when={started()?.hardware}>
+        <Toggled of="hardware" title={t("settings.hardware")} note={t("settings.hardwareNote")} />
+      </If>
     </Part>
   );
 }

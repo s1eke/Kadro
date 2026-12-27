@@ -9,6 +9,7 @@
 mod android;
 mod browser;
 mod core;
+mod facts;
 mod library;
 mod player;
 mod sources;

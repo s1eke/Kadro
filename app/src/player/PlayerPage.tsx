@@ -32,6 +32,7 @@ import { say } from "../ui/toast";
 import { BOTTOM, fade, LowerBand, type PlayerParts, ThumbControls, TOP, UpperBand } from "./Controls";
 import { CueLayer } from "./Cues";
 import { createCommands } from "./commands";
+import { FilmFacts } from "./FilmFacts";
 import { KEYS } from "./keys";
 import { fitted } from "./picture";
 import { QueueStrip } from "./QueuePanel";
@@ -113,6 +114,9 @@ export function PlayerPage() {
           <Picture session={session} />
         </View>
         <CueLayer cues={subtitles.shown()} picture={picture()} room={room()} clear={clear()} />
+        <If when={stage.facts()}>
+          <FilmFacts {...parts} />
+        </If>
         <Centre {...parts} />
         <If when={touch && !session.failure() && session.countdown() === null}>
           <ThumbControls {...parts} />

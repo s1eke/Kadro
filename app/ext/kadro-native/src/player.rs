@@ -18,6 +18,7 @@ use url::Url;
 
 use crate::{
     core::{Core, core},
+    facts::Facts,
     library::{Known, changed, known},
     stills::{self, Stills},
     system::joined,
@@ -36,6 +37,11 @@ pub struct Open {
     pictures: Mutex<Option<Stills>>,
     /// The last picture asked for.
     wanted: AtomicU64,
+    /// In bytes.
+    size: Option<u64>,
+    /// What it said of itself, once asked.
+    #[cfg(target_os = "android")]
+    film: crate::android::facts::OnceFilm,
     /// Its frames a second, once asked for. The path is one of a file here.
     file: Option<PathBuf>,
     frame_rate: OnceLock<Option<f64>>,
@@ -151,6 +157,10 @@ impl Player {
                 name.map(|name| title_of(&name))
             });
             let media = known(&core, Known { title, ..video })?;
+            let mut size = match &found {
+                Found::Stream(ready) => ready.size,
+                Found::Direct(..) => None,
+            };
             let (src, stream, look, cached) = match found {
                 Found::Direct(uri, local) => {
                     let look = local.then(|| uri.clone());
@@ -165,6 +175,9 @@ impl Player {
             let stills = cfg!(any(target_os = "linux", target_os = "android")) && !look.is_empty();
             let file = matches!(media.place, kadro_library::Place::File(_))
                 .then(|| PathBuf::from(media.place.path()));
+            if let Some(file) = &file {
+                size = fs::metadata(file).ok().map(|file| file.len());
+            }
             let open = Open {
                 media: media.id,
                 title: media.title.clone(),
@@ -172,6 +185,9 @@ impl Player {
                 look,
                 pictures: Mutex::default(),
                 wanted: AtomicU64::new(0),
+                size,
+                #[cfg(target_os = "android")]
+                film: OnceLock::new(),
                 file,
                 frame_rate: OnceLock::new(),
                 previews: core.pictures.previews(id).filter(|_| stills),
@@ -219,6 +235,37 @@ impl Player {
         drop(cx.run_on_main_thread(move || kadro_gst::set_rate(&src, rate)));
         #[cfg(not(target_os = "linux"))]
         let _ = (src, rate, cx);
+    }
+
+    /// Lets the graphics card decode, or leaves it to the processor, on the
+    /// systems where that is up to Kadro (`Started.hardware`). What plays goes
+    /// on with the other.
+    pub fn set_hardware(on: bool, cx: &mut ModuleCx) {
+        #[cfg(target_os = "linux")]
+        drop(cx.run_on_main_thread(move || kadro_gst::set_hardware_decoding(on)));
+        #[cfg(not(target_os = "linux"))]
+        let _ = (on, cx);
+    }
+
+    /// What a video is, and how it is being played. `src` is what its `Video`
+    /// has.
+    pub async fn facts(id: u32, src: String) -> Option<Facts> {
+        let open = opened(id)?;
+        #[cfg(target_os = "linux")]
+        let mut told = crate::facts::of(src).await;
+        #[cfg(target_os = "android")]
+        let mut told =
+            crate::android::facts::of(open.look.first().cloned(), src, &open.film).await;
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let mut told = {
+            let _ = src;
+            Facts::default()
+        };
+        told.size = open.size.map(|size| size as f64);
+        if told.frame_rate.is_none() {
+            told.frame_rate = Player::frame_rate(id).await;
+        }
+        Some(told)
     }
 
     /// Stops the decoder of `src` once its `Video` is gone. GTK may hold on

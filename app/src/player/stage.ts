@@ -31,6 +31,8 @@ export function createStage(session: Session) {
   const turned = signal(false);
   /** The picture covers the whole window, and loses its edges for that. */
   const filling = signal(false);
+  /** What the film is stands on the picture, until it is told to go. */
+  const facts = signal(false);
 
   /** A film that stands still keeps the controls, until a tap puts them away to look at the picture. */
   const still = linkedSignal(() => !session.playing());
@@ -102,7 +104,7 @@ export function createStage(session: Session) {
   });
 
   return {
-    panel, note, pointing, turned, filling, shown, wake, sleep, putAway, moved, tell, full, setFull,
+    panel, note, pointing, turned, filling, facts, shown, wake, sleep, putAway, moved, tell, full, setFull,
     toggle: (name: PanelName) => panel.set(panel() === name ? null : name),
   };
 }

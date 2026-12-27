@@ -17,6 +17,9 @@ pub struct Started {
     pub settings: BTreeMap<String, String>,
     /// Videos play at any speed. When not, the system lacks what that needs.
     pub speeds: bool,
+    /// Whether the graphics card decodes is up to Kadro (`setHardware`).
+    /// Elsewhere the system's player sees to it.
+    pub hardware: bool,
     /// Pictures can be taken out of videos here.
     pub stills: bool,
     /// There is no place to keep anything: what is played is forgotten.
@@ -71,6 +74,7 @@ impl System {
         Ok(Started {
             settings,
             speeds,
+            hardware: cfg!(target_os = "linux") && speeds,
             stills: cfg!(target_os = "android") || cfg!(target_os = "linux") && speeds,
             forgetful,
         })

@@ -3,8 +3,8 @@ import { type SourceForm, Sources } from "kadro-native";
 import { Clipboard, effect, linkedSignal, Text, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { open } from "../nav";
-import { play } from "../player/queue";
-import { tidyAddress } from "../store/address";
+import { fromAddress, play } from "../player/queue";
+import { isAddress, tidyAddress } from "../store/address";
 import { addressAsk, nameAsk, serverAsk } from "../store/asks";
 import { codeOf, explain } from "../store/words";
 import { Line, Switch } from "../ui/control";
@@ -48,8 +48,6 @@ function NameForm() {
   );
 }
 
-const ADDRESS = /^[a-z][a-z0-9+.-]*:\/\/\S+$/i;
-
 function AddressForm() {
   const address = linkedSignal(() => (addressAsk(), ""));
   effect(() => {
@@ -57,16 +55,14 @@ function AddressForm() {
     // Who opens this has most likely just copied one.
     void Clipboard.readText().then((text) => {
       const copied = text?.trim() ?? "";
-      if (ADDRESS.test(copied) && !address()) address.set(copied);
+      if (isAddress(copied) && !address()) address.set(copied);
     });
   });
-  const good = () => ADDRESS.test(tidyAddress(address()));
+  const good = () => isAddress(tidyAddress(address()));
   const done = () => {
     if (!good()) return;
     addressAsk.set(false);
-    const path = tidyAddress(address());
-    const name = decodeURIComponent(/([^/?#]+)(?:[?#].*)?$/.exec(path)?.[1] ?? path);
-    play([{ place: { kind: "url", path }, title: name }]);
+    play([fromAddress(tidyAddress(address()))]);
   };
   return (
     <Dialog

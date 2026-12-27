@@ -5,6 +5,7 @@
 //! from another app is the same as the one in its folder. Others are known by
 //! their `content:` address.
 
+pub mod facts;
 pub mod films;
 
 use std::{

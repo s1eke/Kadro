@@ -86,6 +86,7 @@ export function createCommands(session: Session, stage: Stage, subtitles: Subtit
     },
     fullScreen: () => stage.setFull(!stage.full()),
     capture: () => void capture(),
+    facts: () => stage.facts.set(!stage.facts()),
     queue: () => stage.toggle("queue"),
     loopStart: () => {
       session.loopFrom();
@@ -155,6 +156,7 @@ export function createCommands(session: Session, stage: Stage, subtitles: Subtit
     },
     { label: t("player.fill"), icon: "proportions", checked: stage.filling() || undefined, run: () => fill(!stage.filling()) },
     !touch && { label: t("player.pin"), icon: "pin", checked: pinned() || undefined, run: pin },
+    { ...action("facts", "info"), checked: stage.facts() || undefined },
   ];
 
   /** The menu a secondary click on the picture opens. */

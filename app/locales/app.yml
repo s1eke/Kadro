@@ -5,6 +5,7 @@ action.add: { zh: 添加, en: Add }
 action.back: { zh: 返回, en: Back }
 action.cancel: { zh: 取消, en: Cancel }
 action.close: { zh: 关闭, en: Close }
+action.copy: { zh: 复制, en: Copy }
 action.copyAddress: { zh: 复制网址, en: Copy address }
 action.create: { zh: 新建, en: Create }
 action.delete: { zh: 删除, en: Delete }
@@ -204,6 +205,10 @@ settings.cloud: { zh: 云端, en: Cloud }
 settings.connections: { zh: 同时连接数, en: Connections at once }
 settings.connectionsNote: { zh: 多几个更不容易卡顿。有的网盘只允许一两个。, en: More of them stall less. Some drives allow one or two only. }
 settings.dark: { zh: 深色, en: Dark }
+settings.hardware: { zh: 硬件解码, en: Hardware decoding }
+settings.hardwareNote:
+  zh: 用显卡解码视频，更省电。画面不对的时候可以关掉。
+  en: The graphics card decodes videos, which saves power. Turn it off if a picture looks wrong.
 settings.heldSpeed: { zh: 长按时的速度, en: Speed while held }
 settings.heldSpeedNote: { zh: 按住画面不放，松开就恢复。, en: Hold the picture. Letting go returns to the usual speed. }
 settings.keepSpeed: { zh: 记住每部影片的速度, en: Remember each video’s speed }
@@ -261,6 +266,7 @@ command.back: { zh: 快退, en: Skip back }
 command.backMore: { zh: 快退 30 秒, en: Back 30 seconds }
 command.backMost: { zh: 快退 1 分钟, en: Back 1 minute }
 command.capture: { zh: 保存这一格画面, en: Save this frame }
+command.facts: { zh: 影片信息, en: Video details }
 command.faster: { zh: 加速 0.1×, en: Faster by 0.1× }
 command.frameAhead: { zh: 后一格, en: Next frame }
 command.frameBack: { zh: 前一格, en: Previous frame }
@@ -316,5 +322,22 @@ player.upNext: { zh: '下一部：%{title}', en: 'Next: %{title}' }
 player.volume: { zh: '音量 %{percent}%', en: 'Volume %{percent}%' }
 player.volumeLabel: { zh: 音量, en: Volume }
 player.whole: { zh: 完整画面, en: The whole picture }
+
+# The panel that tells what a film is, and how it is played.
+facts.ahead: { zh: '已缓冲 %{time}', en: '%{time} ahead' }
+facts.card: { zh: 硬件, en: Hardware }
+facts.channels: { zh: '%{count} 声道', en: '%{count} channels' }
+facts.decoding: { zh: 解码, en: Decoding }
+facts.fellBack: { zh: 显卡解不了这部影片，已经换成处理器。, en: The graphics card could not decode this video. The processor took over. }
+facts.file: { zh: 文件, en: File }
+facts.format: { zh: 格式, en: Format }
+facts.line: { zh: 网络, en: Network }
+facts.lost: { zh: 丢帧, en: Lost frames }
+facts.mono: { zh: 单声道, en: Mono }
+facts.picture: { zh: 画面, en: Picture }
+facts.place: { zh: 位置, en: Location }
+facts.processor: { zh: 软件, en: Software }
+facts.sound: { zh: 声音, en: Sound }
+facts.stereo: { zh: 立体声, en: Stereo }
 
 components.title: { zh: 组件, en: Components }

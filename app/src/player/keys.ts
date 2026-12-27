@@ -7,7 +7,7 @@ export type Command =
   | "back" | "ahead" | "backMore" | "aheadMore" | "backMost" | "aheadMost" | "frameBack" | "frameAhead"
   | "slower" | "faster" | "usualSpeed"
   | "louder" | "softer" | "mute"
-  | "fullScreen" | "capture" | "queue"
+  | "fullScreen" | "capture" | "facts" | "queue"
   | "loopStart" | "loopEnd" | "loopOff"
   | "subtitles" | "subtitlesEarlier" | "subtitlesLater" | "subtitlesInTime";
 
@@ -58,6 +58,7 @@ export const KEYS: { title: TranslationKey; of: Key[] }[] = [
       { command: "softer", keys: ["down"], repeat: true },
       { command: "mute", keys: ["m"] },
       { command: "capture", keys: ["ctrl+e"] },
+      { command: "facts", keys: ["i"] },
       { command: "loopStart", keys: ["["] },
       { command: "loopEnd", keys: ["]"] },
       { command: "loopOff", keys: ["\\"] },

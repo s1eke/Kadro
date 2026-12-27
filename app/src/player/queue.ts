@@ -2,12 +2,15 @@
 import { Browser, type Entry, type Media, type Place } from "kadro-native";
 import { batch, computed, signal } from "nsh";
 import { root } from "../nav";
+import { nameAt } from "../store/address";
 import { samePlace } from "../store/library";
 
 /** A video wherever it is listed. */
 export interface Item {
   place: Place;
   title: string;
+  /** That is what its address ends with. The server may know better. */
+  guessed?: boolean;
   /** What the library knows of it, once it was played. */
   media?: Media | null;
   duration?: number | null;
@@ -32,6 +35,12 @@ export const fromMedia = (media: Media): Item => ({
   title: media.title,
   media,
   duration: media.duration,
+});
+
+export const fromAddress = (address: string): Item => ({
+  place: { kind: "url", path: address },
+  title: titleOf(nameAt(address)),
+  guessed: true,
 });
 
 export const queue = signal<readonly Item[]>([]);

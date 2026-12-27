@@ -21,6 +21,8 @@ export interface Settings {
   playNext: boolean;
   /** Whether each video remembers its speed. */
   keepSpeed: boolean;
+  /** Whether the graphics card decodes, where that is up to Kadro (`Started.hardware`). */
+  hardware: boolean;
   /** Seconds of the arrow keys, the buttons beside play and a double tap. */
   skip: number;
   /** The speed while a finger is held on the picture. */
@@ -51,6 +53,7 @@ const DEFAULTS: Settings = {
   resume: true,
   playNext: true,
   keepSpeed: true,
+  hardware: true,
   skip: platform.desktop ? 5 : 10,
   heldSpeed: 2,
   volume: 1,

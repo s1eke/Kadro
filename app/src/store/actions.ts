@@ -12,7 +12,7 @@ import { clock, span, timecode } from "./format";
 import { isLocal, keyOf, lengthOf, markOf, playlists, seenOf, stillOf } from "./library";
 import { explain } from "./words";
 
-export const known = (item: Item): Known => ({ place: item.place, title: item.title });
+export const known = ({ place, title, guessed }: Item): Known => ({ place, title: guessed ? undefined : title });
 
 /** Runs `work`, and says so when it fails. */
 export async function attempt<T>(work: () => Promise<T>): Promise<T | undefined> {
