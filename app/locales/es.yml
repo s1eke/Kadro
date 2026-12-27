@@ -27,6 +27,8 @@ state:
   copied: Copiado
   failed: No se pudo abrir
   loading: Cargando
+  forgetful: No se pudo abrir la biblioteca. Lo que veas ahora no se recordará.
+  missing: "Falta un componente de GStreamer: %{name}. Puede que los vídeos solo se reproduzcan a 1×, o que no se reproduzcan."
   noStart: Kadro no pudo iniciarse
   wait: Un momento…
 
@@ -39,6 +41,11 @@ nav:
   library: Biblioteca
   playlists: Listas
   settings: Ajustes
+
+menu:
+  asks: "%{label}…"
+  file: Archivo
+  view: Visualización
 
 library:
   begun: Seguir viendo
@@ -120,7 +127,7 @@ server:
   connect: Conectar
   edit: Editar servidor
   note: Un disco en la nube o un NAS compatible con WebDAV.
-  notRemembered: "Añadido. Este dispositivo no tiene llavero, así que la contraseña dura hasta que cierres Kadro."
+  notRemembered: "Este dispositivo no tiene llavero, así que la contraseña dura hasta que cierres Kadro."
   remove: Quitar servidor
   removeAsk: "¿Quitar «%{name}»?"
   removeNote: Sus archivos se conservan. La contraseña guardada aquí se elimina.

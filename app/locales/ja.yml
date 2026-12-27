@@ -27,6 +27,8 @@ state:
   copied: コピーしました
   failed: 開けませんでした
   loading: 読み込み中
+  forgetful: ライブラリを開けませんでした。今回見た内容は記憶されません。
+  missing: "GStreamer の %{name} がありません。動画が 1× でしか再生できないか、再生できないことがあります。"
   noStart: Kadro を起動できませんでした
   wait: お待ちください…
 
@@ -39,6 +41,11 @@ nav:
   library: ライブラリ
   playlists: プレイリスト
   settings: 設定
+
+menu:
+  asks: "%{label}…"
+  file: ファイル
+  view: 表示
 
 library:
   begun: 続きを見る
@@ -120,7 +127,7 @@ server:
   connect: 接続
   edit: サーバーを編集
   note: WebDAV に対応したクラウドや NAS。
-  notRemembered: 追加しました。この端末にはキーチェーンがないため、パスワードは終了するまで有効です。
+  notRemembered: この端末にはキーチェーンがないため、パスワードは終了するまで有効です。
   remove: サーバーを削除
   removeAsk: "「%{name}」を削除しますか？"
   removeNote: サーバー上のファイルはそのままです。ここに保存したパスワードは削除されます。

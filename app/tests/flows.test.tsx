@@ -116,6 +116,8 @@ describe("a playlist", () => {
   test("is made from the queue, and keeps its order", async () => {
     const app = await filled();
     expect(titles(app)).toEqual(EPISODES);
+    // Read from the files: none of them was played to a point where the library knows it.
+    await app.waitFor("23:30");
     expect(app.texts().join(" ")).toContain("4 videos");
     await choose(app, "Lighthouse E10", "Move up");
     await app.waitUntil(() => titles(app)[2] === "Lighthouse E10");
@@ -186,4 +188,101 @@ test("a server that does not answer keeps the form open, and says so", async () 
   expect(app.texts().join(" ")).not.toContain("cannot be reached");
   await app.press("Cancel");
   await app.waitFor("Connect", { state: "gone" });
+});
+
+test("subtitles beside a film are found, moved in time and hidden", async () => {
+  const app = await start();
+  await app.dropFiles("id:library", [film("Lighthouse")]);
+  await app.waitFor("1/4");
+  await app.press("id:subtitles-open");
+  await app.waitFor("Lighthouse E01.en.srt");
+  expect(app.shows("In sync")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.keyboard.press(".");
+  await app.keyboard.press(".");
+  await app.waitFor("Subtitles 1 s later");
+  await app.keyboard.press("/");
+  await app.waitFor("Subtitles back in sync");
+  await app.keyboard.press("alt+h");
+  await app.waitFor("Subtitles off");
+  await app.keyboard.press("alt+h");
+  await app.waitFor("Subtitles on");
+  // The next film has none of its own. What else lies there can be chosen.
+  await app.keyboard.press("pagedown");
+  await app.waitFor("2/4");
+  await app.press("id:subtitles-open");
+  await app.waitFor("Lighthouse E01.en.srt");
+  expect(app.accessibility("role:radio[None]")?.checked).toBe("true");
+});
+
+describe("on a phone", () => {
+  const phone = () => start({ platform: "android", width: 412, height: 915 });
+
+  test("the ways through the app are at the bottom, and back leads to the library", async () => {
+    const app = await phone();
+    for (const [tab, seen] of [
+      ["Files", "Choose files…"],
+      ["Playlists", "New playlist…"],
+      ["Settings", "Seconds to skip"],
+    ] as const) {
+      await app.press(`role:tab[${tab}]`);
+      await app.waitFor(seen);
+    }
+    await app.back();
+    await app.waitFor("id:library");
+  });
+
+  test("the player closes a panel first, then itself", async () => {
+    const app = await phone();
+    await app.press("Open address");
+    await app.type("label:Address", "https://example.com/Harbour.mp4");
+    await app.submit("label:Address");
+    await app.waitFor("id:player");
+    await app.press("id:speed-open");
+    await app.waitFor("id:speed");
+    await app.back();
+    await app.waitFor("id:speed", { state: "gone" });
+    expect(app.shows("id:player")).toBe(true);
+    await app.back();
+    await app.waitFor("id:player", { state: "gone" });
+  });
+});
+
+test("what is set stays set", async () => {
+  const app = await start();
+  const chosen = () => app.accessibility("role:radio[30]")?.checked;
+  await app.press("Settings");
+  await app.waitFor("Seconds to skip");
+  expect(chosen()).toBe("false");
+  await app.press("role:radio[30]");
+  await app.press("Library");
+  await app.waitFor("id:library");
+  await app.press("Settings");
+  await app.waitFor("Seconds to skip");
+  expect(chosen()).toBe("true");
+});
+
+describe("on a Mac", () => {
+  const mac = (more = {}) => start({ platform: "macos", ...more });
+
+  test("the menu bar leads to the pages, out of the player too", async () => {
+    const app = await mac();
+    // These keys are the menu's alone.
+    await app.keyboard.press("mod+2");
+    await app.waitFor("Nothing played yet");
+    await app.keyboard.press("mod+1");
+    await app.waitFor("id:library");
+    await app.dropFiles("id:library", [film("Lighthouse")]);
+    await app.waitFor("1/4");
+    await app.keyboard.press("mod+2");
+    await app.waitFor("id:player", { state: "gone" });
+    await app.waitFor("id:history");
+  });
+
+  test("the sidebar keeps its names, for its window's buttons need the room", async () => {
+    const app = await mac({ width: 760, height: 600 });
+    expect(app.texts()).toContain("History");
+    await app.setViewport(560, 600);
+    await app.waitFor("role:tab[Files]");
+  });
 });

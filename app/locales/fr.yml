@@ -27,6 +27,8 @@ state:
   copied: Copié
   failed: Impossible à ouvrir
   loading: Chargement
+  forgetful: La vidéothèque ne s’est pas ouverte. Ce que vous regardez maintenant ne sera pas retenu.
+  missing: "Il manque un élément de GStreamer : %{name}. Les vidéos risquent de ne se lire qu’à 1×, ou pas du tout."
   noStart: Kadro n’a pas pu démarrer
   wait: Un instant…
 
@@ -39,6 +41,11 @@ nav:
   library: Vidéothèque
   playlists: Listes
   settings: Réglages
+
+menu:
+  asks: "%{label}…"
+  file: Fichier
+  view: Présentation
 
 library:
   begun: Reprendre la lecture
@@ -120,7 +127,7 @@ server:
   connect: Se connecter
   edit: Modifier le serveur
   note: Un espace en ligne ou un NAS compatible WebDAV.
-  notRemembered: "Ajouté. Cet appareil n’a pas de trousseau : le mot de passe sera oublié à la fermeture."
+  notRemembered: "Cet appareil n’a pas de trousseau : le mot de passe sera oublié à la fermeture."
   remove: Retirer le serveur
   removeAsk: "Retirer « %{name} » ?"
   removeNote: Ses fichiers restent. Le mot de passe enregistré ici est supprimé.

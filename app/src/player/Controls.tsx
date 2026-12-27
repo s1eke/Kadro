@@ -114,7 +114,7 @@ export function LowerBand(props: PlayerParts) {
   );
   return (
     <View
-      class={`absolute inset-x-0 bottom-0 bg-band ${fade(stage.shown())}`}
+      class={`absolute inset-x-0 bottom-0 bg-band ${fade(stage.shown() && !session.failure())}`}
       style={{ ...edges(), paddingBottom: safeArea().bottom }}
     >
       <SeekBar session={session} stage={stage} />

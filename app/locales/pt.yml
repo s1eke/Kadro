@@ -27,6 +27,8 @@ state:
   copied: Copiado
   failed: Não foi possível abrir
   loading: Carregando
+  forgetful: Não foi possível abrir a biblioteca. O que você assistir agora não será lembrado.
+  missing: "Falta um componente do GStreamer: %{name}. Os vídeos podem tocar só em 1×, ou não tocar."
   noStart: O Kadro não conseguiu iniciar
   wait: Um momento…
 
@@ -39,6 +41,11 @@ nav:
   library: Biblioteca
   playlists: Listas
   settings: Ajustes
+
+menu:
+  asks: "%{label}…"
+  file: Arquivo
+  view: Visualizar
 
 library:
   begun: Continuar assistindo
@@ -120,7 +127,7 @@ server:
   connect: Conectar
   edit: Editar servidor
   note: Um drive na nuvem ou um NAS compatível com WebDAV.
-  notRemembered: "Adicionado. Este dispositivo não tem chaveiro, então a senha vale até você sair."
+  notRemembered: "Este dispositivo não tem chaveiro, então a senha vale até você sair."
   remove: Remover servidor
   removeAsk: "Remover “%{name}”?"
   removeNote: Os arquivos nele continuam. A senha guardada aqui é excluída.

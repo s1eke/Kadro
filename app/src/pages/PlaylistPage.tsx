@@ -1,10 +1,11 @@
 import { Library, type PlaylistItem } from "kadro-native";
 import { computed, resource, signal, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
+import { layout } from "../nav";
 import { fromMedia, play } from "../player/queue";
 import { attempt, entriesOf, noteOf } from "../store/actions";
 import { clock } from "../store/format";
-import { changes, keyOf, markOf, playlists, seenOf, stillOf } from "../store/library";
+import { changes, keyOf, lengthOf, markOf, playlists, seenOf, stillOf } from "../store/library";
 import { listEntries, sumOf } from "../store/playlists";
 import { Button, Trigger } from "../ui/button";
 import { Icon } from "../ui/icon";
@@ -45,7 +46,8 @@ export function PlaylistPage(props: { id: number }) {
             <>
               <Button
                 icon="play"
-                text={t("action.playAll")}
+                text={layout() === "narrow" ? undefined : t("action.playAll")}
+                label={t("action.playAll")}
                 disabled={list().count === 0}
                 onPress={() => start(0)}
               />
@@ -100,6 +102,7 @@ function ItemRow(props: {
   onMove: (id: number, to: number) => void;
 }) {
   const media = () => props.item.media;
+  const length = () => lengthOf(media());
   const over = signal<"before" | "after" | null>(null);
   const entries = (): Entry[] =>
     entriesOf(fromMedia(media()), [
@@ -154,9 +157,12 @@ function ItemRow(props: {
         entries={entries}
         onPress={props.onPlay}
       >
-        <Cell end width="w-16">
-          {media().duration ? clock(media().duration) : ""}
-        </Cell>
+        {/* A narrow window has no room for a column, and the note tells it too. */}
+        <If when={layout() !== "narrow"}>
+          <Cell end width="w-16">
+            {length() ? clock(length()) : ""}
+          </Cell>
+        </If>
         <Icon name="grip-vertical" class="tint-muted-foreground opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100" />
       </Row>
     </View>

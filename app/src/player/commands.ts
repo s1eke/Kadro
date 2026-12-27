@@ -19,6 +19,9 @@ import { calledOf, type SubtitleState } from "./subtitles";
 
 export type Commands = ReturnType<typeof createCommands>;
 
+/** Those of the player while it is open. */
+export const inPlayer = signal<Commands | null>(null);
+
 /** The speeds with a button of their own. */
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
@@ -52,7 +55,8 @@ export function createCommands(session: Session, stage: Stage, subtitles: Subtit
   const faster = (by: number) => () => setRate(Math.round((session.rate() + by) * 10) / 10);
   const later = (by: number) => () => {
     session.setDelay(by === 0 ? 0 : session.delay() + by);
-    tell(`${t("settings.subtitles")} ${delayText(session.delay())}`, "captions");
+    const delay = session.delay();
+    tell(delay === 0 ? t("command.subtitlesInTime") : `${t("settings.subtitles")} ${delayText(delay)}`, "captions");
   };
 
   const run: Record<Command, () => void> = {
@@ -142,53 +146,85 @@ export function createCommands(session: Session, stage: Stage, subtitles: Subtit
     run: run[command],
   });
 
+  /** Whether there is something for a command to do. */
+  function can(command: Command): boolean {
+    switch (command) {
+      case "previous":
+        return at() > 0;
+      case "next":
+        return !!following();
+      case "queue":
+        return queue().length > 1;
+      case "capture":
+        return !!session.opened()?.stills;
+      case "loopEnd":
+      case "loopOff":
+        return !!session.loop();
+      case "subtitles":
+        return subtitles.files().length > 0;
+      case "subtitlesEarlier":
+      case "subtitlesLater":
+      case "subtitlesInTime":
+        return !!subtitles.track();
+      default:
+        return !session.failure();
+    }
+  }
+
+  const speeds = (): Entry[] =>
+    SPEEDS.map((rate) => ({ label: speed(rate), checked: rate === session.rate(), run: () => setRate(rate) }));
+
+  /** The subtitles there are to choose from. */
+  const tracks = (): Entry[] => [
+    { label: t("player.noSubtitles"), checked: !subtitles.track(), run: () => void subtitles.choose("") },
+    ...subtitles.files().slice(0, 12).map((file) => ({
+      label: calledOf(file),
+      checked: subtitles.track()?.id === file.id,
+      run: () => void subtitles.choose(file.id),
+    })),
+  ];
+
+  /** What is on or off. */
+  const toggles = (): Entry[] => [
+    { label: t("player.fill"), icon: "proportions", checked: stage.filling(), run: () => fill(!stage.filling()) },
+    !touch && { label: t("player.pin"), icon: "pin", checked: pinned(), run: pin },
+    { ...action("facts", "info"), checked: stage.facts() },
+  ];
+
   /** What does not need a button all the time. */
   const more = (): Entry[] => [
-    session.opened()?.stills && action("capture", "camera"),
+    can("capture") && action("capture", "camera"),
     {
       label: t("player.loop"),
       icon: "repeat",
       more: () => [
         action("loopStart"),
-        { ...action("loopEnd"), disabled: !session.loop() },
-        { ...action("loopOff"), disabled: !session.loop() },
+        { ...action("loopEnd"), disabled: !can("loopEnd") },
+        { ...action("loopOff"), disabled: !can("loopOff") },
       ],
     },
-    { label: t("player.fill"), icon: "proportions", checked: stage.filling() || undefined, run: () => fill(!stage.filling()) },
-    !touch && { label: t("player.pin"), icon: "pin", checked: pinned() || undefined, run: pin },
-    { ...action("facts", "info"), checked: stage.facts() || undefined },
+    ...toggles(),
   ];
 
   /** The menu a secondary click on the picture opens. */
   const menu = (): Entry[] => [
     { ...action("toggle", session.playing() ? "pause" : "play"), label: t(session.playing() ? "player.pause" : "action.play") },
-    at() > 0 && action("previous", "skip-back"),
-    !!following() && action("next", "skip-forward"),
+    can("previous") && action("previous", "skip-back"),
+    can("next") && action("next", "skip-forward"),
     "-",
     {
       label: `${t("keys.speed")} ${speed(session.rate())}`,
       icon: "gauge",
-      more: () => SPEEDS.map((rate) => ({ label: speed(rate), checked: rate === session.rate(), run: () => setRate(rate) })),
+      more: speeds,
     },
-    {
-      label: t("settings.subtitles"),
-      icon: "captions",
-      more: () => [
-        { label: t("player.noSubtitles"), checked: !subtitles.track(), run: () => void subtitles.choose("") },
-        ...subtitles.files().slice(0, 12).map((file) => ({
-          label: calledOf(file),
-          checked: subtitles.track()?.id === file.id,
-          run: () => void subtitles.choose(file.id),
-        })),
-      ],
-    },
+    { label: t("settings.subtitles"), icon: "captions", more: tracks },
     "-",
     ...more(),
-    queue().length > 1 && action("queue", "list-video"),
+    can("queue") && action("queue", "list-video"),
     !touch && action("fullScreen", stage.full() ? "minimize" : "maximize"),
   ];
 
-  return { run, more, menu, setRate, setVolume, fill };
+  return { run, can, more, menu, speeds, tracks, toggles, setRate, setVolume, fill };
 }
 
 /** `推后 0.5 秒`, `提前 1 秒`, `原时间`. */

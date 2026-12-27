@@ -15,14 +15,16 @@ use crate::{
 pub struct Started {
     /// What the user set, as JSON by name.
     pub settings: BTreeMap<String, String>,
-    /// Videos play at any speed. When not, the system lacks what that needs.
-    pub speeds: bool,
+    /// The part of GStreamer that is not there, on Linux: without it videos
+    /// play at 1× only, if at all.
+    #[prop(nullable)]
+    pub missing: Option<String>,
     /// Whether the graphics card decodes is up to Kadro (`setHardware`).
     /// Elsewhere the system's player sees to it.
     pub hardware: bool,
     /// Pictures can be taken out of videos here.
     pub stills: bool,
-    /// There is no place to keep anything: what is played is forgotten.
+    /// The library did not open: what is played is forgotten.
     pub forgetful: bool,
 }
 
@@ -58,24 +60,18 @@ impl System {
         let opened = blocking(move || {
             let core = core::start(data, cache)?;
             let settings = core.library.settings()?.into_iter().collect();
-            Ok::<_, Failure>((settings, core.forgetful))
+            // Without a place for it nobody expects it to be kept.
+            let forgetful = core.forgetful && core.data().is_some();
+            Ok::<_, Failure>((settings, forgetful))
         });
-        let speeds = async {
-            match install_backend().await {
-                Ok(()) => true,
-                Err(error) => {
-                    log::warn!("videos play at 1× only: {error}");
-                    false
-                }
-            }
-        };
+        let backend = install_backend();
         let (settings, forgetful) = joined(opened.await)?;
-        let speeds = speeds.await;
+        let (ours, missing) = backend.await;
         Ok(Started {
             settings,
-            speeds,
-            hardware: cfg!(target_os = "linux") && speeds,
-            stills: cfg!(target_os = "android") || cfg!(target_os = "linux") && speeds,
+            missing,
+            hardware: ours,
+            stills: cfg!(target_os = "android") || ours,
             forgetful,
         })
     }
@@ -172,23 +168,41 @@ pub fn joined<T, E: std::fmt::Display>(
     result.map_err(|error| Failure::new("closed", error))?
 }
 
+/// Whether videos play through Kadro's own backend from now on, and what of
+/// GStreamer that lacks.
+///
 /// Reading GStreamer's plug-ins is slow the first time: that part runs off
 /// the interface's thread.
 #[cfg(target_os = "linux")]
-async fn install_backend() -> Result<(), String> {
-    let prepared = blocking(kadro_gst::prepare).await;
-    prepared
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
-    let installed = run_on_main_thread(kadro_gst::install).await;
-    installed
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())
+async fn install_backend() -> (bool, Option<String>) {
+    use kadro_gst::InstallError;
+
+    let ready = async {
+        let failed = |error: &dyn std::fmt::Display| (error.to_string(), None);
+        let known = |error: InstallError| {
+            let missing = match error {
+                InstallError::MissingElement(name) => Some(name.to_owned()),
+                _ => None,
+            };
+            (error.to_string(), missing)
+        };
+        let prepared = blocking(kadro_gst::prepare).await;
+        prepared.map_err(|error| failed(&error))?.map_err(known)?;
+        let installed = run_on_main_thread(kadro_gst::install).await;
+        installed.map_err(|error| failed(&error))?.map_err(known)
+    };
+    match ready.await {
+        Ok(()) => (true, None),
+        Err((error, missing)) => {
+            log::warn!("videos play at 1× only: {error}");
+            (false, missing)
+        }
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
-async fn install_backend() -> Result<(), String> {
-    Ok(())
+async fn install_backend() -> (bool, Option<String>) {
+    (false, None)
 }
 
 /// Linux: GTK asks the desktop, which shows who keeps it awake and why.

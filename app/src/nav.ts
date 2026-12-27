@@ -22,6 +22,8 @@ export const nav = createNavStack<Route>([{ name: "library" }]);
 /** `narrow`: a bar at the bottom. `rail`: icons at the side, as on a phone on its side. `wide`: names too. */
 export const layout = computed<"narrow" | "rail" | "wide">(() => {
   const { width, height } = windowSize();
+  // A Mac's window buttons stand where the sidebar begins, and are wider than a rail.
+  if (platform.os === "macos") return width < 700 ? "narrow" : "wide";
   return width < 640 ? "narrow" : width < 900 || height < 480 ? "rail" : "wide";
 });
 

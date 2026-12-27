@@ -1,13 +1,13 @@
 import type { Playlist } from "kadro-native";
-import { Image, Scroll, Text, View } from "nsh";
+import { Scroll, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { nav } from "../nav";
 import { newPlaylist } from "../store/actions";
 import { labelOf } from "../store/format";
-import { playlists } from "../store/library";
+import { markOf, playlists, stillOf } from "../store/library";
 import { listEntries, sumOf } from "../store/playlists";
 import { Button, RING } from "../ui/button";
-import { Corners, Holes, Leader } from "../ui/film";
+import { Corners, Holes, Still } from "../ui/film";
 import { ContextMenu } from "../ui/menu";
 import { INSET, Page } from "../ui/page";
 import { Empty } from "../ui/state";
@@ -46,6 +46,10 @@ export function PlaylistsPage() {
 /** A playlist: a short strip with its first pictures. */
 function Roll(props: { list: Playlist; onPress: () => void }) {
   const places = [0, 1, 2];
+  const stillAt = (at: number) => {
+    const media = props.list.first[at];
+    return media && stillOf(media.place, media);
+  };
   return (
     <ContextMenu entries={() => listEntries(props.list)}>
       <View
@@ -59,18 +63,16 @@ function Roll(props: { list: Playlist; onPress: () => void }) {
           <View class="h-[50px] flex-row gap-1.5 px-1.5">
             <Each of={places}>
               {(at) => (
-                <View class="flex-1 overflow-hidden rounded-frame bg-film-frame">
-                  <If
-                    when={props.list.stills[at()]}
-                    else={
-                      <If when={at() < props.list.count}>
-                        <Leader mark={String(at() + 1)} class="flex-1" />
-                      </If>
-                    }
-                  >
-                    {(still) => <Image src={still()} class="absolute inset-0 object-cover" />}
-                  </If>
-                </View>
+                <If when={props.list.first[at()]} else={<View class="flex-1 rounded-frame bg-film-frame" />}>
+                  {(media) => (
+                    <Still
+                      src={stillAt(at())}
+                      mark={markOf(media().title)}
+                      loading={stillAt(at()) === undefined}
+                      class="flex-1"
+                    />
+                  )}
+                </If>
               )}
             </Each>
           </View>

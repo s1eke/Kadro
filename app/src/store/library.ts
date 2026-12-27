@@ -47,7 +47,8 @@ export async function start() {
 const when = (part: () => number) => () => (started() ? `${part()}` : null);
 
 const historyKey = when(() => changes().history);
-const playlistsKey = when(() => changes().playlists);
+/** Their pictures come from where the videos were left. */
+const playlistsKey = () => (started() ? `${changes().playlists}/${changes().history}` : null);
 const sourcesKey = when(() => changes().sources);
 
 export const unfinished = resource(historyKey, () => Library.unfinished(24));

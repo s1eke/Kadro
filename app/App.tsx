@@ -17,11 +17,17 @@ import { playArguments, playHandedOver, playPaths } from "./src/store/open";
 import { settings } from "./src/store/settings";
 import { Questions } from "./src/ui/dialog";
 import { Failed } from "./src/ui/state";
-import { Notices } from "./src/ui/toast";
+import { Notices, say } from "./src/ui/toast";
 import { useTouchSizes } from "./src/ui/touch";
+import { titleBar } from "./src/ui/window";
 
 useTouchSizes();
 void start();
+
+// It has one window: without it there is nothing left of the app, on a Mac too.
+Application.setQuitMode("lastWindowClosed");
+// The Dock's icon, or a second start of the app.
+Application.on("reopen", () => Window.get("main")?.focus());
 
 function App() {
   // The lights go out for a film.
@@ -38,6 +44,13 @@ function App() {
   });
   effect(() => {
     if (started()?.hardware) Player.setHardware(settings.hardware());
+  });
+  effect(() => {
+    const now = started();
+    queueMicrotask(() => {
+      if (now?.forgetful) say(t("state.forgetful"), { bad: true });
+      if (now?.missing) say(t("state.missing", { name: now.missing }), { bad: true });
+    });
   });
   // A phone may have closed the door behind which streams are served.
   effect(() => {
@@ -78,7 +91,7 @@ function Beginning() {
 }
 
 mount(() => (
-  <Window id="main" restoreBounds>
+  <Window id="main" restoreBounds titleBar={titleBar()}>
     {App}
   </Window>
 ));

@@ -10,7 +10,7 @@ import { say } from "../ui/toast";
 import { askName } from "./asks";
 import { clock, span, timecode } from "./format";
 import { isLocal, keyOf, lengthOf, markOf, playlists, seenOf, stillOf } from "./library";
-import { explain } from "./words";
+import { codeOf, explain } from "./words";
 
 export const known = ({ place, title, guessed }: Item): Known => ({ place, title: guessed ? undefined : title });
 
@@ -19,6 +19,7 @@ export async function attempt<T>(work: () => Promise<T>): Promise<T | undefined>
   try {
     return await work();
   } catch (error) {
+    if (!codeOf(error)) console.warn(error);
     say(explain(error), { bad: true });
     return undefined;
   }

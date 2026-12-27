@@ -96,7 +96,9 @@ function ServerForm() {
   // A password that is kept is not shown; left alone, it stays.
   const form = linkedSignal<SourceForm>(() => {
     const server = serverAsk()?.server;
-    return server ? { ...server, password: null } : { ...BLANK };
+    if (!server) return BLANK;
+    const { name, address, user, anyCertificate } = server;
+    return { name, address, user, anyCertificate, password: null };
   });
   const busy = linkedSignal(() => (serverAsk(), false));
   const failed = linkedSignal<unknown>(() => (serverAsk(), null));
@@ -110,11 +112,15 @@ function ServerForm() {
     set({ address: tidyAddress(form().address) });
     busy.set(true);
     try {
-      const { id, name, remembered } = await Sources.save(form(), old()?.id);
+      const ask = serverAsk();
+      const { id, name, remembered } = await Sources.save(form(), ask?.server?.id);
       serverAsk.set(null);
-      say(remembered ? t("server.added", { name }) : t("server.notRemembered"), { icon: "check" });
-      open({ name: "folder", place: { kind: "dav", source: id, path: "/" }, title: name });
+      if (!remembered) say(t("server.notRemembered"));
+      else if (!ask?.server) say(t("server.added", { name }), { icon: "check" });
+      if (ask?.then) ask.then();
+      else if (!ask?.server) open({ name: "folder", place: { kind: "dav", source: id, path: "/" }, title: name });
     } catch (error) {
+      if (!codeOf(error)) console.warn("the server was not saved", error);
       failed.set(error);
     } finally {
       busy.set(false);

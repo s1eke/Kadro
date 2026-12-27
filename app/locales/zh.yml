@@ -27,6 +27,8 @@ state:
   copied: 已复制
   failed: 没能打开
   loading: 正在载入
+  forgetful: 片库没能打开，这次看过的内容不会被记住。
+  missing: "缺少 GStreamer 组件 %{name}，视频可能只能以 1× 播放，或者无法播放。"
   noStart: Kadro 没能启动
   wait: 稍等…
 
@@ -39,6 +41,11 @@ nav:
   library: 片库
   playlists: 播放列表
   settings: 设置
+
+menu:
+  asks: "%{label}…"
+  file: 文件
+  view: 显示
 
 library:
   begun: 继续观看
@@ -120,7 +127,7 @@ server:
   connect: 连接
   edit: 修改服务器
   note: 支持 WebDAV 的网盘或 NAS。
-  notRemembered: 已添加。这台设备没有钥匙串，密码只在这次运行中有效。
+  notRemembered: 这台设备没有钥匙串，密码只在这次运行中有效。
   remove: 移除服务器
   removeAsk: "移除「%{name}」？"
   removeNote: 服务器上的文件不受影响，这里存的密码会删除。

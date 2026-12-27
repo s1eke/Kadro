@@ -26,8 +26,10 @@ export function FolderPage(props: { place: Place; title: string }) {
   // While the player is open the page is out of sight: a server need not be
   // asked again for each change of the history.
   const played = computed<number>((before) => (playerShown() ? (before ?? 0) : changes().history));
+  // A server that was changed may let Kadro in now.
+  const server = () => (props.place.source ? JSON.stringify(servers().find(({ id }) => id === props.place.source)) : "");
   const listing = resource(
-    () => `${played()}`,
+    () => `${played()} ${server()}`,
     () => Browser.list(props.place),
   );
   return (

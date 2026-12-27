@@ -112,6 +112,8 @@ describe("lengths and labels", () => {
   test("in English", () => {
     setLocale("en");
     expect([0, 52, 60, 1380, 3600, 4320].map(span)).toEqual(["1 s", "52 s", "1 min", "23 min", "1 h", "1 h 12 min"]);
+    // As the clock beside it counts.
+    expect([32.7, 59.9].map((length) => [span(length), clock(length)])).toEqual([["32 s", "0:32"], ["59 s", "0:59"]]);
     expect(labelOf("Sintel", "14 min")).toBe("Sintel, 14 min");
     expect(labelOf("Sintel", null)).toBe("Sintel");
   });

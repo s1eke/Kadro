@@ -17,8 +17,8 @@ export function askName(ask: Omit<NameAsk, "answer">): Promise<string | null> {
   return new Promise((answer) => nameAsk.set({ ...ask, answer }));
 }
 
-/** The form for a server: a new one, or `server` to change. */
-export const serverAsk = signal<{ server?: Source } | null>(null);
+/** The form for a server: a new one, or `server` to change. `then` goes on with what its login had held up. */
+export const serverAsk = signal<{ server?: Source; then?: () => void } | null>(null);
 
 /** The form for an address to play. */
 export const addressAsk = signal(false);

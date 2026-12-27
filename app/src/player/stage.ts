@@ -3,15 +3,13 @@ import { cleanup, computed, effect, linkedSignal, signal, untracked } from "nsh"
 import { currentWindow, windowState } from "nsh/desktop";
 import { touch } from "../nav";
 import type { IconName } from "../ui/icon";
+import { titleBar } from "../ui/window";
 import type { Session } from "./session";
 
 export type PanelName = "speed" | "subtitles" | "queue" | "more";
 
 /** How long the controls stay after the last thing the user did. */
 const REST = 2500;
-
-/** As high as `nsh.json` has it. */
-const TITLE_BAR = 52;
 
 /** A word on what just happened: `1.6×`, `音量 65%`. */
 export interface Note {
@@ -38,7 +36,10 @@ export function createStage(session: Session) {
   const still = linkedSignal(() => !session.playing());
 
   const shown = computed(
-    () => awake() || pointing() || panel() !== null || still() || session.ended() || session.scrub() !== null,
+    () =>
+      awake() || pointing() || panel() !== null || still() || session.ended() || session.scrub() !== null ||
+      // Nothing is behind them, and the way back is among them.
+      session.failure() !== null,
   );
 
   let rest: ReturnType<typeof setTimeout> | undefined;
@@ -85,8 +86,7 @@ export function createStage(session: Session) {
   }
 
   // The window's own buttons come and go with the controls.
-  const buttons = (on: boolean) =>
-    win?.set({ titleBar: { style: "hidden", height: TITLE_BAR, controls: on ? "system" : "app" } });
+  const buttons = (on: boolean) => win?.set({ titleBar: titleBar(on) });
   effect(() => {
     if (!win) return;
     if (shown()) {

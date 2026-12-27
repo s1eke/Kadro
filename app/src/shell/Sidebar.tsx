@@ -58,18 +58,23 @@ export function Sidebar() {
             }
             entries={() => [
               platform.os !== "ios" && {
-                label: t("open.file"),
+                label: t("menu.asks", { label: t("open.file") }),
                 icon: "film",
                 keys: "mod+o",
                 run: () => void openFiles(),
               },
               !touch && {
-                label: t("open.folder"),
+                label: t("menu.asks", { label: t("open.folder") }),
                 icon: "folder-plus",
                 keys: "mod+shift+o",
                 run: () => void addFolder(),
               },
-              { label: t("open.address"), icon: "link", keys: "mod+u", run: () => addressAsk.set(true) },
+              {
+                label: t("menu.asks", { label: t("open.address") }),
+                icon: "link",
+                keys: "mod+u",
+                run: () => addressAsk.set(true),
+              },
             ]}
           />
         </View>

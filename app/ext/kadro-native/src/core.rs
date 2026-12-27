@@ -126,6 +126,11 @@ impl Core {
         let mut passwords = self.passwords.lock().unwrap();
         passwords.insert(source, password.to_owned());
         drop(passwords);
+        if self.forgetful {
+            // The server goes with the app, and its number is another's in
+            // the library that did not open.
+            return true;
+        }
         let saved = match password {
             "" => secret::delete(&password_name(source)),
             _ => secret::save(&password_name(source), password),
@@ -138,6 +143,9 @@ impl Core {
 
     pub fn forget_password(&self, source: i64) {
         self.passwords.lock().unwrap().remove(&source);
+        if self.forgetful {
+            return;
+        }
         if let Err(error) = secret::delete(&password_name(source)) {
             log::warn!("the password was not deleted: {error}");
         }
@@ -151,7 +159,7 @@ impl Core {
         let known = self.passwords.lock().unwrap().get(&id).cloned();
         let password = match known {
             Some(password) => password,
-            None if source.user.is_empty() => String::new(),
+            None if source.user.is_empty() || self.forgetful => String::new(),
             None => {
                 let password = match secret::load(&password_name(id)) {
                     Ok(password) => password.unwrap_or_default(),

@@ -38,18 +38,20 @@ export function SubtitlePanel(props: { session: Session; subtitles: SubtitleStat
   const { session, subtitles } = props;
   return (
     <View class="gap-3">
-      <Scroll class="max-h-52 grow-0" contentClass="gap-0.5">
-        <Choice text={t("player.noSubtitles")} on={!subtitles.track()} onPress={() => void subtitles.choose("")} />
-        <Each of={subtitles.files()} key={(file) => file.id}>
-          {(file) => (
-            <Choice
-              text={calledOf(file())}
-              note={file().label ? file().name : undefined}
-              on={subtitles.track()?.id === file().id}
-              onPress={() => void subtitles.choose(file().id)}
-            />
-          )}
-        </Each>
+      <Scroll class="max-h-52 grow-0">
+        <View role="radiogroup" accessibilityLabel={t("settings.subtitles")} class="gap-0.5">
+          <Choice text={t("player.noSubtitles")} on={!subtitles.track()} onPress={() => void subtitles.choose("")} />
+          <Each of={subtitles.files()} key={(file) => file.id}>
+            {(file) => (
+              <Choice
+                text={calledOf(file())}
+                note={file().label ? file().name : undefined}
+                on={subtitles.track()?.id === file().id}
+                onPress={() => void subtitles.choose(file().id)}
+              />
+            )}
+          </Each>
+        </View>
       </Scroll>
       <If when={subtitles.failure()}>
         {(code) => (
@@ -104,7 +106,7 @@ export function SubtitlePanel(props: { session: Session; subtitles: SubtitleStat
 function Choice(props: { text: string; note?: string; on: boolean; onPress: () => void }) {
   return (
     <View
-      role="menuitemradio"
+      role="radio"
       accessibilityLabel={props.text}
       accessibilityState={{ checked: props.on }}
       class={`min-h-(--control) flex-row items-center gap-2 rounded-control px-2 py-1 hover:bg-hover active:bg-press ${RING}`}

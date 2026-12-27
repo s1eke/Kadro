@@ -27,6 +27,8 @@ state:
   copied: Copied
   failed: This did not open
   loading: Loading
+  forgetful: The library did not open. What you watch now is not remembered.
+  missing: "A part of GStreamer is missing: %{name}. Videos may play at 1× only, or not at all."
   noStart: Kadro could not start
   wait: One moment…
 
@@ -39,6 +41,11 @@ nav:
   library: Library
   playlists: Playlists
   settings: Settings
+
+menu:
+  asks: "%{label}…"
+  file: File
+  view: View
 
 library:
   begun: Continue watching
@@ -120,7 +127,7 @@ server:
   connect: Connect
   edit: Edit server
   note: A cloud drive or a NAS that speaks WebDAV.
-  notRemembered: "Added. This device has no keyring, so the password lasts until you quit."
+  notRemembered: "This device has no keyring, so the password lasts until you quit."
   remove: Remove server
   removeAsk: "Remove “%{name}”?"
   removeNote: The files on it stay. The password kept here is deleted.

@@ -16,7 +16,7 @@ export interface Action {
   icon?: IconName;
   /** Its shortcut, as `keymap` spells it. */
   keys?: string;
-  /** Among choices: whether it is the one taken. */
+  /** Among choices: whether it is the one taken. With an icon it is a thing of its own, turned on or off. */
   checked?: boolean;
   danger?: boolean;
   disabled?: boolean;
@@ -61,6 +61,9 @@ function Face(props: { action: Action }) {
         {props.action.label}
       </Text>
       <If when={platform.desktop ? props.action.keys : null}>{(keys) => <Keys keys={keys()} />}</If>
+      <If when={props.action.icon ? props.action.checked : null}>
+        <Icon name="check" class="size-4" />
+      </If>
       <If when={props.action.more}>
         <Icon name="chevron-right" class="size-3.5 tint-muted-foreground" />
       </If>
@@ -98,17 +101,16 @@ function Entries(props: { of: Entry[] }) {
             </Submenu>
           );
         }
+        const choice = action.checked !== undefined && !action.icon;
         return (
           <MenuItem
             class={ROW}
             disabled={action.disabled}
             destructive={action.danger}
             checked={action.checked}
-            role={action.checked === undefined ? undefined : "menuitemradio"}
+            role={action.checked === undefined ? undefined : choice ? "menuitemradio" : "menuitemcheckbox"}
             indicatorClass="w-4 opacity-0 checked:opacity-100"
-            indicator={
-              action.checked === undefined ? undefined : <Icon name="check" class="size-4" />
-            }
+            indicator={choice ? <Icon name="check" class="size-4" /> : undefined}
             onSelect={() => action.run?.()}
           >
             <Face action={action} />

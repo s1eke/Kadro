@@ -27,6 +27,8 @@ state:
   copied: Kopiert
   failed: Das ließ sich nicht öffnen
   loading: Wird geladen
+  forgetful: "Die Mediathek ließ sich nicht öffnen. Was du jetzt ansiehst, wird nicht gemerkt."
+  missing: "GStreamer fehlt ein Teil: %{name}. Videos laufen vielleicht nur mit 1× oder gar nicht."
   noStart: Kadro konnte nicht starten
   wait: Einen Moment …
 
@@ -39,6 +41,11 @@ nav:
   library: Mediathek
   playlists: Playlists
   settings: Einstellungen
+
+menu:
+  asks: "%{label} …"
+  file: Ablage
+  view: Darstellung
 
 library:
   begun: Weiterschauen
@@ -120,7 +127,7 @@ server:
   connect: Verbinden
   edit: Server bearbeiten
   note: Ein Cloud-Laufwerk oder NAS mit WebDAV.
-  notRemembered: "Hinzugefügt. Dieses Gerät hat keinen Schlüsselbund, das Passwort gilt bis zum Beenden."
+  notRemembered: "Dieses Gerät hat keinen Schlüsselbund, das Passwort gilt bis zum Beenden."
   remove: Server entfernen
   removeAsk: "„%{name}“ entfernen?"
   removeNote: Die Dateien darauf bleiben. Das hier gespeicherte Passwort wird gelöscht.

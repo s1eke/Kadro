@@ -27,6 +27,8 @@ state:
   copied: 已拷貝
   failed: 沒能開啟
   loading: 正在載入
+  forgetful: 片庫無法開啟，這次看過的內容不會被記住。
+  missing: "缺少 GStreamer 元件 %{name}，影片可能只能以 1× 播放，或無法播放。"
   noStart: Kadro 無法啟動
   wait: 請稍候…
 
@@ -39,6 +41,11 @@ nav:
   library: 片庫
   playlists: 播放清單
   settings: 設定
+
+menu:
+  asks: "%{label}…"
+  file: 檔案
+  view: 顯示方式
 
 library:
   begun: 繼續觀看
@@ -120,7 +127,7 @@ server:
   connect: 連線
   edit: 修改伺服器
   note: 支援 WebDAV 的雲端硬碟或 NAS。
-  notRemembered: 已新增。這台裝置沒有鑰匙圈，密碼只在這次執行期間有效。
+  notRemembered: 這台裝置沒有鑰匙圈，密碼只在這次執行期間有效。
   remove: 移除伺服器
   removeAsk: "要移除「%{name}」嗎？"
   removeNote: 伺服器上的檔案不受影響，存在這裡的密碼會刪除。

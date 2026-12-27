@@ -32,7 +32,7 @@ import { Failed } from "../ui/state";
 import { say } from "../ui/toast";
 import { BOTTOM, fade, LowerBand, type PlayerParts, ThumbControls, TOP, UpperBand } from "./Controls";
 import { CueLayer } from "./Cues";
-import { createCommands } from "./commands";
+import { createCommands, inPlayer } from "./commands";
 import { FilmFacts } from "./FilmFacts";
 import { KEYS } from "./keys";
 import { fitted } from "./picture";
@@ -57,7 +57,11 @@ export function PlayerPage() {
       }
     }
   }
-  cleanup(() => stage.setFull(false));
+  queueMicrotask(() => inPlayer.set(commands));
+  cleanup(() => {
+    queueMicrotask(() => inPlayer() === commands && inPlayer.set(null));
+    stage.setFull(false);
+  });
   useMediaKeys(session);
 
   // Where it goes on, and the way back to the start.
@@ -218,7 +222,11 @@ function Centre(props: PlayerParts) {
             <Failed error={{ code: code() }} onRetry={session.retry}>
               <If when={code() === "unauthorized" || code() === "certificate" ? server() : null}>
                 {(server) => (
-                  <Button text={t("server.edit")} icon="server" onPress={() => serverAsk.set({ server: server() })} />
+                  <Button
+                    text={t("server.edit")}
+                    icon="server"
+                    onPress={() => serverAsk.set({ server: server(), then: session.retry })}
+                  />
                 )}
               </If>
               <If when={following()}>

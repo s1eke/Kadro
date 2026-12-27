@@ -21,9 +21,9 @@ export function timecode(seconds: number | null | undefined): string {
   return parts.map((part) => String(part).padStart(2, "0")).join(":");
 }
 
-/** `52 秒`, `23 分钟`, `1 小时 12 分钟`: a length to plan with. */
+/** `52 秒`, `23 分钟`, `1 小时 12 分钟`: a length to plan with. Seconds are those of `clock`, which often stands beside it. */
 export function span(seconds: number): string {
-  if (seconds < 59.5) return t("span.seconds", { seconds: Math.max(1, Math.round(seconds)) });
+  if (seconds < 60) return t("span.seconds", { seconds: Math.max(1, Math.floor(seconds)) });
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) return t("span.minutes", { minutes });
   const hours = Math.floor(minutes / 60);

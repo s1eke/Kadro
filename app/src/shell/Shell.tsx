@@ -15,6 +15,7 @@ import { addressAsk } from "../store/asks";
 import { addFolder, openFiles, pathsOf, playPaths } from "../store/open";
 import { Icon } from "../ui/icon";
 import { SURFACE } from "../ui/menu";
+import { useMenuBar } from "./menuBar";
 import { Sidebar } from "./Sidebar";
 import { Tabs } from "./Tabs";
 
@@ -25,6 +26,7 @@ export function Shell() {
   keymap.bind("mod+shift+o", () => void addFolder());
   keymap.bind("mod+u", () => addressAsk.set(true));
   keymap.bind("mod+,", () => open({ name: "settings" }));
+  useMenuBar();
   // Back leads to the library first, and out of the app from there.
   effect(() => {
     if (platform.os !== "android" || !atStart() || playerShown()) return;

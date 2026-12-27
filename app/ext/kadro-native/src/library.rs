@@ -17,8 +17,8 @@ pub struct Playlist {
     pub count: u32,
     /// In seconds, of the videos whose length is known.
     pub duration: f64,
-    /// Pictures of its first videos.
-    pub stills: Vec<String>,
+    /// The first three of its videos, for their pictures.
+    pub first: Vec<Media>,
 }
 
 /// A video in a playlist. The same one may be there twice.
@@ -142,13 +142,13 @@ impl Library {
         with(|core| {
             let lists = core.library.playlists()?.into_iter().map(|list| {
                 let items = core.library.playlist_items(list.id)?;
-                let stills = items.into_iter().filter_map(|item| item.media.still);
+                let first = items.into_iter().take(3);
                 Ok(Playlist {
                     id: list.id,
                     name: list.name,
                     count: list.count,
                     duration: list.duration,
-                    stills: stills.take(4).collect(),
+                    first: first.map(|item| item.media.into()).collect(),
                 })
             });
             lists.collect()
