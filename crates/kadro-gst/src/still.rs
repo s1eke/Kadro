@@ -7,7 +7,10 @@ use std::{
 
 use gst::prelude::*;
 
-use crate::engine;
+use crate::{
+    decoders::{self, Software},
+    engine,
+};
 
 /// How long a video may take to open, or to get to another place. A picture
 /// is not worth a longer wait.
@@ -60,6 +63,25 @@ impl Stills {
     /// Opens the video at `uri`. Its pictures are `width` wide, or as large
     /// as the video when `None`.
     pub fn open(uri: &str, width: Option<u32>) -> Result<Self, StillError> {
+        let stills = Self::build(uri, width)?;
+        let Err(error) = stills.start() else {
+            return Ok(stills);
+        };
+        // Where the graphics card fails, the processor may not.
+        let decoder = decoders::of(&stills.playbin);
+        if !matches!(error, StillError::Failed(_))
+            || !decoder.as_ref().is_some_and(decoders::is_hardware)
+        {
+            return Err(error);
+        }
+        drop(stills);
+        let _software = Software::hold();
+        let stills = Self::build(uri, width)?;
+        stills.start()?;
+        Ok(stills)
+    }
+
+    fn build(uri: &str, width: Option<u32>) -> Result<Self, StillError> {
         let size = match width {
             // The height follows from the picture's shape.
             Some(width) => format!(
@@ -88,14 +110,16 @@ impl Stills {
         engine::set_up_source(&playbin);
         let bus = playbin.bus().expect("a playbin has a bus");
         OPEN.fetch_add(1, Ordering::Relaxed);
-        let stills = Stills { playbin, sink, bus };
-        if stills.playbin.set_state(gst::State::Paused).is_err() {
+        Ok(Stills { playbin, sink, bus })
+    }
+
+    fn start(&self) -> Result<(), StillError> {
+        if self.playbin.set_state(gst::State::Paused).is_err() {
             // The bus knows more.
-            stills.settle()?;
+            self.settle()?;
             return Err(StillError::NoPicture);
         }
-        stills.settle()?;
-        Ok(stills)
+        self.settle()
     }
 
     /// The video's length in seconds.

@@ -1,5 +1,6 @@
 //! Plays a file the way NSH's `Video` does (`gtk::MediaFile` in a
-//! `gtk::Picture`), to try the backend without the app:
+//! `gtk::Picture`), to try the backend without the app, and tells what it is
+//! and which decoder it goes through:
 //!
 //! ```sh
 //! cargo run -p kadro-gst --example play -- video.mp4 1.5
@@ -45,5 +46,9 @@ fn main() {
     stream.connect_error_notify(|stream| eprintln!("error: {:?}", stream.error()));
     stream.play();
     window.present();
+    glib::timeout_add_seconds_local_once(2, move || match kadro_gst::facts(&source) {
+        Some(facts) => println!("{facts:#?}"),
+        None => println!("nothing plays"),
+    });
     main_loop.run();
 }

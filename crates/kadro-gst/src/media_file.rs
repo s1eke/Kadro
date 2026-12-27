@@ -9,7 +9,11 @@ use std::{
 use gst::prelude::*;
 use gtk::{gdk, gio, glib, prelude::*, subclass::prelude::*};
 
-use crate::engine::{Engine, Event};
+use crate::{
+    engine::{Engine, Event},
+    facts::Facts,
+    graphics,
+};
 
 /// The backend's name on GTK's extension point (`GTK_MEDIA=kadro` picks it).
 pub(crate) const EXTENSION: &str = "kadro";
@@ -26,6 +30,8 @@ mod imp {
         pub(super) engine: RefCell<Option<Rc<Engine>>>,
         /// What `gtk4paintablesink` draws the current frame with.
         pub(super) frame: RefCell<Option<gdk::Paintable>>,
+        /// The last picture of the decoder before, until the next has one.
+        held: RefCell<Option<gdk::Paintable>>,
         frame_handlers: RefCell<Vec<glib::SignalHandlerId>>,
         tick: RefCell<Option<glib::SourceId>>,
         audio: Cell<Option<(bool, f64)>>,
@@ -125,14 +131,14 @@ mod imp {
 
     impl PaintableImpl for MediaFile {
         fn snapshot(&self, snapshot: &gdk::Snapshot, width: f64, height: f64) {
-            if let Some(frame) = &*self.frame.borrow() {
-                frame.snapshot(snapshot, width, height);
+            if let Some(picture) = self.picture() {
+                picture.snapshot(snapshot, width, height);
             }
         }
 
         fn current_image(&self) -> gdk::Paintable {
-            match &*self.frame.borrow() {
-                Some(frame) => frame.current_image(),
+            match self.picture() {
+                Some(picture) => picture.current_image(),
                 None => gdk::Paintable::new_empty(0, 0),
             }
         }
@@ -142,24 +148,15 @@ mod imp {
         }
 
         fn intrinsic_width(&self) -> i32 {
-            self.frame
-                .borrow()
-                .as_ref()
-                .map_or(0, |frame| frame.intrinsic_width())
+            self.picture().map_or(0, |picture| picture.intrinsic_width())
         }
 
         fn intrinsic_height(&self) -> i32 {
-            self.frame
-                .borrow()
-                .as_ref()
-                .map_or(0, |frame| frame.intrinsic_height())
+            self.picture().map_or(0, |picture| picture.intrinsic_height())
         }
 
         fn intrinsic_aspect_ratio(&self) -> f64 {
-            self.frame
-                .borrow()
-                .as_ref()
-                .map_or(0.0, |frame| frame.intrinsic_aspect_ratio())
+            self.picture().map_or(0.0, |picture| picture.intrinsic_aspect_ratio())
         }
     }
 
@@ -169,18 +166,33 @@ mod imp {
             self.engine.borrow().clone()
         }
 
+        /// What there is to see.
+        fn picture(&self) -> Option<gdk::Paintable> {
+            self.held.borrow().clone().or_else(|| self.frame.borrow().clone())
+        }
+
         fn show(&self, frame: gdk::Paintable) {
             let stream = self.obj();
             let contents = stream.downgrade();
             let size = stream.downgrade();
             let handlers = vec![
-                frame.connect_invalidate_contents(move |_| {
-                    if let Some(stream) = contents.upgrade() {
-                        stream.invalidate_contents();
+                frame.connect_invalidate_contents(move |frame| {
+                    let Some(stream) = contents.upgrade() else {
+                        return;
+                    };
+                    let held = &stream.imp().held;
+                    if held.borrow().is_some() {
+                        if frame.intrinsic_width() == 0 {
+                            return;
+                        }
+                        held.take();
+                        stream.invalidate_size();
                     }
+                    stream.invalidate_contents();
                 }),
                 frame.connect_invalidate_size(move |_| {
-                    if let Some(stream) = size.upgrade() {
+                    let stream = size.upgrade();
+                    if let Some(stream) = stream.filter(|s| s.imp().held.borrow().is_none()) {
                         stream.invalidate_size();
                     }
                 }),
@@ -203,6 +215,13 @@ mod imp {
                     seekable,
                     duration.useconds() as i64,
                 ),
+                Event::Reopening => {
+                    // One that is held already is still the last there was.
+                    let picture = self.picture();
+                    if let Some(picture) = picture.filter(|picture| picture.intrinsic_width() > 0) {
+                        self.held.replace(Some(picture.current_image()));
+                    }
+                }
                 Event::Seeked => {
                     self.report_position();
                     if stream.is_seeking() {
@@ -267,7 +286,8 @@ mod imp {
                     frame.disconnect(handler);
                 }
             }
-            let still = self.frame.borrow().as_ref().map(|f| f.current_image());
+            let still = self.picture().map(|picture| picture.current_image());
+            self.held.take();
             self.frame.replace(still);
             drop(self.engine.take());
         }
@@ -295,6 +315,16 @@ impl MediaFile {
         self.imp().shut_down();
     }
 
+    pub(crate) fn choose_decoder(&self) {
+        if let Some(engine) = self.imp().engine() {
+            engine.choose_decoder();
+        }
+    }
+
+    pub(crate) fn facts(&self) -> Option<Facts> {
+        Some(self.imp().engine()?.facts())
+    }
+
     pub(crate) fn is_live(&self) -> bool {
         self.imp().engine.borrow().is_some()
     }
@@ -309,6 +339,7 @@ fn video_sink() -> Result<(gst::Element, gdk::Paintable), glib::BoolError> {
         .property::<Option<gdk::GLContext>>("gl-context")
         .is_some();
     if has_gl && gst::ElementFactory::find("glsinkbin").is_some() {
+        graphics::match_gtk(&sink);
         let bin = gst::ElementFactory::make("glsinkbin")
             .property("sink", &sink)
             .build()?;

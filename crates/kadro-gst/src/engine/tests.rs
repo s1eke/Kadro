@@ -2,8 +2,9 @@
 //! of the speakers is captured and measured.
 
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -15,48 +16,62 @@ const SAMPLE_RATE: usize = 48_000;
 /// Concert pitch, as the test clip plays it.
 const TONE: f64 = 440.0;
 
-/// A 20 s clip of a 440 Hz tone over a test picture, made once per run.
+/// A 20 s clip of a 440 Hz tone over a test picture.
 fn clip() -> &'static Path {
-    static CLIP: OnceLock<PathBuf> = OnceLock::new();
-    CLIP.get_or_init(|| {
-        gst::init().unwrap();
-        let path = std::env::temp_dir().join(format!("kadro-gst-{}.mkv", std::process::id()));
-        let pipeline = gst::parse::launch(&format!(
-            "matroskamux name=mux ! filesink location={} \
-             videotestsrc num-buffers=500 ! video/x-raw,width=160,height=90,framerate=25/1 \
-               ! vp8enc deadline=1 keyframe-max-dist=50 ! queue ! mux. \
-             audiotestsrc freq={TONE} num-buffers=960 samplesperbuffer=1000 \
-               ! audio/x-raw,rate={SAMPLE_RATE} ! audioconvert ! flacenc ! queue ! mux.",
-            path.display()
-        ))
-        .unwrap();
-        pipeline.set_state(gst::State::Playing).unwrap();
-        let done = pipeline.bus().unwrap().timed_pop_filtered(
-            gst::ClockTime::from_seconds(60),
-            &[gst::MessageType::Eos, gst::MessageType::Error],
-        );
-        pipeline.set_state(gst::State::Null).unwrap();
-        let done = done.expect("the clip is made in time");
-        assert_eq!(done.type_(), gst::MessageType::Eos, "{done:?}");
-        path
-    })
+    clip_of(160)
+}
+
+/// The clip with a picture this wide, made once per run.
+pub(super) fn clip_of(width: u32) -> &'static Path {
+    static CLIPS: Mutex<BTreeMap<u32, &'static Path>> = Mutex::new(BTreeMap::new());
+    let mut clips = CLIPS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    clips.entry(width).or_insert_with(|| Box::leak(make_clip(width).into_boxed_path()))
+}
+
+fn make_clip(width: u32) -> PathBuf {
+    gst::init().unwrap();
+    let name = format!("kadro-gst-{}-{width}.mkv", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    let pipeline = gst::parse::launch(&format!(
+        "matroskamux name=mux ! filesink location={} \
+         videotestsrc num-buffers=500 ! video/x-raw,width={width},height=90,framerate=25/1 \
+           ! vp8enc deadline=1 keyframe-max-dist=50 ! queue ! mux. \
+         audiotestsrc freq={TONE} num-buffers=960 samplesperbuffer=1000 \
+           ! audio/x-raw,rate={SAMPLE_RATE} ! audioconvert ! flacenc ! queue ! mux.",
+        path.display()
+    ))
+    .unwrap();
+    pipeline.set_state(gst::State::Playing).unwrap();
+    let done = pipeline.bus().unwrap().timed_pop_filtered(
+        gst::ClockTime::from_seconds(60),
+        &[gst::MessageType::Eos, gst::MessageType::Error],
+    );
+    pipeline.set_state(gst::State::Null).unwrap();
+    let done = done.expect("the clip is made in time");
+    assert_eq!(done.type_(), gst::MessageType::Eos, "{done:?}");
+    path
 }
 
 /// A stream under test: its engine, what it reported and what it played.
-struct Rig {
-    engine: Rc<Engine>,
-    events: Rc<RefCell<Vec<String>>>,
+pub(super) struct Rig {
+    pub(super) engine: Rc<Engine>,
+    pub(super) events: Rc<RefCell<Vec<String>>>,
     sound: Arc<Mutex<Vec<f32>>>,
     context: glib::MainContext,
 }
 
 /// Runs `body` with a stream of the clip, on a main loop of its own.
 fn with_rig(rate: f64, body: impl FnOnce(&Rig)) {
+    with_clip(clip(), rate, body);
+}
+
+/// The same with another clip.
+pub(super) fn with_clip(clip: &Path, rate: f64, body: impl FnOnce(&Rig)) {
     let context = glib::MainContext::new();
     let inner = context.clone();
     context
         .with_thread_default(|| {
-            let uri = glib::filename_to_uri(clip(), None).unwrap();
+            let uri = glib::filename_to_uri(clip, None).unwrap();
             let sound = Arc::new(Mutex::new(Vec::new()));
             let events = Rc::new(RefCell::new(Vec::new()));
             let video = gst::ElementFactory::make("fakesink")
@@ -107,7 +122,7 @@ fn recorder(sound: Arc<Mutex<Vec<f32>>>) -> gst_app::AppSink {
 
 impl Rig {
     /// Runs the main loop until `done`.
-    fn until(&self, what: &str, done: impl Fn() -> bool) {
+    pub(super) fn until(&self, what: &str, done: impl Fn() -> bool) {
         let start = Instant::now();
         while !done() {
             assert!(start.elapsed() < Duration::from_secs(20), "waiting: {what}");
@@ -116,18 +131,18 @@ impl Rig {
         }
     }
 
-    fn run_for(&self, time: Duration) {
+    pub(super) fn run_for(&self, time: Duration) {
         let end = Instant::now() + time;
         self.until("time to pass", || Instant::now() >= end);
     }
 
-    fn settle(&self) {
+    pub(super) fn settle(&self) {
         self.until("the seek", || self.engine.seeking.get().is_none());
     }
 
     /// Plays on for a while: the speed playback had, the pitch heard, and how
     /// much sound came out per second.
-    fn listen(&self) -> Heard {
+    pub(super) fn listen(&self) -> Heard {
         self.run_for(Duration::from_millis(300));
         self.sound.lock().unwrap().clear();
         let (from, start) = (self.engine.position(), Instant::now());
@@ -143,10 +158,22 @@ impl Rig {
 }
 
 #[derive(Debug)]
-struct Heard {
+pub(super) struct Heard {
     speed: f64,
     pitch: f64,
     sound_per_second: f64,
+}
+
+impl Heard {
+    /// It played at `rate`, and sounded as it does at any speed.
+    pub(super) fn assert_at(&self, rate: f64) {
+        assert!(near(self.speed, rate, 0.03), "{rate}×: {self:?}");
+        assert!(near(self.pitch, TONE, 0.01), "{rate}×: {self:?}");
+        // As much sound as time: stretched, neither dropped nor piled up. It
+        // comes in blocks, up to 0.2 s long at 0.5×, and the last one may fall
+        // outside the time measured.
+        assert!(near(self.sound_per_second, 1.0, 0.15), "{rate}×: {self:?}");
+    }
 }
 
 /// The frequency of a tone, from where it crosses zero upwards.
@@ -177,13 +204,7 @@ fn every_speed_keeps_the_pitch() {
             rig.engine.seek(gst::ClockTime::from_seconds(2));
             rig.engine.set_rate(rate);
             rig.settle();
-            let heard = rig.listen();
-            assert!(near(heard.speed, rate, 0.03), "{rate}×: {heard:?}");
-            assert!(near(heard.pitch, TONE, 0.01), "{rate}×: {heard:?}");
-            // As much sound as time: stretched, neither dropped nor piled up.
-            // It comes in blocks, up to 0.2 s long at 0.5×, and the last one
-            // may fall outside the time measured.
-            assert!(near(heard.sound_per_second, 1.0, 0.15), "{rate}×: {heard:?}");
+            rig.listen().assert_at(rate);
         }
     });
 }
@@ -193,9 +214,7 @@ fn a_speed_chosen_before_opening_holds_from_the_start() {
     with_rig(2.0, |rig| {
         rig.engine.play();
         rig.settle();
-        let heard = rig.listen();
-        assert!(near(heard.speed, 2.0, 0.03), "{heard:?}");
-        assert!(near(heard.pitch, TONE, 0.01), "{heard:?}");
+        rig.listen().assert_at(2.0);
     });
 }
 
@@ -222,9 +241,38 @@ fn a_speed_chosen_while_paused_waits_for_play() {
         assert!(rig.engine.seeking.get().is_none());
         rig.engine.play();
         rig.settle();
-        let heard = rig.listen();
-        assert!(near(heard.speed, 2.0, 0.03), "{heard:?}");
+        rig.listen().assert_at(2.0);
     });
+}
+
+#[test]
+fn one_sent_somewhere_as_it_opens_starts_there_at_its_speed() {
+    let context = glib::MainContext::new();
+    context
+        .with_thread_default(|| {
+            let uri = glib::filename_to_uri(clip(), None).unwrap();
+            let sink = || gst::ElementFactory::make("fakesink").property("sync", true).build();
+            let opened: Rc<RefCell<Weak<Engine>>> = Rc::default();
+            let sent = opened.clone();
+            let (video, audio) = (sink().unwrap(), sink().unwrap());
+            let engine = Engine::open(&uri, &video, Some(&audio), 2.0, move |event| {
+                // As an app does that goes on where it was left.
+                if let (Event::Prepared { .. }, Some(engine)) = (event, sent.borrow().upgrade()) {
+                    engine.seek(gst::ClockTime::from_seconds(8));
+                }
+            })
+            .unwrap();
+            opened.replace(Rc::downgrade(&engine));
+            engine.play();
+            let start = Instant::now();
+            while !engine.prepared.get() || engine.seeking.get().is_some() {
+                assert!(start.elapsed() < Duration::from_secs(20));
+                context.iteration(false);
+            }
+            assert!(engine.position() >= gst::ClockTime::from_seconds(8));
+            assert_eq!(engine.applied.get(), 2.0);
+        })
+        .unwrap();
 }
 
 #[test]

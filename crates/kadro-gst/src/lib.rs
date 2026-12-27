@@ -12,6 +12,10 @@
 //! - seeks that replace each other while one is under way, so dragging the
 //!   seek bar never queues up work;
 //! - loopback streams that never go through a system HTTP proxy;
+//! - frames that stay on the graphics card from its decoder to the window, a
+//!   switch for that decoder ([`set_hardware_decoding`]), and the processor
+//!   going on in its place when it fails;
+//! - what a stream is and how it is played ([`facts`](fn@facts));
 //! - [`release`], which frees a decoder NSH keeps alive on purpose (it leaks
 //!   the stream object on Wayland with GTK before 4.24.2).
 //!
@@ -21,7 +25,10 @@
 
 #![cfg(target_os = "linux")]
 
+mod decoders;
 mod engine;
+mod facts;
+mod graphics;
 mod media_file;
 mod still;
 
@@ -30,6 +37,7 @@ use std::{cell::RefCell, collections::HashMap};
 use gtk::{gio, glib, prelude::*};
 
 pub use engine::{MAX_RATE, MIN_RATE};
+pub use facts::{Audio, Facts, Range, Video};
 use media_file::MediaFile;
 pub use still::{StillError, Stills};
 
@@ -83,7 +91,10 @@ thread_local! {
 /// which can take seconds: call it off the UI thread, then [`install`].
 pub fn prepare() -> Result<(), InstallError> {
     gst::init().map_err(InstallError::GStreamer)?;
-    if gst::ElementFactory::find("gtk4paintablesink").is_none() {
+    // Ours, also where the system has one: which formats it takes and how it
+    // draws them differs with its version. Only one that this process already
+    // loaded cannot be replaced.
+    if glib::Type::from_name("GstGtk4PaintableSink").is_none() {
         gstgtk4::plugin_register_static()
             .map_err(|_| InstallError::MissingElement("gtk4paintablesink"))?;
     }
@@ -92,6 +103,7 @@ pub fn prepare() -> Result<(), InstallError> {
             return Err(InstallError::MissingElement(name));
         }
     }
+    decoders::apply();
     Ok(())
 }
 
@@ -150,6 +162,28 @@ pub fn open_streams() -> usize {
             .filter(MediaFile::is_live)
             .count()
     })
+}
+
+/// Lets the graphics card decode video (it does, unless told otherwise), or
+/// leaves it all to the processor. Streams that are open go on where they are
+/// with the other decoder.
+///
+/// Call it on GTK's thread. It may come before [`prepare`].
+pub fn set_hardware_decoding(on: bool) {
+    if !decoders::set(on) {
+        return;
+    }
+    let open = STREAMS.with_borrow(|streams| {
+        streams.iter().filter_map(glib::WeakRef::upgrade).collect::<Vec<_>>()
+    });
+    for stream in open {
+        stream.choose_decoder();
+    }
+}
+
+/// What the stream playing `source` is and how it is played, if one does.
+pub fn facts(source: &str) -> Option<Facts> {
+    streams_of(&uri_of(source)).iter().find_map(MediaFile::facts)
 }
 
 /// The URI GTK gives the stream of `source`: NSH takes what has a scheme as a

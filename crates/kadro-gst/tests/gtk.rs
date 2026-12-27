@@ -49,6 +49,12 @@ fn make_clip(path: &Path) {
 
 #[test]
 fn gtk_plays_through_the_backend() {
+    // As NSH has it: under NVIDIA's driver GTK's Vulkan renderer is slow, and
+    // may crash for want of memory.
+    if Path::new("/proc/driver/nvidia/version").exists() {
+        // SAFETY: this is the only test, and nothing else runs yet.
+        unsafe { std::env::set_var("GSK_RENDERER", "ngl") };
+    }
     if gtk::init().is_err() {
         eprintln!("skipped: no display");
         return;
@@ -90,6 +96,27 @@ fn gtk_plays_through_the_backend() {
     run_for(Duration::from_millis(1000));
     let speed = (stream.timestamp() - from) as f64 / start.elapsed().as_micros() as f64;
     assert!((speed - 2.0).abs() < 0.15, "played at {speed}×");
+
+    // What it is and how it plays; and the processor takes over from the
+    // graphics card, where there is one, without the picture's going.
+    let facts = kadro_gst::facts(source).unwrap();
+    let video = facts.video.unwrap();
+    assert_eq!((video.codec.as_str(), video.width, video.height), ("VP8", 320, 180));
+    assert!(video.shown > 0 && !video.fell_back, "{video:?}");
+    assert_eq!(facts.audio, None);
+    let before = stream.timestamp();
+    kadro_gst::set_hardware_decoding(false);
+    assert_eq!(stream.intrinsic_width(), 320);
+    until("the processor", || {
+        let video = kadro_gst::facts(source).and_then(|facts| facts.video);
+        video.is_some_and(|video| !video.hardware && video.shown > 0)
+    });
+    assert!(stream.timestamp() >= before && stream.error().is_none());
+    kadro_gst::set_hardware_decoding(true);
+    until("the decoder there was", || {
+        let again = kadro_gst::facts(source).and_then(|facts| facts.video);
+        again.is_some_and(|again| again.decoder == video.decoder && again.shown > 0)
+    });
 
     // A seek ends, and says so to GTK.
     stream.pause();
