@@ -26,7 +26,7 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-use crate::{Error, Result, Role, Session};
+use crate::{Appetite, Error, Result, Role, Session};
 pub use tracks::Track;
 
 /// What a file says of itself, near its start or its end.
@@ -69,6 +69,16 @@ struct Found {
 const LARGEST: u64 = 64 * 1024 * 1024;
 
 impl Contents {
+    /// How much a player takes in at a time when this is what it plays, with
+    /// the sound that has the number `sound` among those in it.
+    pub fn appetite(&self, sound: usize) -> Appetite {
+        let mut sounds = self.tracks.iter().filter_map(|track| match track.kind {
+            tracks::Kind::Sound(sound) => Some(sound),
+            _ => None,
+        });
+        Appetite::new(sounds.nth(sound).and_then(|sound| sound.packet), self.frame_rate)
+    }
+
     /// Reads what the file `session` has open says. It is nothing when the
     /// container is none Kadro understands.
     pub async fn read(session: &Session) -> Result<Self> {
@@ -200,19 +210,19 @@ impl Index {
             .collect()
     }
 
-    /// Bytes a second of playing time, over the half minute from `time` on:
+    /// Bytes a second of playing time, over so many `seconds` from `time` on:
     /// an action scene takes several times what a quiet one does.
-    pub fn bitrate(&self, time: f64) -> f64 {
+    pub fn bitrate(&self, time: f64, seconds: f64) -> f64 {
         let average = self.size as f64 / self.duration;
         if !self.is_exact() {
             return average;
         }
         let from = self.point(time);
-        let to = self.point((time + 30.0).min(self.duration));
-        if to.time - from.time < 5.0 {
+        let end = (time + seconds).min(self.duration);
+        if end - from.time <= seconds / 6.0 {
             return average;
         }
-        (to.pos - from.pos) as f64 / (to.time - from.time)
+        (self.place_of(end) - from.pos) as f64 / (end - from.time)
     }
 
     pub fn points(&self) -> &[Point] {
@@ -406,11 +416,15 @@ mod tests {
     #[test]
     fn knows_the_bitrate_of_a_scene() {
         let index = index();
-        // 5000 bytes in the first 20 seconds, 1000 in the next 40.
-        assert_eq!(index.bitrate(0.0), 250.0);
-        assert_eq!(index.bitrate(35.0), 25.0);
-        // Too near the end to tell: the average.
-        assert_eq!(index.bitrate(98.0), 101.0);
+        // 1000 bytes in the first 10 seconds, 4000 in the next, then 1000 in
+        // 40.
+        assert_eq!(index.bitrate(0.0, 5.0), 100.0);
+        assert_eq!(index.bitrate(0.0, 20.0), 250.0);
+        assert_eq!(index.bitrate(35.0, 20.0), 25.0);
+        // It ends there.
+        assert_eq!(index.bitrate(98.0, 20.0), 100.0);
+        // Too short to tell: the average.
+        assert_eq!(index.bitrate(20.0, 0.0), 101.0);
     }
 
     #[test]
@@ -420,7 +434,7 @@ mod tests {
         assert_eq!(index.point(25.0).pos, 250);
         assert_eq!(index.point(500.0).pos, 1000);
         assert_eq!(index.time_at(500), 50.0);
-        assert_eq!(index.bitrate(50.0), 10.0);
+        assert_eq!(index.bitrate(50.0, 20.0), 10.0);
     }
 
     /// An MP4 box, or an AVI chunk without its padding.

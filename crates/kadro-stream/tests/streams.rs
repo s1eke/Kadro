@@ -396,7 +396,7 @@ async fn goes_to_the_keyframe_where_the_rest_would_take_long() {
     let folder = tempdir().unwrap();
     write(&folder, "a.mp4", &film(120, 10, 20_000));
     let slow = Conditions {
-        total: Some(1_000_000),
+        total: Some(1_200_000),
         ..Conditions::default()
     };
     let origin = Origin::start(Files::Folder(folder.path().to_owned()), slow).await;

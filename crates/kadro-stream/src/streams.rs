@@ -7,7 +7,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -21,7 +21,7 @@ use tokio::{
 use crate::{
     Config, Contents, Descriptor, Disk, Error, Goal, HttpFile, Index, Opening, Pace, Result, Role,
     Session,
-    descriptor::{BEYOND, GULP, start},
+    descriptor::{BEYOND, start},
     index::texts::{Reading, Said, Subtitle},
     server::{Address, Server},
     source::{FileInfo, RemoteFile},
@@ -30,6 +30,8 @@ use crate::{
 /// The seconds after the place aimed at that are fetched with it: enough for
 /// a player to start on.
 const AIM: f64 = 2.0;
+/// The seconds of film that tell how much it uses up a second.
+const AHEAD: f64 = 30.0;
 /// How many seconds after a keyframe a player can begin and still have
 /// picture and sound together.
 const CLOSE: f64 = 1.0;
@@ -69,6 +71,8 @@ struct Stream {
     begun: AtomicBool,
     /// How fast it is played.
     rate: Mutex<f64>,
+    /// Which of its sounds is heard.
+    sound: AtomicUsize,
     /// What the file says of itself, once that was read.
     contents: SetOnce<Contents>,
     /// Made up from the length the player tells, while there is no other.
@@ -217,6 +221,7 @@ impl Streams {
             turns: AtomicU32::new(0),
             begun: AtomicBool::new(false),
             rate: Mutex::new(1.0),
+            sound: AtomicUsize::new(0),
             contents: SetOnce::new(),
             even: Mutex::default(),
             readings: Default::default(),
@@ -259,18 +264,22 @@ impl Streams {
             return;
         };
         stream.begun.store(true, Ordering::Relaxed);
-        if playing.duration > 0.0 && stream.exact().is_none() {
-            *stream.even.lock().unwrap() = Some(Index::even(playing.duration, session.size()));
-        }
-        let rate = playing.rate.max(SLOWEST);
-        *stream.rate.lock().unwrap() = rate;
-        let bitrate = stream.with_index(|index| index.bitrate(playing.time));
-        if let Some(bitrate) = bitrate {
-            session.set_pace(Pace { bitrate, rate });
+        stream.lasts(playing.duration);
+        *stream.rate.lock().unwrap() = playing.rate.max(SLOWEST);
+        if let Some(pace) = stream.with_index(|index| stream.pace(index, playing.time)) {
+            session.set_pace(pace);
         }
         // A guess would be worse than what it reads.
         if let Some(index) = stream.exact() {
             session.is_at(index.point(playing.time).pos);
+        }
+    }
+
+    /// The player plays the sound with this number among those in the file: how
+    /// much it takes in at a time depends on it. The first, until this is told.
+    pub fn hears(&self, id: u32, sound: usize) {
+        if let Some(stream) = self.stream(id) {
+            stream.sound.store(sound, Ordering::Relaxed);
         }
     }
 
@@ -282,6 +291,14 @@ impl Streams {
         };
         if let Some(session) = &stream.session {
             session.aim(time.and_then(|time| stream.needed_at(time, AIM)));
+        }
+    }
+
+    /// The file plays for `duration` seconds, as far as is known: it may not
+    /// say so itself.
+    pub fn lasts(&self, id: u32, duration: f64) {
+        if let Some(stream) = self.stream(id) {
+            stream.lasts(duration);
         }
     }
 
@@ -386,7 +403,7 @@ impl Streams {
             return Some(Progress::default());
         };
         let status = session.status();
-        let bitrate = stream.with_index(|index| index.bitrate(time));
+        let bitrate = stream.with_index(|index| index.bitrate(time, AHEAD));
         Some(Progress {
             buffered: stream
                 .with_index(|index| index.times(&status.buffered))
@@ -455,6 +472,12 @@ impl Stream {
         self.contents.get()?.index.as_ref()
     }
 
+    fn lasts(&self, duration: f64) {
+        if let Some(session) = self.session.as_ref().filter(|_| duration > 0.0 && self.exact().is_none()) {
+            *self.even.lock().unwrap() = Some(Index::even(duration, session.size()));
+        }
+    }
+
     fn go(&self, time: f64) {
         let place = self.session.as_ref().zip(self.needed_at(time, AIM));
         let Some((session, range)) = place else {
@@ -468,9 +491,11 @@ impl Stream {
 
     /// How fast the player uses the file up at `time`.
     fn pace(&self, index: &Index, time: f64) -> Pace {
+        let sound = self.sound.load(Ordering::Relaxed);
         Pace {
-            bitrate: index.bitrate(time),
+            bitrate: index.bitrate(time, AHEAD),
             rate: *self.rate.lock().unwrap(),
+            appetite: self.contents.get().map(|contents| contents.appetite(sound)).unwrap_or_default(),
         }
     }
 
@@ -478,7 +503,10 @@ impl Stream {
     /// it has shown itself so far.
     fn goal(&self, time: f64) -> Option<Goal> {
         let (session, index) = self.session.as_ref().zip(self.exact())?;
-        let start = start(session, self.pace(index, time));
+        let mut pace = self.pace(index, time);
+        // What comes in the next seconds is all that matters here.
+        pace.bitrate = index.bitrate(time, pace.appetite.soon());
+        let start = start(session, pace);
         // At a keyframe it waits for what it needs by itself. Further on it
         // would begin with the sound, and skip the picture until that has
         // caught up.
@@ -489,7 +517,7 @@ impl Stream {
         if !self.begun.load(Ordering::Relaxed) {
             // While it opens the file it takes in the beginning, wherever it
             // is sent, and the system reads far ahead of it.
-            let first = index.stretch(0.0, GULP);
+            let first = index.stretch(0.0, pace.appetite.first());
             ranges.insert(0, first.start..first.end + 5 * BEYOND);
         }
         Some(Goal {

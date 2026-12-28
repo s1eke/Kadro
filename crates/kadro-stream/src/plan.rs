@@ -71,6 +71,8 @@ impl Default for Link {
     }
 }
 
+/// The seconds one connection works for a stretch right in front of a player.
+const SIDE_BY_SIDE: f64 = 0.25;
 /// The longest stretch asked for in one request.
 const LONGEST: f64 = 16.0 * 1024.0 * 1024.0;
 
@@ -81,6 +83,12 @@ impl Link {
         let seconds = seconds.max(self.delay.as_secs_f64() * 2.5);
         let bytes = (self.speed * seconds).min(LONGEST);
         ((bytes / BLOCK as f64) as u32).max(1)
+    }
+
+    /// The bytes in one of the stretches right in front of a player, of which
+    /// every connection brings one.
+    pub fn stretch(&self) -> f64 {
+        f64::from(self.stripe(SIDE_BY_SIDE)) * BLOCK as f64
     }
 
     /// How far a connection of that `speed` may be behind a waiting player
@@ -106,7 +114,7 @@ pub fn share(window: &Window, start: u32, link: &Link) -> u32 {
         // Several requests are answered side by side, but read in order: the
         // shorter they are, the sooner there is no gap at the front. A player
         // that has just begun takes in the next seconds all at once.
-        Need::Waiting | Need::Soon => link.stripe(0.25),
+        Need::Waiting | Need::Soon => link.stripe(SIDE_BY_SIDE),
         // The picture moves on when all of it is there: divided evenly, that
         // takes one round trip.
         Need::Goal | Need::Aim => window.blocks.len().div_ceil(link.connections) as u32,

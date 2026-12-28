@@ -183,7 +183,7 @@ export function createSession(shown: () => boolean) {
       }
       start = place;
       const usual = settings.keepSpeed() ? (media.rate ?? 1) : 1;
-      if (ready.cached) Player.go(ready.id, start, usual);
+      if (ready.cached) Player.go(ready.id, start, usual, media.duration ?? duration());
       if (playerIsOurs) Player.setRate(ready.src, usual);
       // Kadro's own backend can be told before it opens it, and takes no sound that nothing decodes. Android's
       // player tries the first, whatever it is, and has none at all if that fails.
@@ -399,7 +399,8 @@ export function createSession(shown: () => boolean) {
     const wanted = speed();
     if (!now_) return;
     if (playerIsOurs) Player.setRate(now_.src, wanted);
-    untracked(tellCore);
+    // Before it has opened the film, the player is nowhere.
+    untracked(() => loaded() && tellCore());
   });
   effect(() => System.keepAwake(playing() && !ended() && !failure()));
   effect(() => {
@@ -456,7 +457,7 @@ export function createSession(shown: () => boolean) {
       tell(target);
     });
     sent = { to: target, was, until: performance.now() + (now_.remote ? 30_000 : 3000) };
-    if (now_.cached) Player.go(now_.id, target, speed());
+    if (now_.cached) Player.go(now_.id, target, speed(), duration());
     video?.seek(target);
   }
 

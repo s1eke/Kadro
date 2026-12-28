@@ -1,5 +1,6 @@
 //! Android's player, as far as the file it plays is concerned. Its habits
-//! were measured (API 36): what it reads when, and what comes of a wait.
+//! were measured (API 30 and 36): what it reads when, and what comes of a
+//! wait.
 
 // Every test file takes what it needs of this.
 #![allow(dead_code)]
@@ -13,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use kadro_stream::{Descriptor, Goal, Pace, Playing, Role, Session, Streams};
+use kadro_stream::{Appetite, Descriptor, Goal, Pace, Playing, Role, Session, Streams};
 use tokio::{
     sync::{mpsc, watch},
     task::JoinHandle,
@@ -25,19 +26,15 @@ use crate::read;
 /// What the system asks for at a time.
 const PART: u64 = 128 * 1024;
 
-/// Milliseconds of film in a picture, and in a piece of sound.
+/// Milliseconds of film in a picture.
 const PICTURE: u64 = 40;
-const SOUND: u64 = 21;
-/// How many of them it takes in at a time.
+/// How many of them it takes in at a time, and how many packets of sound.
 const PICTURES: u64 = 8;
-const SOUNDS: u64 = 64;
+const PACKETS: u64 = 64;
 /// It takes in more pictures when less than this is left.
 const PICTURES_LEFT: u64 = 200;
-/// How much more it has of the sound, on its way to the loudspeaker, once it
-/// was filled up.
-const SOUND_FULL: u64 = 1400;
-/// From having what it begins with to the first sound.
-const BEGINS: Duration = Duration::from_millis(250);
+/// From having what it begins with to the first sound, at the least.
+const BEGINS: Duration = Duration::from_millis(170);
 
 /// A film, and how it is played.
 #[derive(Clone, Copy, Debug)]
@@ -49,6 +46,8 @@ pub struct Film {
     pub begins_at: u64,
     /// Where the sound is, when it is not next to the picture.
     pub sound_at: Option<u64>,
+    /// Milliseconds of film in a packet of sound.
+    pub packet: u64,
 }
 
 impl Film {
@@ -59,13 +58,14 @@ impl Film {
             rate: 1.0,
             begins_at: 0,
             sound_at: None,
+            packet: 21,
         }
     }
 
     pub fn pace(&self) -> Pace {
         Pace {
-            bitrate: self.bitrate as f64,
-            rate: self.rate,
+            appetite: Appetite::new(Some(Duration::from_millis(self.packet)), None),
+            ..Pace::new(self.bitrate as f64, self.rate)
         }
     }
 
@@ -190,12 +190,16 @@ impl Player {
             let (mut file, film) = (self.file.clone(), self.film);
             let (clock, picture, sound) = (clock.clone(), picture.clone(), sound.clone());
             async move {
-                let mut filling = false;
+                // How often it is to take in sound.
+                let mut turns = 1;
                 loop {
                     let now = clock.load(Relaxed);
                     let (pictures, sounds) = (picture.load(Relaxed), sound.load(Relaxed));
-                    let more = if filling { SOUND_FULL } else { 0 };
-                    filling = sounds < now + film.sound_left() + more;
+                    if turns == 0 && sounds < now + film.sound_left() {
+                        // While it takes in some, the last of what it had is
+                        // used up: it wants more again.
+                        turns = 2;
+                    }
                     if pictures < now + PICTURES_LEFT {
                         for n in 0..PICTURES {
                             let time = pictures + n * PICTURE;
@@ -203,11 +207,12 @@ impl Player {
                             file.touch(film.picture(time), len).await;
                             picture.store(time + PICTURE, Relaxed);
                         }
-                    } else if filling {
-                        for n in 0..SOUNDS {
-                            let time = sounds + n * SOUND;
+                    } else if turns > 0 {
+                        turns -= 1;
+                        for n in 0..PACKETS {
+                            let time = sounds + n * film.packet;
                             file.touch(film.sound(time), 4096).await;
-                            sound.store(time + SOUND, Relaxed);
+                            sound.store(time + film.packet, Relaxed);
                         }
                     } else {
                         sleep(Duration::from_millis(5)).await;
@@ -218,7 +223,7 @@ impl Player {
 
         // It begins once it has taken in some of both, and is not paused.
         let asked = Instant::now();
-        while sound.load(Relaxed) < start + SOUNDS * SOUND || *self.held.borrow() {
+        while sound.load(Relaxed) < start + PACKETS * self.film.packet || *self.held.borrow() {
             sleep(Duration::from_millis(5)).await;
         }
         sleep(BEGINS).await;

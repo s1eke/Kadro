@@ -4,6 +4,8 @@
 //! The system's players keep what they cannot play to themselves, some as if
 //! it were not there. And not every system says what it plays.
 
+use std::time::Duration;
+
 pub use super::texts::{Coding, Subtitle};
 
 /// One of the tracks of a file.
@@ -44,6 +46,8 @@ pub struct Sound {
     pub channels: u32,
     /// Samples a second.
     pub sample_rate: u32,
+    /// How long one of its packets plays, when that is known.
+    pub packet: Option<Duration>,
 }
 
 /// The first track with a picture, and what is in it.
@@ -202,6 +206,26 @@ pub(super) fn bits(format: &str, setup: &[u8]) -> Option<u32> {
     }
 }
 
+/// How long a packet of sound plays in `format`, by what its decoder is set up
+/// with.
+pub(super) fn packet(format: &str, sample_rate: u32, setup: &[u8]) -> Option<Duration> {
+    let samples = match format {
+        "AAC" | "Vorbis" => 1024,
+        "MP3" if sample_rate <= 24_000 => 576,
+        "MP3" | "MP2" => 1152,
+        "AC-3" | "E-AC-3" => 1536,
+        "DTS" | "DTS-HD" => 512,
+        // `STREAMINFO`, behind the mark and a header of four bytes: the size of
+        // the smallest block, and of the largest.
+        "FLAC" => u32::from(u16::from_be_bytes(*setup.get(10..12)?.first_chunk()?)),
+        "ALAC" => 4096,
+        "Opus" => return Some(Duration::from_millis(20)),
+        _ => return None,
+    };
+    (samples > 0 && sample_rate > 0)
+        .then(|| Duration::from_secs_f64(f64::from(samples) / f64::from(sample_rate)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,6 +257,18 @@ mod tests {
         assert_eq!(bits("AV1", &[0x81, 0x08, 0x0c]), Some(8));
         assert_eq!(bits("AV1", &[0x81, 0x08, 0x4c]), Some(10));
         assert_eq!(bits("VP9", &[]), None);
+    }
+
+    #[test]
+    fn knows_how_long_a_packet_plays() {
+        let ms = |format, rate, setup: &[u8]| packet(format, rate, setup).map(|time| time.as_millis());
+        assert_eq!(ms("AAC", 48_000, &[]), Some(21));
+        assert_eq!(ms("MP3", 44_100, &[]), Some(26));
+        assert_eq!(ms("MP3", 22_050, &[]), Some(26));
+        assert_eq!(ms("FLAC", 48_000, b"fLaC\0\0\0\x22\x10\0\x12\0"), Some(96));
+        assert_eq!(ms("FLAC", 48_000, b"fLaC"), None);
+        assert_eq!(ms("AC-3", 0, &[]), None);
+        assert_eq!(ms("PCM", 48_000, &[]), None);
     }
 
     #[test]

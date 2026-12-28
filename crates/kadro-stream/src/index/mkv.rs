@@ -2,7 +2,7 @@
 
 pub(super) mod blocks;
 
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 
 use self::blocks::{Blocks, Packing};
 use super::{
@@ -415,9 +415,14 @@ fn track(entry: &[u8]) -> Option<Track> {
         }
         2 => {
             let audio = find(entry, AUDIO).unwrap_or_default();
+            let sample_rate = find(audio, SAMPLE_RATE).and_then(float).unwrap_or(8000.0) as u32;
+            let packet = find(entry, DEFAULT_DURATION).map(number).filter(|time| *time > 0);
             Kind::Sound(Sound {
                 channels: whole(audio, CHANNELS).unwrap_or(1),
-                sample_rate: find(audio, SAMPLE_RATE).and_then(float).unwrap_or(8000.0) as u32,
+                sample_rate,
+                packet: packet
+                    .map(Duration::from_nanos)
+                    .or_else(|| tracks::packet(&format, sample_rate, setup)),
             })
         }
         17 => Kind::Subtitle(subtitle(entry, &codec, setup)?),
@@ -624,7 +629,10 @@ mod tests {
         let picture = |width, height, bits, transfer| {
             Kind::Picture(Picture { width, height, bits, transfer })
         };
-        let sound = |channels, sample_rate| Kind::Sound(Sound { channels, sample_rate });
+        let sound = |channels, sample_rate, samples: u32| {
+            let packet = f64::from(samples) / f64::from(sample_rate);
+            Kind::Sound(Sound { channels, sample_rate, packet: Some(Duration::from_secs_f64(packet)) })
+        };
         let texts = Subtitle {
             setup: b"[Script Info]"[..].into(),
             forced: true,
@@ -636,8 +644,8 @@ mod tests {
             [
                 track("H.265", None, None, picture(3840, 2160, Some(10), Some(16))),
                 track("Xvid", None, None, picture(256, 200, None, None)),
-                track("DTS", Some("ja"), None, sound(6, 48_000)),
-                track("AAC", Some("zh-Hant"), Some("评论音轨"), sound(2, 44_100)),
+                track("DTS", Some("ja"), None, sound(6, 48_000, 512)),
+                track("AAC", Some("zh-Hant"), Some("评论音轨"), sound(2, 44_100, 1024)),
                 track("ASS", None, None, Kind::Subtitle(texts)),
             ]
         );

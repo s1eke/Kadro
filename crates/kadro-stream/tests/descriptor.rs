@@ -74,10 +74,7 @@ fn pausing(range: Range<u64>) -> Option<Goal> {
 
 /// A film of `bitrate` bytes a second, played as it is meant to be.
 fn pace(bitrate: u64) -> Pace {
-    Pace {
-        bitrate: bitrate as f64,
-        rate: 1.0,
-    }
+    Pace::new(bitrate as f64, 1.0)
 }
 
 /// Reads `len` bytes at `pos` and checks them. Tells how long it took.
@@ -169,8 +166,8 @@ async fn has_a_player_pause_before_it_runs_dry() {
     assert!(done.pauses.iter().all(|pause| *pause > Duration::from_millis(500)), "{done:?}");
     assert!(done.frozen + done.silent < Duration::from_millis(200), "{done:?}");
     // The line brings 17 seconds of film. It may just have filled up, with
-    // five of them.
-    assert!(done.seconds > 11.0, "{done:?}");
+    // six of them.
+    assert!(done.seconds > 10.0, "{done:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -210,14 +207,10 @@ fn far(total: u64) -> Conditions {
     }
 }
 
-/// Has a film of 3 Mbit/s played, sends the player elsewhere again and again,
-/// and tells what came of it each time.
-async fn drags(rate: f64, total: u64) -> Vec<Played> {
-    let film = Film {
-        rate,
-        ..Film::new(390_000)
-    };
-    let (_origin, session) = open(1000 * MIB, far(total)).await;
+/// Has a film played, sends the player elsewhere again and again, and tells
+/// what came of it each time.
+async fn drags(film: Film, line: Conditions) -> Vec<Played> {
+    let (_origin, session) = open(1000 * MIB, line).await;
     let mut player = Player::new(&session, film);
     // Long enough to know the line.
     player.play(0.0, Duration::from_secs(4)).await;
@@ -232,14 +225,27 @@ async fn drags(rate: f64, total: u64) -> Vec<Played> {
 /// Begins soon after every drag, and then plays without a stop.
 #[tokio::test(flavor = "multi_thread")]
 async fn plays_on_soon_wherever_it_is_sent() {
-    // The speed, the line, and how long it may take to begin.
-    let lines = [(1.0, 1_300_000, 1600), (1.0, 2_000_000, 1200), (3.0, 2_400_000, 1600)];
-    let lines = lines.map(|(rate, total, most)| (tokio::spawn(drags(rate, total)), rate, most));
-    for (drags, rate, most) in lines {
+    let usual = Film::new(390_000);
+    let faster = Film { rate: 3.0, ..usual };
+    // A second and a half of MP3 is less than what is taken in at a time.
+    let mp3 = Film { packet: 26, ..Film::new(506_000) };
+    let limited = Conditions {
+        per_connection: Some(500_000),
+        ..far(1_100_000)
+    };
+    // The film, the line, and how long it may take to begin.
+    let lines = [
+        (usual, far(1_300_000), 1600),
+        (usual, far(2_000_000), 1200),
+        (faster, far(2_400_000), 1600),
+        (mp3, limited, 3000),
+    ];
+    let lines = lines.map(|(film, line, most)| (tokio::spawn(drags(film, line)), film, most));
+    for (drags, film, most) in lines {
         for done in drags.await.unwrap() {
-            assert!(done.begun < Duration::from_millis(most), "{rate}×: {done:?}");
-            assert!(done.pauses.is_empty(), "{rate}×: {done:?}");
-            assert!(done.frozen + done.silent < Duration::from_millis(100), "{rate}×: {done:?}");
+            assert!(done.begun < Duration::from_millis(most), "{film:?}: {done:?}");
+            assert!(done.pauses.is_empty(), "{film:?}: {done:?}");
+            assert!(done.frozen + done.silent < Duration::from_millis(100), "{film:?}: {done:?}");
         }
     }
 }
@@ -320,6 +326,30 @@ async fn a_player_sent_elsewhere_waits_for_what_it_needs() {
     // Back where everything is: no pause at all.
     session.go(0..64 * KIB, pausing(0..64 * KIB));
     assert!(!held.has_changed().unwrap());
+}
+
+/// What a player sent elsewhere is still reading comes in one piece, however
+/// little of it there is at a time.
+#[tokio::test(flavor = "multi_thread")]
+async fn brings_what_is_still_read_with_few_requests() {
+    let (origin, session) = open(1000 * MIB, line(MIB)).await;
+    session.set_pace(pace(MIB / 2));
+    let mut file = Descriptor::new(session.clone(), Role::Player);
+    read(&mut file, 0, 128 * KIB).await;
+    let needed = 500 * MIB..520 * MIB;
+    session.go(needed.clone(), pausing(needed));
+    let elsewhere = 100 * MIB..101 * MIB;
+    let begun = Instant::now();
+    // Not where a block begins: the system reads as it likes.
+    for part in 0..4 {
+        read(&mut file, elsewhere.start + 16 * KIB + part * 128 * KIB, 128 * KIB).await;
+    }
+    let took = begun.elapsed();
+    assert!(took < Duration::from_secs(4), "{took:?}");
+    let served = origin.served();
+    let requests = served.iter().filter(|request| elsewhere.contains(&request.range.as_ref().unwrap().start));
+    let requests = requests.count();
+    assert!(requests <= 6, "{requests}: {served:?}");
 }
 
 /// It was thought to need more than it does: what is left to bring lies with

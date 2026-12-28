@@ -147,6 +147,7 @@ mod tests {
             kind: Kind::Sound(Sound {
                 channels: 6,
                 sample_rate: 48_000,
+                packet: None,
             }),
         };
         Contents {

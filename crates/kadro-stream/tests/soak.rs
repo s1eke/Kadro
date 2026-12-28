@@ -81,7 +81,7 @@ async fn watch(name: &str, line: Conditions, disk: bool, seed: u64) -> Seen {
     let mut seen = Seen::default();
     let mut dice = Dice(seed);
     let mut rate = 1.0;
-    session.set_pace(Pace { bitrate: BITRATE, rate });
+    session.set_pace(Pace::new(BITRATE, rate));
     let mut reader = session.read(0..SIZE, Role::Player);
     let ends = Instant::now() + soak();
     while Instant::now() < ends {
@@ -105,7 +105,7 @@ async fn watch(name: &str, line: Conditions, disk: bool, seed: u64) -> Seen {
             0 => tokio::time::sleep(Duration::from_millis(dice.of(100..1200))).await,
             1 | 2 => {
                 rate = [0.5, 1.0, 1.5, 2.0, 3.0][dice.below(5) as usize];
-                session.set_pace(Pace { bitrate: BITRATE, rate });
+                session.set_pace(Pace::new(BITRATE, rate));
             }
             skip => {
                 let near = skip < 5;

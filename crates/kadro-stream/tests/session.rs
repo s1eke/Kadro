@@ -555,10 +555,10 @@ async fn reads_ahead_as_far_as_it_plays_fast() {
     let session = open_with(&origin, None, config).await;
     let mut reader = session.read(0..size, Role::Player);
     reader.next().await.unwrap();
-    session.set_pace(Pace { bitrate: MIB as f64, rate: 1.0 });
+    session.set_pace(Pace::new(MIB as f64, 1.0));
     let once = ahead(&session).await;
     assert!((9 * MIB..12 * MIB).contains(&once), "{} MiB", once / MIB);
-    session.set_pace(Pace { bitrate: MIB as f64, rate: 3.0 });
+    session.set_pace(Pace::new(MIB as f64, 3.0));
     let thrice = ahead(&session).await;
     assert!((28 * MIB..33 * MIB).contains(&thrice), "{} MiB", thrice / MIB);
     // And no further.

@@ -25,7 +25,7 @@ use tokio::{
 use crate::{
     Error, Result,
     bits::Bits,
-    descriptor::BEYOND,
+    descriptor::{Appetite, BEYOND},
     disk::{Disk, FileKey},
     plan::{self, BLOCK, Link, Need, Window},
     source::{FileInfo, Opened, RemoteFile},
@@ -51,12 +51,12 @@ const IDLE: Duration = Duration::from_secs(10);
 /// How long it may be on its way: one that opens a file reads the beginning
 /// first.
 const BOUND_FOR: Duration = Duration::from_secs(10);
+/// The seconds of film right in front of a player that come before the rest,
+/// until it is known how much it takes in at a time.
+const SOON: f64 = 3.0;
 /// Blocks after a goal that a player may ask for before it is reached, only to
 /// be ahead: 4 MiB.
 const GOAL_NEAR: u32 = 32;
-/// How long what a player took in lasts, at the least, once its goal is
-/// reached. At twice the speed it is half as long.
-const LASTS: Duration = Duration::from_millis(500);
 /// The time after which what a reader took counts for half as much.
 const TAKEN_OVER: Duration = Duration::from_secs(2);
 /// The time the download speed is averaged over.
@@ -235,9 +235,20 @@ pub struct Pace {
     pub bitrate: f64,
     /// The playback speed.
     pub rate: f64,
+    /// How much of it the player takes in at a time.
+    pub appetite: Appetite,
 }
 
 impl Pace {
+    /// That of a film like most.
+    pub fn new(bitrate: f64, rate: f64) -> Self {
+        Pace {
+            bitrate,
+            rate,
+            appetite: Appetite::default(),
+        }
+    }
+
     /// Bytes a second.
     pub(crate) fn demand(&self) -> f64 {
         // Up to 4K at three times the speed, and never next to nothing.
@@ -792,11 +803,16 @@ impl Reader {
     /// takes in more, and has not begun to use that up.
     pub fn hold(&self, film: f64) {
         let mut state = self.inner.lock();
-        let rate = state.pace.map_or(1.0, |pace| pace.rate.max(1.0));
-        let fresh = |reached: Instant| reached.elapsed() < LASTS.div_f64(rate);
-        if !state.reached.is_some_and(fresh) {
+        let lasts = |pace: Pace| pace.appetite.lasts() / pace.rate.max(1.0);
+        let lasts = state.pace.map_or(0.0, lasts);
+        if state.reached.is_none_or(|reached| reached.elapsed().as_secs_f64() > lasts) {
             self.inner.aspire(&mut state, self.id, film, true);
         }
+    }
+
+    /// See [`Session::link`].
+    pub fn link(&self) -> Link {
+        self.inner.lock().link
     }
 
     /// Whether its player is sent elsewhere.
@@ -987,9 +1003,16 @@ impl State {
     fn promise(&self) -> Option<f64> {
         self.room().map(|room| {
             let all = self.link.connections as u32;
+            if self.capacity.is_some() {
+                return room;
+            }
+            if self.together {
+                // When fewer of them are at work, each may have more of the line.
+                return room.max(self.link.speed * f64::from(all));
+            }
             let begun = self.arrivals.front().map(|arrival| arrival.at);
             let flow = begun.map(|at| self.flow(at, SHOWN_IN, (all * 3).div_ceil(4)));
-            match flow.filter(|flow| flow.time >= TOLD_BY && self.capacity.is_none()) {
+            match flow.filter(|flow| flow.time >= TOLD_BY) {
                 Some(flow) => flow.bytes / flow.times * f64::from(all),
                 None => room,
             }
@@ -1081,6 +1104,7 @@ impl Inner {
 
         let demand = state.demand();
         let seconds = |seconds: f64| (demand * seconds / BLOCK as f64).ceil() as u32;
+        let soon = state.pace.map_or(SOON, |pace| pace.appetite.soon());
         // All windows together fit into what can be kept. Otherwise the ends
         // of them would be fetched and let go of, again and again.
         let memory = (self.config.memory / BLOCK) as u32;
@@ -1095,9 +1119,14 @@ impl Inner {
                 });
             }
         };
+        // Who got a part of a block waits for the rest in a moment. The request
+        // that brings it is not to end in between.
+        let waits = |cursor: &Cursor| {
+            cursor.waiting.is_some() || !cursor.pos.is_multiple_of(BLOCK) && !state.has(cursor.pos)
+        };
         for cursor in state.readers.values() {
             // One that leaves notices once it got through with what it reads.
-            if cursor.leaving.is_some() && cursor.waiting.is_some() {
+            if cursor.leaving.is_some() && waits(cursor) {
                 want(Need::Waiting, cursor.pos, 1);
             }
         }
@@ -1113,7 +1142,7 @@ impl Inner {
         for cursor in state.readers.values().filter(|cursor| cursor.plays()) {
             let share = state.share(cursor, now);
             let second = seconds(share);
-            if cursor.waiting.is_some() {
+            if waits(cursor) {
                 let block = block_of(cursor.pos);
                 let near = |goal: &Range<u32>| (goal.start..goal.end + GOAL_NEAR).contains(&block);
                 if goals.is_empty() {
@@ -1137,16 +1166,16 @@ impl Inner {
             }
             seen |= !behind;
             let ahead = (ahead * share).ceil() as u32;
-            want(Need::Soon, cursor.pos, seconds(3.0 * share).max(8).min(ahead));
+            want(Need::Soon, cursor.pos, seconds(soon * share).max(8).min(ahead));
             want(Need::Ahead, cursor.pos, ahead);
-            let next = block_of(cursor.pos);
-            let next = next..(next + second).min(state.have.len());
-            starved |= cursor.waiting.is_some() || !state.have.contains_range(next);
+            let block = block_of(cursor.pos);
+            let second = block..(block + second).min(state.have.len());
+            starved |= cursor.waiting.is_some() || !state.have.contains_range(second);
         }
         if let Some(at) = state.at.filter(|_| !seen) {
             // As if it read there.
             let ahead = ahead.ceil() as u32;
-            want(Need::Soon, at, seconds(3.0).max(8).min(ahead));
+            want(Need::Soon, at, seconds(soon).max(8).min(ahead));
             want(Need::Ahead, at, ahead);
         }
         let lookups = state.readers.values();
@@ -1608,6 +1637,14 @@ impl Inner {
             }
         }
         self.judge(state);
+        if state.jobs.len() < state.link.connections {
+            // What follows a goal is asked for in time: the line would stand
+            // idle until the answer comes.
+            let goals = self.goals(state);
+            if !goals.is_empty() && goals.iter().all(|goal| self.nearly_here(state, goal.clone())) {
+                self.pump(state);
+            }
+        }
         self.trim(state);
         drop(guard);
         self.changed.notify_waiters();

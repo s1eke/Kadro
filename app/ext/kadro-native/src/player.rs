@@ -135,6 +135,14 @@ pub fn stream_of(id: u32) -> Option<(Arc<Core>, u32)> {
     Some((core, stream))
 }
 
+/// A video's player plays the sound with this number: how much of the video it
+/// takes in at a time depends on that.
+fn hears(id: u32, number: u32) {
+    if let Some((core, stream)) = stream_of(id) {
+        core.streams.hears(stream, number as usize);
+    }
+}
+
 /// What a video says of itself. One from the network has to be read first:
 /// after `patience` it is `None`.
 pub async fn contents_of(id: u32, patience: Duration) -> Option<Contents> {
@@ -287,8 +295,9 @@ impl Player {
         Ok(ready)
     }
 
-    /// Tells where the player is and how fast it plays: once a second, and
-    /// at every change of speed. How much is fetched ahead follows from it.
+    /// Tells where the player is and how fast it plays, once it has opened the
+    /// video: once a second, and at every change of speed. How much is fetched
+    /// ahead follows from it.
     pub fn playing(id: u32, time: f64, rate: f64, duration: f64) {
         if let Some((core, stream)) = stream_of(id) {
             let playing = Playing {
@@ -386,7 +395,11 @@ impl Player {
     /// not Kadro's to give (Apple's systems, Windows).
     pub async fn sounds(id: u32, src: String) -> Vec<SoundTrack> {
         let sounds = sounds_of(id, src).await;
-        sounds.into_iter().map(|(sound, _)| sound).collect()
+        let sounds: Vec<_> = sounds.into_iter().map(|(sound, _)| sound).collect();
+        if let Some(sound) = sounds.iter().find(|sound| sound.on) {
+            hears(id, sound.number);
+        }
+        sounds
     }
 
     /// Plays the sound with this number in `sounds`, from where it is. Whether
@@ -402,12 +415,16 @@ impl Player {
         #[cfg(target_os = "android")]
         {
             let sounds = sounds_of(id, src.clone()).await;
-            match sounds.get(number as usize) {
+            let chosen = match sounds.get(number as usize) {
                 Some((SoundTrack { playable: true, .. }, Some(place))) => {
                     crate::android::sounds::choose(src, *place).await
                 }
                 _ => false,
+            };
+            if chosen {
+                hears(id, number);
             }
+            chosen
         }
         #[cfg(not(any(target_os = "linux", target_os = "android")))]
         {
@@ -458,8 +475,10 @@ impl Player {
 
     /// The player is sent to `time`, to play at the speed `rate` from there:
     /// what it needs for that comes first, and no more of where it was.
-    pub fn go(id: u32, time: f64, rate: f64) {
+    /// `duration` is that of the video, as far as is known.
+    pub fn go(id: u32, time: f64, rate: f64, duration: f64) {
         if let Some((core, stream)) = stream_of(id) {
+            core.streams.lasts(stream, duration);
             core.streams.go(stream, time, rate);
         }
     }

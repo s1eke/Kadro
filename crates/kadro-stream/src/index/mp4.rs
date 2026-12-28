@@ -1,5 +1,7 @@
 //! The index of MP4 and QuickTime files (ISO/IEC 14496-12).
 
+use std::time::Duration;
+
 use super::{
     Cursor, Found, LARGEST, Point, Source,
     texts::{Coding, Listed, Place, Subtitle},
@@ -11,6 +13,9 @@ use crate::Result;
 const MOST_BOXES: usize = 64;
 /// No film says more. A damaged table may claim billions.
 const MOST_TEXTS: usize = 200_000;
+/// Of plain PCM every value is a sample of its own. Android's player takes so
+/// many of a chunk for one packet, at the most.
+const MOST_VALUES: u32 = 8192;
 
 pub async fn read(source: &Source<'_>) -> Result<Option<Found>> {
     let mut pos = 0;
@@ -193,15 +198,15 @@ fn describe(trak: &[u8], scale: f64) -> Option<tracks::Track> {
             if let Some(known) = known.and_then(of_descriptor) {
                 format = known.to_owned();
             }
-            Kind::Sound(match version {
-                2 => Sound {
-                    channels: number(40, 4)? as u32,
-                    sample_rate: f64::from_bits(number(32, 8)?) as u32,
-                },
-                _ => Sound {
-                    channels: number(16, 2)? as u32,
-                    sample_rate: number(24, 2)? as u32,
-                },
+            let (channels, sample_rate) = match version {
+                2 => (number(40, 4)? as u32, f64::from_bits(number(32, 8)?) as u32),
+                _ => (number(16, 2)? as u32, number(24, 2)? as u32),
+            };
+            let packet = Track::read(trak).and_then(|track| track.packet(&format));
+            Kind::Sound(Sound {
+                channels,
+                sample_rate,
+                packet: packet.or_else(|| tracks::packet(&format, sample_rate, &[])),
             })
         }
         b"sbtl" | b"subt" | b"text" => {
@@ -496,10 +501,23 @@ impl<'a> Track<'a> {
         });
     }
 
-    fn frame_rate(&self) -> Option<f64> {
-        // What most frames take: the last one is often odd.
+    /// How many seconds most of its samples take: the last one is often odd.
+    fn usual(&self) -> Option<f64> {
         let (_, duration) = self.durations.iter().max_by_key(|(count, _)| *count)?;
-        (*duration > 0).then(|| self.scale / f64::from(*duration))
+        (*duration > 0).then(|| f64::from(*duration) / self.scale)
+    }
+
+    fn frame_rate(&self) -> Option<f64> {
+        self.usual().map(|time| 1.0 / time)
+    }
+
+    /// How long a packet of sound plays that is in `format`.
+    fn packet(&self, format: &str) -> Option<Duration> {
+        let samples = match format {
+            "PCM" => self.chunk_runs.iter().map(|(_, samples)| *samples).max()?.min(MOST_VALUES),
+            _ => 1,
+        };
+        Duration::try_from_secs_f64(self.usual()? * f64::from(samples)).ok()
     }
 }
 
@@ -678,7 +696,9 @@ mod tests {
         let tracks = movie(&told_movie()).unwrap().tracks;
         let told: Vec<_> = tracks.iter().map(|track| (track.format.as_str(), &track.kind)).collect();
         let picture = Picture { width: 3840, height: 2160, bits: Some(10), transfer: Some(16) };
-        let sound = |channels, sample_rate| Kind::Sound(Sound { channels, sample_rate });
+        let sound = |channels, sample_rate, packet| Kind::Sound(Sound { channels, sample_rate, packet });
+        // They have no samples to tell by.
+        let packet = |samples: f64| Some(Duration::from_secs_f64(samples / 48_000.0));
         let texts = Subtitle {
             forced: true,
             ..Subtitle::new(6, Coding::Timed)
@@ -687,14 +707,34 @@ mod tests {
             told,
             [
                 ("H.265", &Kind::Picture(picture)),
-                ("MP3", &sound(2, 48_000)),
-                ("DTS", &sound(6, 48_000)),
-                ("PCM", &sound(8, 96_000)),
+                ("MP3", &sound(2, 48_000, packet(1152.0))),
+                ("DTS", &sound(6, 48_000, packet(512.0))),
+                ("PCM", &sound(8, 96_000, None)),
                 ("Timed Text", &Kind::Subtitle(texts)),
             ]
         );
         assert_eq!(tracks[1].title.as_deref(), Some("导演评论"));
         assert!(tracks.iter().all(|track| track.language.as_deref() == Some("ja")));
+    }
+
+    #[test]
+    fn tells_how_long_a_packet_of_sound_plays() {
+        let ms = |format, samples: [u32; 2], in_a_chunk: u32| {
+            let tables = [
+                atom(b"stts", &[&numbers(&[0, 2, samples[0], samples[1], 1, 7])]),
+                atom(b"stsc", &[&numbers(&[0, 2, 1, in_a_chunk, 1, 9, 2, 1])]),
+                atom(b"stsz", &[&numbers(&[0, 4, samples[0] + 1])]),
+                atom(b"stco", &[&numbers(&[0, 1, 100])]),
+            ];
+            let trak = track(b"soun", 44_100, &[&tables.concat()]);
+            let packet = Track::read(&trak[8..]).unwrap().packet(format);
+            packet.map(|time| time.as_millis())
+        };
+        assert_eq!(ms("MP3", [3000, 1152], 5), Some(26));
+        // Every value is a sample: as many as there are in a chunk, up to 8192.
+        assert_eq!(ms("PCM", [100_000, 1], 4096), Some(92));
+        assert_eq!(ms("PCM", [100_000, 1], 44_100), Some(185));
+        assert_eq!(ms("AAC", [3, 0], 5), None);
     }
 
     /// Subtitles of which each lies in a chunk of its own, with gaps between.

@@ -343,6 +343,7 @@ mod tests {
             let sound = tracks::Sound {
                 channels: 6,
                 sample_rate: 48_000,
+                packet: None,
             };
             track(format, tracks::Kind::Sound(sound))
         });

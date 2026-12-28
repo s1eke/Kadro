@@ -36,7 +36,7 @@ pub mod streams;
 pub mod webdav;
 
 pub use auth::Login;
-pub use descriptor::Descriptor;
+pub use descriptor::{Appetite, Descriptor};
 pub use disk::Disk;
 pub use error::{Error, Result};
 pub use http::{Access, Http, HttpFile, parse_address};
