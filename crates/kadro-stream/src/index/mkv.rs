@@ -95,7 +95,7 @@ impl Head {
     }
 }
 
-pub async fn read(source: &Source<'_>) -> Result<Option<Found>> {
+pub async fn read(source: &Source) -> Result<Option<Found>> {
     let element = async |pos: u64| -> Result<Option<Head>> {
         if pos >= source.size() {
             return Ok(None);
@@ -154,7 +154,7 @@ pub async fn read(source: &Source<'_>) -> Result<Option<Found>> {
 }
 
 /// How long the film is, in seconds.
-pub async fn length(source: &Source<'_>) -> Result<Option<f64>> {
+pub async fn length(source: &Source) -> Result<Option<f64>> {
     let mut pos = 0;
     // The file's own header, the segment, and what may stand before `Info`.
     for _ in 0..16 {

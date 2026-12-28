@@ -16,7 +16,7 @@ use super::{
     mkv::blocks::{Blocks, Walk},
     tracks::Kind,
 };
-use crate::Session;
+use crate::{Role, Session};
 
 /// How long before the moment that plays a text may have begun, where the file
 /// does not say how long it is shown, in seconds.
@@ -164,7 +164,7 @@ impl Reading {
 
     /// What is said around `time` in the film `session` has open.
     pub async fn around(&mut self, time: f64, session: &Session) -> Said {
-        self.read(&Source::Stream(session), time).await
+        self.read(&Source::Stream(session.clone(), Role::Index), time).await
     }
 
     /// The same of a file on this device.
@@ -174,7 +174,7 @@ impl Reading {
         at_once(read).map_err(io::Error::other)
     }
 
-    async fn read(&mut self, source: &Source<'_>, time: f64) -> Said {
+    async fn read(&mut self, source: &Source, time: f64) -> Said {
         let near = |start: f64, end: f64| start < time + KEPT && end > time - KEPT;
         self.texts.retain(|_, text| {
             text.as_ref().is_none_or(|text| near(text.start, text.end.unwrap_or(text.start)))
@@ -190,7 +190,7 @@ impl Reading {
     }
 
     /// Reads those the file lists.
-    async fn pick(&mut self, source: &Source<'_>, time: f64) -> Said {
+    async fn pick(&mut self, source: &Source, time: f64) -> Said {
         let list = self.track.listed.clone();
         let end = list.partition_point(|listed| listed.time < time + AHEAD);
         let mut until = if end == list.len() { f64::INFINITY } else { time + AHEAD };
@@ -218,7 +218,7 @@ impl Reading {
     /// Which of the listed sets of pictures is the first that matters at
     /// `time`: the one that is on the screen, or one before it that it counts
     /// on.
-    async fn epoch(&mut self, source: &Source<'_>, time: f64) -> usize {
+    async fn epoch(&mut self, source: &Source, time: f64) -> usize {
         let after = self.track.listed.partition_point(|listed| listed.time <= time);
         let there = after.saturating_sub(1);
         let mut first = there;
@@ -235,7 +235,7 @@ impl Reading {
     }
 
     /// One of those the file lists. It is `None` when it is damaged.
-    async fn text(&mut self, source: &Source<'_>, index: usize) -> Result<Option<&Text>, Missing> {
+    async fn text(&mut self, source: &Source, index: usize) -> Result<Option<&Text>, Missing> {
         if !self.texts.contains_key(&index) {
             let text = self.fetch(source, &self.track.listed[index]).await?;
             self.texts.insert(index, text);
@@ -243,7 +243,7 @@ impl Reading {
         Ok(self.texts[&index].as_ref())
     }
 
-    async fn fetch(&self, source: &Source<'_>, listed: &Listed) -> Result<Option<Text>, Missing> {
+    async fn fetch(&self, source: &Source, listed: &Listed) -> Result<Option<Text>, Missing> {
         match (listed.place, &self.track.blocks) {
             (Place::Bytes { pos, len }, _) => {
                 let len = u64::from(len).min(LONGEST);
@@ -264,7 +264,7 @@ impl Reading {
     }
 
     /// Goes through the file for them.
-    async fn walk(&mut self, source: &Source<'_>, time: f64) -> Said {
+    async fn walk(&mut self, source: &Source, time: f64) -> Said {
         let Some(blocks) = &self.track.blocks else {
             return Said {
                 texts: Vec::new(),

@@ -4,7 +4,7 @@ use super::Source;
 use crate::Result;
 
 /// How long the film is, in seconds: its frames, times how long each is.
-pub async fn length(source: &Source<'_>) -> Result<Option<f64>> {
+pub async fn length(source: &Source) -> Result<Option<f64>> {
     // `RIFF`, its length, `AVI `, `LIST`, its length, `hdrl`, `avih`, its length.
     let head = source.bytes(0, 88).await?;
     if head.get(12..16) != Some(b"LIST") || head.get(20..28) != Some(b"hdrlavih") {

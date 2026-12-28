@@ -19,6 +19,8 @@
 //! - [`server`]: the loopback server players read from.
 //! - [`descriptor`]: the same as a file, for players that take one.
 //! - [`index`]: what the video is made of, and which byte a moment of it is at.
+//! - [`remux`]: a film in a wrapping a player does not get along with, as one it
+//!   does.
 //! - [`webdav`]: browsing a WebDAV server.
 //! - [`streams`]: all of it together, as the app uses it.
 
@@ -31,6 +33,7 @@ mod http;
 pub mod index;
 mod line;
 pub mod plan;
+pub mod remux;
 pub mod server;
 pub mod session;
 pub mod source;

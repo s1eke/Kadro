@@ -17,7 +17,7 @@ const MOST_TEXTS: usize = 200_000;
 /// many of a chunk for one packet, at the most.
 const MOST_VALUES: u32 = 8192;
 
-pub async fn read(source: &Source<'_>) -> Result<Option<Found>> {
+pub async fn read(source: &Source) -> Result<Option<Found>> {
     let mut pos = 0;
     let mut segments = None;
     for _ in 0..MOST_BOXES {
@@ -60,7 +60,7 @@ pub async fn read(source: &Source<'_>) -> Result<Option<Found>> {
 
 /// How long the movie is, in seconds, by its header alone: the first thing
 /// among the tables, which may be megabytes long.
-pub async fn length(source: &Source<'_>) -> Result<Option<f64>> {
+pub async fn length(source: &Source) -> Result<Option<f64>> {
     let mut pos = 0;
     for _ in 0..MOST_BOXES {
         let head = source.bytes(pos, 16).await?;

@@ -55,7 +55,7 @@ impl Blocks {
     /// none after all.
     pub async fn pick(
         &self,
-        source: &Source<'_>,
+        source: &Source,
         listed: &Listed,
         cluster: u64,
         within: u64,
@@ -123,7 +123,7 @@ impl Walk {
     }
 
     /// Goes on up to the moment `until`, or to what is not here yet.
-    pub async fn on(&mut self, source: &Source<'_>, blocks: &Blocks, track: u32, until: f64) {
+    pub async fn on(&mut self, source: &Source, blocks: &Blocks, track: u32, until: f64) {
         let mut near = Near::new(source);
         while !self.done && self.time <= until {
             if self.pos >= self.end {
@@ -211,13 +211,13 @@ fn split(block: &[u8]) -> Option<(u64, i16, &[u8])> {
 
 /// The bytes of a file around one place.
 struct Near<'a> {
-    source: &'a Source<'a>,
+    source: &'a Source,
     start: u64,
     data: Vec<u8>,
 }
 
 impl<'a> Near<'a> {
-    fn new(source: &'a Source<'a>) -> Self {
+    fn new(source: &'a Source) -> Self {
         Near {
             source,
             start: 0,

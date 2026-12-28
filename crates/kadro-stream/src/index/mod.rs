@@ -16,8 +16,10 @@ mod mkv;
 mod mp4;
 pub mod texts;
 pub mod tracks;
+pub(crate) mod ts;
 
 use std::{
+    collections::HashMap,
     fs::File,
     io::{self, Read, Seek, SeekFrom},
     ops::Range,
@@ -26,6 +28,7 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
+use self::ts::packets::Layout;
 use crate::{Appetite, Error, Result, Role, Session};
 pub use tracks::Track;
 
@@ -45,8 +48,24 @@ pub struct Index {
     /// In seconds.
     pub duration: f64,
     pub size: u64,
-    /// Both rise from one to the next.
+    /// Moments, and where they are. Both rise from one to the next.
     points: Vec<Point>,
+    keyframes: Keyframes,
+}
+
+/// What is known of the moments a player can start from.
+#[derive(Clone, Debug, PartialEq)]
+enum Keyframes {
+    /// They are the points.
+    All,
+    /// A player of this file asks for one of some moments, `every` so many
+    /// seconds, and starts from the keyframe before that. Here are those that
+    /// were looked for. The others are about so many seconds `apart`.
+    Found {
+        every: f64,
+        starts: HashMap<u64, Point>,
+        apart: f64,
+    },
 }
 
 /// A keyframe.
@@ -82,7 +101,7 @@ impl Contents {
     /// Reads what the file `session` has open says. It is nothing when the
     /// container is none Kadro understands.
     pub async fn read(session: &Session) -> Result<Self> {
-        Contents::from(&Source::Stream(session)).await
+        Contents::from(&Source::Stream(session.clone(), Role::Index)).await
     }
 
     /// The same of a file on this device.
@@ -90,10 +109,11 @@ impl Contents {
         at_once(Contents::from(&Source::file(path)?)).map_err(io::Error::other)
     }
 
-    async fn from(source: &Source<'_>) -> Result<Self> {
+    async fn from(source: &Source) -> Result<Self> {
         let found = match Container::of(source).await? {
             Some(Container::Mp4) => mp4::read(source).await?,
             Some(Container::Mkv) => mkv::read(source).await?,
+            Some(Container::Ts) => ts::read(source).await?,
             _ => None,
         };
         let found = found.unwrap_or_default();
@@ -122,7 +142,30 @@ impl Index {
             duration,
             size,
             points,
+            keyframes: Keyframes::All,
         })
+    }
+
+    /// The index of a file that has none, as far as somebody looked into it: see
+    /// [`Keyframes::Found`]. `points` are any moments.
+    pub(crate) fn found(
+        duration: f64,
+        size: u64,
+        points: Vec<Point>,
+        starts: HashMap<u64, Point>,
+        every: f64,
+        apart: f64,
+    ) -> Self {
+        Index {
+            duration,
+            size,
+            points,
+            keyframes: Keyframes::Found {
+                every,
+                starts,
+                apart,
+            },
+        }
     }
 
     /// The index of a file about which only its length is known: every second
@@ -132,16 +175,39 @@ impl Index {
             duration: duration.max(0.001),
             size,
             points: vec![Point { time: 0.0, pos: 0 }],
+            keyframes: Keyframes::All,
         }
     }
 
-    /// Whether the moments in it came from the file itself.
+    /// Whether all keyframes are in it, as the file itself lists them.
     pub fn is_exact(&self) -> bool {
-        self.points.len() > 1
+        self.points.len() > 1 && self.keyframes == Keyframes::All
+    }
+
+    /// Whether it is known where a player starts from to show `time`.
+    pub fn knows(&self, time: f64) -> bool {
+        match &self.keyframes {
+            Keyframes::All => true,
+            Keyframes::Found { every, starts, .. } => starts.contains_key(&((time / every) as u64)),
+        }
     }
 
     /// The keyframe a player starts from to show `time`.
     pub fn point(&self, time: f64) -> Point {
+        if let Keyframes::Found {
+            every,
+            starts,
+            apart,
+        } = &self.keyframes
+        {
+            return starts.get(&((time / every) as u64)).copied().unwrap_or_else(|| {
+                let time = (time - apart).max(0.0);
+                Point {
+                    time,
+                    pos: self.place_of(time),
+                }
+            });
+        }
         let after = self.points.partition_point(|point| point.time <= time);
         let point = self.points[after.saturating_sub(1)];
         if self.is_exact() {
@@ -214,7 +280,7 @@ impl Index {
     /// an action scene takes several times what a quiet one does.
     pub fn bitrate(&self, time: f64, seconds: f64) -> f64 {
         let average = self.size as f64 / self.duration;
-        if !self.is_exact() {
+        if self.points.len() < 2 {
             return average;
         }
         let from = self.point(time);
@@ -240,6 +306,7 @@ pub fn length_of(path: &Path) -> Option<f64> {
             Some(Container::Mp4) => mp4::length(&source).await,
             Some(Container::Mkv) => mkv::length(&source).await,
             Some(Container::Avi) => avi::length(&source).await,
+            Some(Container::Ts) => ts::length(&source).await,
             None => Ok(None),
         }
     });
@@ -252,10 +319,11 @@ enum Container {
     Mkv,
     /// Only its length is read: its index is one of the frames after it.
     Avi,
+    Ts,
 }
 
 impl Container {
-    async fn of(source: &Source<'_>) -> Result<Option<Self>> {
+    async fn of(source: &Source) -> Result<Option<Self>> {
         let head = source.bytes(0, 16).await?;
         let mark = head.get(4..8).unwrap_or_default();
         Ok(if matches!(mark, b"ftyp" | b"moov" | b"mdat" | b"wide" | b"free" | b"skip") {
@@ -264,6 +332,8 @@ impl Container {
             Some(Container::Mkv)
         } else if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"AVI ") {
             Some(Container::Avi)
+        } else if Layout::of(&source.bytes(0, Layout::HEAD).await?).is_some() {
+            Some(Container::Ts)
         } else {
             None
         })
@@ -271,32 +341,33 @@ impl Container {
 }
 
 /// The file, as the containers' readers see it.
-enum Source<'a> {
-    Stream(&'a Session),
+pub(crate) enum Source {
+    /// One from the network, and who reads it.
+    Stream(Session, Role),
     File(File, u64),
 }
 
-impl Source<'_> {
-    fn file(path: &Path) -> io::Result<Self> {
+impl Source {
+    pub fn file(path: &Path) -> io::Result<Self> {
         let file = File::open(path)?;
         let size = file.metadata()?.len();
         Ok(Source::File(file, size))
     }
 
-    fn size(&self) -> u64 {
+    pub fn size(&self) -> u64 {
         match self {
-            Source::Stream(session) => session.size(),
+            Source::Stream(session, _) => session.size(),
             Source::File(_, size) => *size,
         }
     }
 
     /// The bytes from `pos` on, fewer at the end of the file.
-    async fn bytes(&self, pos: u64, len: u64) -> Result<Vec<u8>> {
+    pub async fn bytes(&self, pos: u64, len: u64) -> Result<Vec<u8>> {
         if len > LARGEST {
             return Err(Error::Protocol(format!("an index of {len} bytes")));
         }
         match self {
-            Source::Stream(session) => session.read_all(pos..pos + len, Role::Index).await,
+            Source::Stream(session, role) => session.read_all(pos..pos + len, *role).await,
             Source::File(file, _) => {
                 let mut file = file;
                 let mut bytes = Vec::new();
@@ -309,11 +380,11 @@ impl Source<'_> {
     }
 }
 
-impl Source<'_> {
+impl Source {
     /// What is here of `len` bytes from `pos` on, without waiting for more.
     async fn at_hand(&self, pos: u64, len: u64) -> Vec<u8> {
         match self {
-            Source::Stream(session) => session.at_hand(pos..pos.saturating_add(len)).await,
+            Source::Stream(session, _) => session.at_hand(pos..pos.saturating_add(len)).await,
             Source::File(..) => self.bytes(pos, len).await.unwrap_or_default(),
         }
     }
