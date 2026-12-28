@@ -58,6 +58,8 @@ const SOON: f64 = 3.0;
 /// Blocks after a goal that a player may ask for before it is reached, only to
 /// be ahead: 4 MiB.
 const GOAL_NEAR: u32 = 32;
+/// Who looked at something, and has not read on for so long, is through with it.
+const THROUGH: Duration = Duration::from_millis(150);
 /// The time after which what a reader took counts for half as much.
 const TAKEN_OVER: Duration = Duration::from_secs(2);
 const TICK: Duration = Duration::from_millis(500);
@@ -134,6 +136,8 @@ struct State {
     readers: BTreeMap<u64, Cursor>,
     left: Vec<(u64, Instant)>,
     aim: Option<Aim>,
+    /// How many connections work for that, if there is something to do.
+    aimed: usize,
     /// Where the player was last sent, and until when it may be on its way
     /// there. `None` once it reads there.
     heading: Option<Range<u64>>,
@@ -184,6 +188,8 @@ struct Cursor {
     end: u64,
     /// Where it began to read on from.
     begun: u64,
+    /// All up to its end is wanted now, whatever it took by now.
+    whole: bool,
     role: Role,
     /// Since when it stands still.
     waiting: Option<Instant>,
@@ -197,6 +203,15 @@ struct Cursor {
 impl Cursor {
     fn plays(&self) -> bool {
         self.role == Role::Player && self.leaving.is_none()
+    }
+
+    /// How many blocks to have in hand for one who looks. Most are after little,
+    /// as the picture of a keyframe: the more it read, the more it gets.
+    fn soon(&self) -> u32 {
+        match block_of(self.pos) - block_of(self.begun) {
+            0 => 2,
+            read => read.min(4),
+        }
     }
 
     /// Bytes it took of late. What was a while ago counts for less.
@@ -266,6 +281,15 @@ pub enum Role {
     Index,
     /// Kadro itself, after something small, as a picture.
     Lookup,
+    /// The same, for the seek bar: a picture near the moment will do.
+    Glimpse,
+}
+
+impl Role {
+    /// Whether it is after something small, next to the player.
+    pub(crate) fn looks(self) -> bool {
+        matches!(self, Role::Lookup | Role::Glimpse)
+    }
 }
 
 /// A request under way.
@@ -381,6 +405,7 @@ impl Session {
                 until: asked + AIM_FOR,
                 held: false,
             }),
+            aimed: 1,
             heading: None,
             bound: None,
             at: None,
@@ -447,6 +472,15 @@ impl Session {
 
     /// Reads the bytes in `range` (cut at the file's end), in order.
     pub fn read(&self, range: Range<u64>, role: Role) -> Reader {
+        self.reader(range, role, false)
+    }
+
+    /// The same for one that needs all of them, and as soon as can be.
+    pub(crate) fn read_whole(&self, range: Range<u64>, role: Role) -> Reader {
+        self.reader(range, role, true)
+    }
+
+    fn reader(&self, range: Range<u64>, role: Role, whole: bool) -> Reader {
         let end = range.end.min(self.0.size);
         let pos = range.start.min(end);
         let mut state = self.0.lock();
@@ -456,6 +490,7 @@ impl Session {
             pos,
             end,
             begun: pos,
+            whole,
             role,
             waiting: (pos < end && !state.has(pos)).then(Instant::now),
             leaving: None,
@@ -474,7 +509,7 @@ impl Session {
 
     /// Reads all of `range` at once.
     pub async fn read_all(&self, range: Range<u64>, role: Role) -> Result<Vec<u8>> {
-        let mut reader = self.read(range.clone(), role);
+        let mut reader = self.read_whole(range, role);
         let mut data = Vec::with_capacity((reader.end - reader.pos) as usize);
         while let Some(bytes) = reader.next().await? {
             data.extend_from_slice(&bytes);
@@ -1099,23 +1134,33 @@ impl Inner {
         // Who holds the seek bar looks at the picture over it. Once they let go,
         // that comes after what the player needs there.
         let held = state.aim.as_ref().is_some_and(|aim| aim.held);
+        let aimed = if held && !starved { state.line.link.connections / 2 } else { 1 };
         if let Some((start, blocks)) = aim.filter(|_| !held) {
             want(Need::Aim, start, blocks);
         }
-        let lookups = state.readers.values();
-        for cursor in lookups.filter(|cursor| cursor.role == Role::Lookup) {
-            let need = match cursor.waiting.is_some() && !starved {
-                false => Need::Soon,
-                // The place the user aims at counts as much as its picture,
-                // and more than one of a place they passed.
-                true if state.aim.is_some() => Need::Aim,
-                true => Need::Waiting,
+        let mut looks: Vec<_> = state.readers.values().filter(|cursor| cursor.role.looks()).collect();
+        looks.sort_by_key(|cursor| cursor.role != Role::Glimpse);
+        for cursor in looks {
+            let waits = cursor.waiting.is_some() || cursor.whole;
+            let need = if !waits && now - cursor.taken.1 > THROUGH {
+                Need::Left
+            } else if starved {
+                Need::Soon
+            } else if state.aim.is_some() {
+                // The place the user aims at counts as much as its picture, and
+                // more than one of a place they passed.
+                Need::Aim
+            } else if waits {
+                Need::Waiting
+            } else {
+                Need::Soon
             };
-            // Most are after little, as the picture of a keyframe: the more
-            // it read, the more it is given ahead.
-            let read = block_of(cursor.pos) - block_of(cursor.begun);
-            let ahead = if read == 0 { 2 } else { read };
-            want(need, cursor.pos, ahead.min(4));
+            let all = block_of(cursor.pos)..blocks_to(cursor.end);
+            if !cursor.whole {
+                want(need, cursor.pos, cursor.soon());
+            } else if let Some(missing) = state.have.next_clear(all.clone()) {
+                want(need, start_of(missing), all.end - missing);
+            }
         }
         if let Some((start, blocks)) = aim.filter(|_| held) {
             want(Need::Aim, start, blocks);
@@ -1128,6 +1173,7 @@ impl Inner {
             windows.retain(|window| window.need <= Need::Goal);
         }
         windows.sort_by_key(|window| window.need);
+        state.aimed = aimed;
         windows
     }
 
@@ -1264,17 +1310,25 @@ impl Inner {
 
     /// While the user holds the seek bar, one connection works for the place
     /// they hold it at, even if a player stands still for want of data: they
-    /// are about to take it there. The same goes for where it was sent.
+    /// are about to take it there. The same goes for where it was sent. As long
+    /// as the player has enough, those that become free do so too, up to half.
     fn serve_aim(self: &Arc<Self>, state: &mut State, windows: &[Window]) {
         let Some(aim) = windows.iter().find(|window| window.need == Need::Aim) else {
             return;
         };
-        if state.line.link.connections < 2 || state.jobs.iter().any(|job| job.works_on(aim)) {
+        let connections = state.line.link.connections;
+        if connections < 2 {
             return;
         }
-        let aim = std::slice::from_ref(aim);
-        if let Some(next) = state.next(aim) {
-            if state.jobs.len() >= state.line.link.connections {
+        let aimed = state.jobs.iter().filter(|job| job.works_on(aim)).count();
+        for number in aimed..state.aimed {
+            let Some(next) = state.next(std::slice::from_ref(aim)) else {
+                return;
+            };
+            if state.jobs.len() >= connections {
+                if number > 0 {
+                    return;
+                }
                 self.end_least_pressing(state, windows, |_| true);
             }
             self.fetch(state, next.blocks);

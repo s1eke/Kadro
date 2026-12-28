@@ -7,6 +7,7 @@
 
 pub mod facts;
 pub mod films;
+pub mod shown;
 pub mod sounds;
 
 use std::{
@@ -31,7 +32,7 @@ use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
 use url::Url;
 
-use self::films::Wrapped;
+use self::films::{Stopper, Wrapped};
 use crate::{
     browser::{Asking, DeviceVideos, FolderUse, UsualFolder, entry_of_file, known},
     core::core,
@@ -756,6 +757,7 @@ pub struct Stills {
     duration: Option<f64>,
     /// What it reads, if not the video itself.
     _wrapped: Option<Wrapped>,
+    stopper: Stopper,
 }
 
 impl Stills {
@@ -763,7 +765,8 @@ impl Stills {
     /// large as the video when `None`.
     pub fn open(address: &str, width: Option<u32>) -> Result<Self, NoStill> {
         let wrapped = Wrapped::of(address);
-        let address = &wrapped.as_ref().map_or(address.to_owned(), |film| film.look.clone());
+        let stopper = Stopper::default();
+        let address = &stopper.of(wrapped.as_ref().map_or(address, |film| &film.look));
         let opened = with_env(|env| {
             let class = "android/media/MediaMetadataRetriever";
             let retriever = env.new_object(class, "()V", &[])?;
@@ -773,6 +776,7 @@ impl Stills {
                 width,
                 duration: None,
                 _wrapped: wrapped,
+                stopper,
             };
             if address.starts_with("http") {
                 let address = env.new_string(address)?;
@@ -794,6 +798,11 @@ impl Stills {
             Ok(stills)
         });
         opened.map_err(NoStill::Refused)
+    }
+
+    /// What has it give up the picture it takes, from another thread.
+    pub fn stopper(&self) -> Stopper {
+        self.stopper.clone()
     }
 
     /// The picture at `time`, as a JPEG: that of the keyframe before it, or
@@ -818,22 +827,10 @@ impl Stills {
                     env.call_method(&self.retriever, "getFrameAtTime", what, &given)?.l()?
                 }
             };
-            if picture.is_null() {
-                return Ok(None);
+            match picture.is_null() {
+                true => Ok(None),
+                false => jpeg_of(env, &picture, quality).map(Some),
             }
-            let (class, what) = (
-                "android/graphics/Bitmap$CompressFormat",
-                "Landroid/graphics/Bitmap$CompressFormat;",
-            );
-            let format = env.get_static_field(class, "JPEG", what)?.l()?;
-            let stream = env.new_object("java/io/ByteArrayOutputStream", "()V", &[])?;
-            let what = "(Landroid/graphics/Bitmap$CompressFormat;ILjava/io/OutputStream;)Z";
-            let given = [(&format).into(), quality.into(), (&stream).into()];
-            env.call_method(&picture, "compress", what, &given)?;
-            // Its pixels are not Java's to count: freed now, not some day.
-            env.call_method(&picture, "recycle", "()V", &[])?;
-            let jpeg = env.call_method(&stream, "toByteArray", "()[B", &[])?.l()?;
-            Ok(Some(env.convert_byte_array(JByteArray::from(jpeg))?))
         });
         taken.map_err(NoStill::Refused)?.ok_or(NoStill::Nothing)
     }
@@ -856,6 +853,23 @@ impl Stills {
         }
         Ok(best)
     }
+}
+
+/// Makes a JPEG of a `Bitmap`, which is of no use after that.
+fn jpeg_of(env: &mut JNIEnv, picture: &JObject, quality: i32) -> Jni<Vec<u8>> {
+    let (class, what) = (
+        "android/graphics/Bitmap$CompressFormat",
+        "Landroid/graphics/Bitmap$CompressFormat;",
+    );
+    let format = env.get_static_field(class, "JPEG", what)?.l()?;
+    let stream = env.new_object("java/io/ByteArrayOutputStream", "()V", &[])?;
+    let what = "(Landroid/graphics/Bitmap$CompressFormat;ILjava/io/OutputStream;)Z";
+    let given = [(&format).into(), quality.into(), (&stream).into()];
+    env.call_method(picture, "compress", what, &given)?;
+    // Its pixels are not Java's to count: freed now, not some day.
+    env.call_method(picture, "recycle", "()V", &[])?;
+    let jpeg = env.call_method(&stream, "toByteArray", "()[B", &[])?.l()?;
+    env.convert_byte_array(JByteArray::from(jpeg))
 }
 
 impl Drop for Stills {

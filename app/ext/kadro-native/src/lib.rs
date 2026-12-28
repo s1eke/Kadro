@@ -10,6 +10,7 @@ mod android;
 mod browser;
 mod core;
 mod facts;
+mod glimpses;
 mod inside;
 mod library;
 mod player;

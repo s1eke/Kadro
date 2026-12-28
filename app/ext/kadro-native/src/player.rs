@@ -2,11 +2,12 @@
 //! plays.
 
 use std::{
+    fmt::Display,
     fs,
     path::PathBuf,
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicU32, Ordering},
     },
     time::Duration,
 };
@@ -27,10 +28,11 @@ use crate::android::{
 use crate::{
     core::{Core, core},
     facts::{Facts, Lacks},
+    glimpses::Glimpses,
     inside::Readers,
     library::{Known, changed, known},
     sounds::{self, SoundTrack, Told},
-    stills::{self, Stills},
+    stills::{self, Shown, Stills},
     system::joined,
     values::{Failure, Media, Place, PlaceKind},
 };
@@ -47,12 +49,15 @@ pub struct Open {
     /// What its player reads, when that does not get along with the file here.
     #[cfg(target_os = "android")]
     _wrapped: Option<Wrapped>,
+    /// What `Video` is given: `src`, and `spare`.
+    src: Vec<String>,
     /// Where to read pictures from, the best place first. There is none when a
     /// stream cannot be read twice.
     look: Vec<String>,
-    pictures: Mutex<Option<Stills>>,
-    /// The last picture asked for.
-    wanted: AtomicU64,
+    /// Those over the seek bar.
+    glimpses: Arc<Glimpses>,
+    /// Where it was when a picture of that was last remembered.
+    left: Mutex<Option<f64>>,
     /// In bytes.
     size: Option<u64>,
     /// What the system said of it, once asked.
@@ -265,7 +270,7 @@ impl Player {
                     (src, Some(ready.id), look, ready.cached)
                 }
             };
-            let mut src = src.into_iter();
+            let src: Vec<String> = src;
             let stills = cfg!(any(target_os = "linux", target_os = "android")) && !look.is_empty();
             let file = matches!(media.place, kadro_library::Place::File(_))
                 .then(|| PathBuf::from(media.place.path()));
@@ -278,9 +283,10 @@ impl Player {
                 stream,
                 #[cfg(target_os = "android")]
                 _wrapped: wrapped,
+                src: src.clone(),
                 look,
-                pictures: Mutex::default(),
-                wanted: AtomicU64::new(0),
+                glimpses: Arc::default(),
+                left: Mutex::default(),
                 size,
                 #[cfg(target_os = "android")]
                 film: OnceLock::new(),
@@ -292,6 +298,7 @@ impl Player {
                 folder: core.pictures.folder(id),
             };
             core.open.lock().unwrap().insert(id, Arc::new(open));
+            let mut src = src.into_iter();
             Ok(Opened {
                 id,
                 src: src.next().unwrap_or_default(),
@@ -536,57 +543,57 @@ impl Player {
 
     /// A picture of the video near `time`, for the seek bar: its path. While
     /// one is being taken, only the last one asked for follows it; the
-    /// others are `null`.
+    /// others are `null`. It is not waited for long once another is asked for.
     pub async fn preview(id: u32, time: f64) -> Option<String> {
         let open = opened(id)?;
-        let turn = open.wanted.fetch_add(1, Ordering::Relaxed) + 1;
+        let turn = open.glimpses.ask();
+        let path = open.folder.as_ref()?.join(format!("{}.jpg", (time * 1000.0) as u64));
+        if path.is_file() {
+            return Some(path.to_str()?.to_owned());
+        }
+        let turn = core().ok()?.runtime.spawn(turn).await.ok()??;
         let taken = blocking(move || {
-            let path = open.folder.as_ref()?;
-            let path = path.join(format!("{}.jpg", (time * 1000.0) as u64));
-            if path.is_file() {
-                return Some(path.to_str()?.to_owned());
-            }
-            let mut pictures = open.pictures.lock().unwrap();
-            if open.wanted.load(Ordering::Relaxed) != turn {
-                return None;
-            }
-            if pictures.is_none() {
-                match open.stills(Some(stills::PREVIEW_WIDTH)) {
-                    Ok(opened) => *pictures = Some(opened),
-                    Err(error) => {
-                        log::debug!("no pictures for the seek bar: {error}");
-                        return None;
-                    }
+            let picture = |video: &Stills| video.at(time, false).map_err(|error| error.to_string());
+            match turn.take(|| open.stills(stills::glimpses), picture) {
+                Ok(picture) => stills::write(path, &picture?),
+                Err(error) => {
+                    log::debug!("no picture for the seek bar: {error}");
+                    None
                 }
             }
-            let picture = pictures.as_ref()?.at(time, false).ok()?;
-            stills::write(path, &picture)
         });
         taken.await.ok()?
     }
 
-    /// Saves the picture at `time`, as large as the video, among the user's
-    /// pictures. Gives its path.
+    /// Saves the picture the video shows, that of `time`, as large as it is,
+    /// among the user's pictures. Gives its path.
     pub async fn capture(id: u32, time: f64) -> Result<String, JsError> {
         let open = opened(id).ok_or_else(|| Failure::new("closed", "the video is closed"))?;
+        let shown = Shown::of(&open.src, None);
         let name = picture_name(&open.title, time);
         let taken = blocking(move || {
-            let taken = open.stills(None).map_err(|error| Failure::new("capture", error))?;
+            if let Some(picture) = shown.and_then(Shown::jpeg).filter(|picture| !stills::is_empty(picture)) {
+                return Ok(picture);
+            }
+            let taken = open.stills(|address| Stills::open(address, None));
+            let taken = taken.map_err(|error| Failure::new("capture", error))?;
             taken.at(time, true).map_err(|error| Failure::new("capture", error))
         });
         Ok(save_picture(name, joined(taken.await)?).await?)
     }
 
     /// Remembers where a video is, as `close` does, while it stays open: the
-    /// system may end an app that is out of sight without a word.
+    /// system may end an app without a word, and take away what a page shows
+    /// before the page is told.
     pub async fn keep(id: u32, time: f64, duration: f64) -> Result<(), JsError> {
         let core = core()?;
         let Some(open) = opened(id) else {
             return Ok(());
         };
+        let shown = Shown::of(&open.src, Some(stills::WIDTH));
         let kept = blocking(move || {
             core.library.save_position(open.media, time, duration)?;
-            Ok(take_left(&core, &open, time, duration).is_some())
+            Ok(take_left(&core, &open, shown, time, duration).is_some())
         });
         if joined(kept.await)? {
             changed(|changes| changes.history += 1);
@@ -595,12 +602,16 @@ impl Player {
     }
 
     /// Ends a video, left at `time`. Where it was left is remembered with a
-    /// picture; `duration` is 0 when it never began to play.
-    pub async fn close(id: u32, time: f64, duration: f64) -> Result<(), JsError> {
-        let core = core()?;
-        let open = core.open.lock().unwrap().remove(&id);
-        let Some(open) = open else {
-            return Ok(());
+    /// picture: with the one its `Video` shows now, so close it before that goes.
+    /// `duration` is 0 when it never began to play.
+    ///
+    /// # Rust
+    ///
+    /// Taking `cx`, it runs before what is changed in the interface after it.
+    pub fn close(id: u32, time: f64, duration: f64, _cx: &mut ModuleCx) {
+        let Ok(core) = core() else { return };
+        let Some(open) = core.open.lock().unwrap().remove(&id) else {
+            return;
         };
         #[cfg(target_os = "android")]
         if let Some(stream) = open.stream {
@@ -608,27 +619,34 @@ impl Player {
             // and the interface with it.
             core.streams.let_go(stream);
         }
-        if duration > 0.0 {
-            let (core, media) = (core.clone(), open.media);
-            let saved = blocking(move || Ok(core.library.save_position(media, time, duration)?));
-            joined(saved.await)?;
-            changed(|changes| changes.history += 1);
-        }
-        // The stream stays open until the picture is taken.
-        let ended = blocking(move || {
-            let taken = duration > 0.0 && take_left(&core, &open, time, duration).is_some();
-            if let Some(stream) = open.stream {
-                core.streams.close(stream);
+        let played = duration > 0.0;
+        let shown = if played { Shown::of(&open.src, Some(stills::WIDTH)) } else { None };
+        let end = async move {
+            if played {
+                let (core, media) = (core.clone(), open.media);
+                let saved = blocking(move || core.library.save_position(media, time, duration));
+                if let Ok(Err(error)) = saved.await {
+                    log::warn!("where it was left is not remembered: {error}");
+                }
+                changed(|changes| changes.history += 1);
             }
-            if let Some(folder) = &open.folder {
-                let _ = fs::remove_dir_all(folder);
+            // The stream stays open until the picture is taken.
+            let taken = blocking(move || {
+                open.glimpses.close();
+                let taken = played && take_left(&core, &open, shown, time, duration).is_some();
+                if let Some(stream) = open.stream {
+                    core.streams.close(stream);
+                }
+                if let Some(folder) = &open.folder {
+                    let _ = fs::remove_dir_all(folder);
+                }
+                taken
+            });
+            if taken.await.unwrap_or(false) {
+                changed(|changes| changes.history += 1);
             }
-            Ok(taken)
-        });
-        if joined(ended.await)? {
-            changed(|changes| changes.history += 1);
-        }
-        Ok(())
+        };
+        Owner::detached().run(|| drop(spawn(end)));
     }
 
     /// The path of a picture of a file on this device, for lists. `null`
@@ -654,11 +672,11 @@ impl Open {
         self.contents.get_or_init(read).as_ref()
     }
 
-    /// Opens it for taking pictures.
-    fn stills(&self, width: Option<u32>) -> Result<Stills, String> {
+    /// Has `open` open it for taking pictures, by its best address.
+    fn stills<E: Display>(&self, open: impl Fn(&str) -> Result<Stills, E>) -> Result<Stills, String> {
         let mut failed = "it cannot be read twice".to_owned();
         for address in &self.look {
-            match Stills::open(address, width) {
+            match open(address) {
                 Ok(stills) => return Ok(stills),
                 Err(error) => failed = error.to_string(),
             }
@@ -770,22 +788,34 @@ async fn save_picture(name: String, picture: Vec<u8>) -> Result<String, Failure>
     joined(saved.await)
 }
 
-/// Remembers a picture of where a video was left.
-fn take_left(core: &Core, open: &Open, time: f64, duration: f64) -> Option<()> {
+/// Remembers a picture of where a video was left: the one it has `shown`, or one
+/// taken out of it.
+fn take_left(core: &Core, open: &Open, shown: Option<Shown>, time: f64, duration: f64) -> Option<()> {
+    let mut left = open.left.lock().unwrap();
     // At the very end there is only black.
-    let time = time.min(duration * 0.96);
-    // The pictures over the seek bar are smaller: open it anew.
-    open.pictures.lock().unwrap().take();
-    let picture = match open.stills(Some(stills::WIDTH)).and_then(|stills| picture_of(&stills, time)) {
-        Ok(picture) => picture?,
-        Err(error) => {
-            log::debug!("no picture of where it was left: {error}");
-            return None;
+    let most = duration * 0.96;
+    let shown = shown.filter(|_| time <= most).and_then(Shown::jpeg);
+    let picture = match shown.filter(|picture| !stills::is_empty(picture)) {
+        Some(picture) => picture,
+        // It is out of sight by now, and remembered already.
+        None if left.is_some_and(|before| (before - time).abs() < 2.0) => return None,
+        None => {
+            // The pictures over the seek bar are smaller: open it anew.
+            open.glimpses.close();
+            let stills = open.stills(|address| Stills::open(address, Some(stills::WIDTH)));
+            match stills.and_then(|stills| picture_of(&stills, time.min(most))) {
+                Ok(picture) => picture?,
+                Err(error) => {
+                    log::debug!("no picture of where it was left: {error}");
+                    return None;
+                }
+            }
         }
     };
     let path = core.pictures.keep_left(open.media, &picture)?;
     let old = core.library.save_still(open.media, &path).ok()?;
     core.pictures.delete(old);
+    *left = Some(time);
     Some(())
 }
 

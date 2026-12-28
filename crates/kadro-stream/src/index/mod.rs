@@ -413,9 +413,9 @@ impl Source {
 impl Source {
     /// Has a stretch fetched that is going to be read bit by bit, for as long as
     /// what this gives is kept.
-    fn ahead(&self, stretch: Range<u64>) -> Option<Reader> {
+    pub fn ahead(&self, stretch: Range<u64>) -> Option<Reader> {
         match self {
-            Source::Stream(session, role) => Some(session.read(stretch, *role)),
+            Source::Stream(session, role) => Some(session.read_whole(stretch, *role)),
             Source::File(..) => None,
         }
     }

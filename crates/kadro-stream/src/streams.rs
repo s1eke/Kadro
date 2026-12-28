@@ -365,10 +365,18 @@ impl Streams {
         let looks = self.runtime.spawn({
             let stream = stream.clone();
             async move {
-                let found = film.find(time, Role::Lookup).await.is_ok();
-                // They may have let go meanwhile.
-                if found && stream.turns.load(Ordering::Relaxed) == turn {
-                    session.aim(stream.needed_at(time, AIM));
+                let aim = || {
+                    // They may have let go meanwhile.
+                    if stream.turns.load(Ordering::Relaxed) == turn {
+                        session.aim(stream.needed_at(time, AIM));
+                    }
+                };
+                // About where it is shows long before the keyframe is found.
+                if film.approach(time, Role::Lookup).await.is_ok() {
+                    aim();
+                }
+                if film.find(time, Role::Lookup).await.is_ok() {
+                    aim();
                 }
             }
         });

@@ -48,7 +48,7 @@ use gtk::{gio, glib, prelude::*};
 pub use engine::{MAX_RATE, MIN_RATE};
 pub use facts::{Audio, Facts, Range, Video};
 use media_file::MediaFile;
-pub use still::{StillError, Stills};
+pub use still::{StillError, Stills, Stopper};
 pub use streams::Sound;
 
 /// GTK's name for the extension point its media files come from

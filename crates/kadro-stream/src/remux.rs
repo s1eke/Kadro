@@ -71,6 +71,11 @@ const NEAR: i64 = 1200;
 const AIMED: i64 = 400;
 /// The place of a moment is known about so well, in milliseconds.
 const ABOUT: i64 = 250;
+/// A picture for the seek bar is taken near a moment. How near a place has to be
+/// that is known, in parts of the film and in milliseconds: from there to the
+/// moment it goes by how far it is.
+const PARTS: i64 = 300;
+const SLACK: Range<i64> = NEAR..10_000;
 /// So many steps towards a moment go by how far it is. Where that does not help,
 /// the others halve the way.
 const STEPS: usize = 5;
@@ -125,6 +130,8 @@ struct Known {
     marks: BTreeMap<i64, u64>,
     /// The keyframe each way begins with, as far as somebody asked.
     starts: HashMap<u64, Start>,
+    /// The same for who wants a picture for the seek bar.
+    glimpses: HashMap<u64, Start>,
     /// How far keyframes are apart, in milliseconds.
     apart: i64,
     /// How far the sound of a moment lies behind its picture, in milliseconds of
@@ -199,6 +206,7 @@ impl Remux {
                 time: 0,
                 pos: film.marks[0].pos,
             })]),
+            glimpses: HashMap::new(),
             apart: ms(film.apart),
             behind: ms(film.behind).min(BEHIND),
             index: None,
@@ -245,7 +253,7 @@ impl Remux {
                 source: self.place.source(looks)?,
                 file,
             },
-            looks: role == Role::Lookup,
+            role,
             ways: Vec::new(),
         })
     }
@@ -351,7 +359,9 @@ impl Remux {
             Some(known.place(moment - known.apart - ABOUT))
         };
         let start = loop {
-            let (found, end) = self.key(source, from..until, moment).await?;
+            let moments = moment..moment + self.every;
+            let about = self.lock().place(moments.end);
+            let (found, end) = self.key(source, from..until, about, moments).await?;
             if let Some(start) = found {
                 break start;
             }
@@ -373,11 +383,45 @@ impl Remux {
         Ok(start)
     }
 
+    /// The keyframe whose picture stands for the moment of a way over the seek
+    /// bar: the first one from about there on. The one a player begins with
+    /// takes twice as much to find, as a rule.
+    async fn glimpse(&self, source: &Source, way: u64) -> Result<Start> {
+        let moment = way as i64 * self.every;
+        let known = |known: &Known| known.glimpses.get(&way).or_else(|| known.starts.get(&way)).copied();
+        let found = known(&self.lock());
+        let start = match found {
+            Some(start) => start,
+            None => {
+                let from = self.looks_from(moment);
+                let slack = (self.film.duration as i64 * 1000 / PARTS).clamp(SLACK.start, SLACK.end);
+                self.near(source, from, |low, high| (from - low.time).min(high.time - from) <= slack).await?;
+                let (from, about) = {
+                    let known = self.lock();
+                    (self.film.layout.align(known.place(from)), known.place(from + known.apart))
+                };
+                match self.key(source, from..self.size, about, i64::MIN..i64::MAX).await?.0 {
+                    Some(start) => start,
+                    // There is none up to the end.
+                    None => self.start(source, way).await?,
+                }
+            }
+        };
+        // What was read of the way has to stay what it is.
+        Ok(*self.lock().glimpses.entry(way).or_insert(start))
+    }
+
     /// A picture shortly before `wanted`.
     async fn before(&self, source: &Source, wanted: i64) -> Result<Start> {
+        self.near(source, wanted, |low, _| wanted - low.time <= NEAR).await
+    }
+
+    /// Looks for pictures around `wanted` until those known before and after it
+    /// are `enough`. Gives the one before.
+    async fn near(&self, source: &Source, wanted: i64, enough: impl Fn(Start, Start) -> bool) -> Result<Start> {
         let (mut low, mut high) = self.lock().around(wanted);
         let mut step = 0;
-        while wanted - low.time > NEAR && high.pos.saturating_sub(low.pos) > 2 * PIECE {
+        while !enough(low, high) && high.pos.saturating_sub(low.pos) > 2 * PIECE {
             let share = (wanted - AIMED - low.time) as f64 / (high.time - low.time).max(1) as f64;
             let share = if step < STEPS { share } else { 0.5 };
             step += 1;
@@ -436,17 +480,28 @@ impl Remux {
         Ok(None)
     }
 
-    /// The keyframe for a moment, if it begins in this stretch, and how far that
-    /// was looked through.
-    async fn key(&self, source: &Source, stretch: Range<u64>, moment: i64) -> Result<(Option<Start>, u64)> {
-        let next = moment + self.every;
-        let about = self.lock().place(next).min(stretch.end);
+    /// The first keyframe in a stretch that is one of those `moments`, or else the
+    /// last one before them. And how far the stretch was looked through: as a
+    /// rule, that takes it up to `about`.
+    async fn key(
+        &self,
+        source: &Source,
+        stretch: Range<u64>,
+        about: u64,
+        moments: Range<i64>,
+    ) -> Result<(Option<Start>, u64)> {
         let mut pos = stretch.start;
         let mut packets = Packets::new(self.film.layout, pos);
         let mut coming: Option<(Unit, i64)> = None;
         let mut found: Option<Start> = None;
+        let len = about.min(stretch.end).saturating_sub(pos).clamp(PIECE, STRETCH);
+        let mut ahead = (pos, None);
         loop {
-            let data = source.bytes(pos, about.saturating_sub(pos).clamp(PIECE, STRETCH)).await?;
+            if pos >= ahead.0 {
+                // It comes side by side, and is looked through as it comes.
+                ahead = (pos + len, source.ahead(pos..pos + len));
+            }
+            let data = source.bytes(pos, PIECE).await?;
             if data.is_empty() {
                 return Ok((found, pos));
             }
@@ -463,7 +518,7 @@ impl Remux {
                     let unit = Unit::new(&packet);
                     coming = unit.and_then(|unit| unit.time().map(|time| (unit, self.time_of(time))));
                     if let Some((unit, time)) = &coming {
-                        if *time >= next {
+                        if *time >= moments.end {
                             // Every keyframe from here on is shown later still.
                             return Ok((found, unit.pos));
                         }
@@ -487,7 +542,7 @@ impl Remux {
                     if let Some(before) = found.replace(start) {
                         self.lock().apart = (time - before.time).max(100);
                     }
-                    if time >= moment {
+                    if time >= moments.start {
                         return Ok((found, unit.pos));
                     }
                 }
@@ -526,11 +581,11 @@ enum Part {
 pub struct Reader {
     film: Arc<Remux>,
     input: Input,
-    /// It takes pictures out of the film. Before it does, Android goes through
-    /// twenty keyframes from the beginning on, to see which is the fullest: on
-    /// the network that would take longer than all that follows. So the way from
-    /// the beginning is a short one.
-    looks: bool,
+    /// Before it takes pictures out of a film, Android goes through twenty
+    /// keyframes from the beginning on, to see which is the fullest: on the
+    /// network that would take longer than all that follows. So the way from the
+    /// beginning is a short one for those who look.
+    role: Role,
     /// Those it is on, the one read last at the end: a player takes picture and
     /// sound from places a little apart.
     ways: Vec<Way>,
@@ -538,6 +593,9 @@ pub struct Reader {
 
 /// So many ways are kept in mind.
 const WAYS: usize = 2;
+/// The second field of a picture is shown so shortly after the first, in
+/// milliseconds.
+const FIELD: i64 = 30;
 
 impl Reader {
     pub fn size(&self) -> u64 {
@@ -577,11 +635,19 @@ impl Reader {
                 self.ways.push(way);
             }
             None => {
-                let start = self.film.start(&self.input.source, way).await?;
+                let source = &self.input.source;
+                let start = match self.role {
+                    Role::Glimpse => self.film.glimpse(source, way).await?,
+                    _ => self.film.start(source, way).await?,
+                };
                 if self.ways.len() == WAYS {
                     self.ways.remove(0);
                 }
-                let (clusters, lasts) = if self.looks && way == 0 { (2, GLIMPSE) } else { (self.film.clusters, LASTS) };
+                let (clusters, lasts) = match self.role {
+                    Role::Glimpse => (2, 0),
+                    Role::Lookup if way == 0 => (2, GLIMPSE),
+                    _ => (self.film.clusters, LASTS),
+                };
                 self.ways.push(Way {
                     number: way,
                     start,
@@ -628,7 +694,8 @@ impl Input {
 struct Way {
     number: u64,
     start: Start,
-    /// The clusters there is room for, and how long each lasts, in milliseconds.
+    /// The clusters there is room for, and how long each lasts, in milliseconds. One
+    /// that does not last has the picture it begins with, and nothing else.
     clusters: u64,
     lasts: i64,
     /// Where in the film each of its clusters begins, as far as they were made.
@@ -789,14 +856,23 @@ impl Cluster {
                 }
                 let unit = Unit::new(packet);
                 let time = unit.as_ref().and_then(Unit::time).map(|time| film.time_of(time));
+                if self.lasts == 0
+                    && let Some((base, time)) = self.base.zip(time)
+                    && (time - base).abs() >= FIELD
+                {
+                    self.close(film);
+                    return;
+                }
                 self.latest = self.latest.max(time);
-                if self.end.is_none() && !self.ends(time, self.lasts, packet.pos) {
+                if self.end.is_none() && !self.ends(time, self.lasts.max(FIELD), packet.pos) {
                     self.picture = unit;
                 }
             } else if let Some(unit) = &mut self.picture {
                 unit.take(packet);
             }
-        } else if let Some(number) = film.voices.iter().position(|voice| voice.stream == packet.stream) {
+        } else if self.lasts > 0
+            && let Some(number) = film.voices.iter().position(|voice| voice.stream == packet.stream)
+        {
             if packet.begins {
                 self.play(film, number);
                 let unit = Unit::new(packet);

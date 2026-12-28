@@ -424,6 +424,38 @@ async fn shows_little_of_the_beginning_to_one_who_looks() {
     }
 }
 
+/// The pictures over the seek bar are those of any keyframes near by. Nothing
+/// else is read for them.
+#[tokio::test]
+async fn shows_what_is_near_over_the_seek_bar() {
+    let recipe = Recipe {
+        seconds: 240,
+        picture: |number| if number % 1500 < 700 { 200 } else { 2000 },
+        ..Recipe::default()
+    };
+    let made = recipe.make();
+    let film = made.open().await;
+    let mut player = player(&film, Role::Glimpse);
+    let cues = cues(&mut player).await;
+    let mut exact = 0;
+    for way in [0, 1, 6, 300, 301, 457, 600, 731, 959] {
+        let (moment, pos) = cues[way];
+        let found = blocks(&mut player, pos).await;
+        let [(1, from, true, _)] = found[..] else {
+            panic!("{} for {moment}", found.len());
+        };
+        assert!((from - moment).abs() <= 3200, "{from} for {moment}");
+        assert!(found[0] == made.from(from).0[0]);
+        exact += usize::from(from == keyframe(&made, moment, film.every));
+
+        // It stays the same once somebody knows better.
+        film.find(moment as f64 / 1000.0, Role::Index).await.unwrap();
+        player.reader.ways.clear();
+        assert!(blocks(&mut player, pos).await == found);
+    }
+    assert!(exact < 8, "it looked for what nobody needs");
+}
+
 /// Numbers that have nothing to do with one another.
 struct Noise(u32);
 

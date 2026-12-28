@@ -5,34 +5,41 @@
 //! comes from here.
 
 use std::{
+    collections::HashMap,
     ffi::c_void,
     fs::File,
     os::fd::FromRawFd,
     slice,
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock, Weak},
 };
 
-use kadro_stream::{Role, StreamFile, remux::Remux};
+use kadro_stream::{Error, Role, StreamFile, remux::Remux};
 use nsh::{
     jni::{
         JNIEnv, NativeMethod,
-        objects::{JByteArray, JClass},
-        sys::{jboolean, jint, jlong},
+        objects::{JByteArray, JClass, JString},
+        sys::{jint, jlong},
     },
     with_env,
 };
-use tokio::runtime::Runtime;
+use tokio::{runtime::Runtime, select, sync::SetOnce};
 
-use super::{class, facts, parse, resolver};
+use super::{class, facts, parse, resolver, text};
 use crate::core::{Core, core};
 
 /// The provider's name in the manifest.
 const FILMS: &str = "content://app.kadro.player.films";
 
+/// What the addresses end with for who takes pictures: those that have to be of
+/// the very moment, and those that need not.
+const LOOK: &str = "look";
+const NEAR: &str = "near";
+
 struct Film {
     file: Mutex<StreamFile>,
     size: u64,
     runtime: &'static Runtime,
+    stopper: Option<Stopper>,
 }
 
 /// The address the system's player finds a stream at as a file, and the one
@@ -46,7 +53,7 @@ pub fn addresses(stream: u32) -> Option<(String, String)> {
             fn_ptr: function,
         };
         let methods = [
-            method("open", "(IZ)J", open as *mut c_void),
+            method("open", "(Ljava/lang/String;)J", open as *mut c_void),
             method("size", "(J)J", size as *mut c_void),
             method("read", "(JJI[B)I", read as *mut c_void),
             method("close", "(J)V", close as *mut c_void),
@@ -57,7 +64,49 @@ pub fn addresses(stream: u32) -> Option<(String, String)> {
         });
         registered.is_ok()
     });
-    ready.then(|| (format!("{FILMS}/{stream}"), format!("{FILMS}/{stream}/look")))
+    ready.then(|| (format!("{FILMS}/{stream}"), format!("{FILMS}/{stream}/{LOOK}")))
+}
+
+/// The address for pictures that need not be of the very moment, given the one
+/// for those that have to. Others stay as they are.
+pub fn near(address: &str) -> String {
+    match address.strip_suffix(LOOK).filter(|film| film.starts_with(FILMS)) {
+        Some(film) => format!("{film}{NEAR}"),
+        None => address.to_owned(),
+    }
+}
+
+/// Has somebody who reads a film from the network give up, from another thread:
+/// they get nothing any more.
+#[derive(Clone, Debug, Default)]
+pub struct Stopper(Arc<SetOnce<()>>);
+
+/// Those of the films that are read, by the numbers in their addresses.
+static STOPPERS: OnceLock<Mutex<HashMap<u32, Weak<SetOnce<()>>>>> = OnceLock::new();
+
+impl Stopper {
+    pub fn stop(&self) {
+        // It may be the second time.
+        let _ = self.0.set(());
+    }
+
+    /// The address to read a film by for who is to be stopped with this. For what
+    /// is at others it does nothing.
+    pub fn of(&self, address: &str) -> String {
+        if !address.starts_with(FILMS) {
+            return address.to_owned();
+        }
+        let mut all = STOPPERS.get_or_init(Mutex::default).lock().unwrap();
+        all.retain(|_, stopper| stopper.strong_count() > 0);
+        let number = (0..).find(|number| !all.contains_key(number)).expect("there are few");
+        all.insert(number, Arc::downgrade(&self.0));
+        format!("{address}/{number}")
+    }
+
+    fn by(number: u32) -> Option<Self> {
+        let all = STOPPERS.get()?.lock().unwrap();
+        all.get(&number)?.upgrade().map(Stopper)
+    }
 }
 
 /// Whether as much is heard of a film in its other wrapping: not every sound
@@ -120,20 +169,31 @@ fn open_file(address: &str) -> Option<File> {
     opened.ok().map(|file| unsafe { File::from_raw_fd(file) })
 }
 
-extern "system" fn open(_: JNIEnv, _: JClass, stream: jint, look: jboolean) -> jlong {
-    let role = if look == 0 { Role::Player } else { Role::Lookup };
-    let Ok(core) = core() else {
-        return 0;
+extern "system" fn open(mut env: JNIEnv, _: JClass, path: JString) -> jlong {
+    let path = text(&mut env, path.into()).ok().flatten();
+    let film = path.and_then(|path| film_at(&path));
+    film.map_or(0, |film| Box::into_raw(Box::new(film)) as jlong)
+}
+
+/// Opens a film by the path of its address: that of its stream, who reads it, and
+/// the number of what stops them.
+fn film_at(path: &str) -> Option<Film> {
+    let mut parts = path.trim_start_matches('/').split('/');
+    let stream = parts.next()?.parse().ok()?;
+    let role = match parts.next() {
+        None => Role::Player,
+        Some(NEAR) => Role::Glimpse,
+        Some(_) => Role::Lookup,
     };
-    let Some(file) = core.streams.descriptor(stream as u32, role) else {
-        return 0;
-    };
-    let film = Film {
+    let number = parts.next().and_then(|number| number.parse().ok());
+    let core = core().ok()?;
+    let file = core.streams.descriptor(stream, role)?;
+    Some(Film {
         size: file.size(),
         file: Mutex::new(file),
         runtime: core.runtime,
-    };
-    Box::into_raw(Box::new(film)) as jlong
+        stopper: number.and_then(Stopper::by),
+    })
 }
 
 /// The film Java has a handle to.
@@ -161,7 +221,18 @@ extern "system" fn read(
     let film = unsafe { film(handle) };
     let mut bytes = vec![0u8; size.max(0) as usize];
     let mut file = film.file.lock().unwrap();
-    let filled = match film.runtime.block_on(file.read(offset as u64, &mut bytes)) {
+    let read = async {
+        let read = file.read(offset as u64, &mut bytes);
+        match &film.stopper {
+            Some(stopper) => select! {
+                biased;
+                _ = stopper.0.wait() => Err(Error::Closed),
+                read = read => read,
+            },
+            None => read.await,
+        }
+    };
+    let filled = match film.runtime.block_on(read) {
         Ok(filled) => filled,
         Err(error) => {
             log::debug!("a film was not read on: {error}");

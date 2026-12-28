@@ -317,6 +317,73 @@ async fn a_look_takes_nothing_from_a_player_that_was_just_sent_on() {
     assert!(ahead.iter().all(|range| range.start.is_multiple_of(BLOCK)), "{ahead:?}");
 }
 
+/// Whoever holds the seek bar is about to leave the place where the film plays
+/// on. It needs no more there than to do so.
+#[tokio::test(flavor = "multi_thread")]
+async fn shares_the_line_with_who_holds_the_seek_bar() {
+    let line = Conditions {
+        delay: Duration::from_millis(40),
+        per_connection: Some(400_000),
+        ..Conditions::default()
+    };
+    let origin = origin(2000 * MIB, line).await;
+    let session = open(&origin).await;
+    // Three of the four connections bring just what the film takes.
+    let bitrate = 1e6;
+    session.set_pace(Pace::new(bitrate, 1.0));
+    let mut reader = session.read(0..session.size(), Role::Player);
+    let in_hand = || session.status().buffered.first().map_or(0, |run| run.end);
+    while in_hand() < (2.2 * bitrate) as u64 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // Plays for a while, and tells how long it had to wait at the most.
+    let playing = tokio::spawn(async move {
+        let begun = Instant::now();
+        let mut waited = Duration::ZERO;
+        while begun.elapsed() < Duration::from_secs(3) {
+            let due = Duration::from_secs_f64(reader.pos() as f64 / bitrate);
+            tokio::time::sleep(due.saturating_sub(begun.elapsed())).await;
+            let asked = Instant::now();
+            reader.next().await.unwrap();
+            waited = waited.max(asked.elapsed());
+        }
+        waited
+    });
+    let place = 900 * MIB;
+    session.aim(Some(place..place + 2 * MIB));
+    let asked = Instant::now();
+    session.read_all(place..place + MIB, Role::Glimpse).await.unwrap();
+    // One connection alone would take 3 s.
+    assert!(asked.elapsed() < Duration::from_millis(2300), "{:?}", asked.elapsed());
+    let waited = playing.await.unwrap();
+    assert!(waited < Duration::from_millis(100), "{waited:?}");
+}
+
+/// What was to come next for a picture is of no use once it is there.
+#[tokio::test(flavor = "multi_thread")]
+async fn who_looked_makes_way_for_who_looks() {
+    let line = Conditions {
+        delay: Duration::from_millis(40),
+        per_connection: Some(150_000),
+        ..Conditions::default()
+    };
+    let origin = origin(2000 * MIB, line).await;
+    let session = open(&origin).await;
+    // Nobody is going to play the beginning.
+    session.aim(None);
+    let (first, second) = (500 * MIB, 900 * MIB);
+    let mut reader = session.read(first..session.size(), Role::Lookup);
+    while reader.pos() < first + 4 * BLOCK {
+        reader.next().await.unwrap();
+    }
+    // Four more are on their way, but it has its picture.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let asked = Instant::now();
+    session.read_all(second..second + 4 * BLOCK, Role::Glimpse).await.unwrap();
+    // A block takes 0.9 s, and they come side by side.
+    assert!(asked.elapsed() < Duration::from_millis(1250), "{:?}", asked.elapsed());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn rides_out_a_server_that_goes_down() {
     let size = 30 * MIB;

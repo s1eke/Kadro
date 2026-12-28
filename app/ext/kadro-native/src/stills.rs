@@ -10,9 +10,9 @@ use std::{
 use crate::values::Failure;
 
 #[cfg(target_os = "android")]
-pub use crate::android::Stills;
+pub use crate::android::{NoStill, Stills, shown::Shown};
 #[cfg(target_os = "linux")]
-pub use kadro_gst::Stills;
+pub use kadro_gst::{StillError as NoStill, Stills};
 
 /// Where no way to take pictures is built yet, there are none: lists show a
 /// drawing instead.
@@ -20,16 +20,43 @@ pub use kadro_gst::Stills;
 pub struct Stills(std::convert::Infallible);
 
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
+type NoStill = &'static str;
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 impl Stills {
-    pub fn open(_uri: &str, _width: Option<u32>) -> Result<Self, &'static str> {
+    pub fn open(_uri: &str, _width: Option<u32>) -> Result<Self, NoStill> {
         Err("not on this system")
     }
 
-    pub fn at(&self, _time: f64, _exact: bool) -> Result<Vec<u8>, &'static str> {
+    pub fn at(&self, _time: f64, _exact: bool) -> Result<Vec<u8>, NoStill> {
         match self.0 {}
     }
 
-    pub fn telling(&self) -> Result<Vec<u8>, &'static str> {
+    pub fn telling(&self) -> Result<Vec<u8>, NoStill> {
+        match self.0 {}
+    }
+
+    pub fn stopper(&self) -> Self {
+        match self.0 {}
+    }
+
+    pub fn stop(&self) {
+        match self.0 {}
+    }
+}
+
+/// The picture a video shows right now. Elsewhere than on Android it is taken out
+/// of the video anew: that gives the same one.
+#[cfg(not(target_os = "android"))]
+pub struct Shown(std::convert::Infallible);
+
+#[cfg(not(target_os = "android"))]
+impl Shown {
+    pub fn of(_sources: &[String], _width: Option<u32>) -> Option<Self> {
+        None
+    }
+
+    pub fn jpeg(self) -> Option<Vec<u8>> {
         match self.0 {}
     }
 }
@@ -37,10 +64,18 @@ impl Stills {
 /// The width of a picture for a list, on a display of twice the density.
 pub const WIDTH: u32 = 640;
 /// The width of a picture over the seek bar.
-pub const PREVIEW_WIDTH: u32 = 400;
+const PREVIEW_WIDTH: u32 = 400;
 
 /// Below this many bytes for each 1000 pixels a JPEG shows next to nothing.
 const EMPTY: usize = 40;
+
+/// Opens the video at an address for the pictures over the seek bar: small ones,
+/// from near the moments asked for.
+pub fn glimpses(address: &str) -> Result<Stills, NoStill> {
+    #[cfg(target_os = "android")]
+    let address = &crate::android::films::near(address);
+    Stills::open(address, Some(PREVIEW_WIDTH))
+}
 
 /// Whether a JPEG is a black or white frame, or nearly.
 pub fn is_empty(jpeg: &[u8]) -> bool {

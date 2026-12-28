@@ -184,7 +184,7 @@ export function createSession(shown: () => boolean) {
       const left = from ?? (settings.resume() ? (media.resume ?? 0) : 0);
       const place = wanted() && ready.cached && left > 0 ? await Player.resume(ready.id, left) : left;
       if (!wanted()) {
-        void Player.close(ready.id, 0, 0).catch(() => {});
+        Player.close(ready.id, 0, 0);
         return;
       }
       start = place;
@@ -221,7 +221,8 @@ export function createSession(shown: () => boolean) {
     if (!before) return;
     const left = now();
     choose.flush();
-    void Player.close(before.id, left, loaded() ? duration() : 0).catch(() => {});
+    // It takes the picture that is there now, and `Video` goes with `opened`.
+    Player.close(before.id, left, loaded() ? duration() : 0);
     if (playerIsOurs) Player.release(before.src);
     video = undefined;
     sent = null;
@@ -377,7 +378,7 @@ export function createSession(shown: () => boolean) {
     if (now_ && loaded()) void Library.savePosition(now_.media.id, now(), duration()).catch(() => {});
   }
 
-  /** With a picture of where it is, for the library. */
+  /** With a picture of where it is, for the library: what is on the screen, as long as it is there. */
   function keepAll() {
     const now_ = opened();
     if (now_ && loaded()) void Player.keep(now_.id, now(), duration()).catch(() => {});
@@ -419,7 +420,7 @@ export function createSession(shown: () => boolean) {
   effect(() => {
     // The system may end an app that is not in front without a word.
     const state = lifecycle();
-    if (state !== "active") untracked(() => (touch && state === "background" ? keepAll() : keep()));
+    if (state !== "active") untracked(() => (touch && pictured() ? keepAll() : keep()));
   });
   cleanup(() => {
     System.keepAwake(false);
@@ -636,7 +637,7 @@ export function createSession(shown: () => boolean) {
     scrub, subtitle, delay, sound, countdown, resumed, remote, paused, waiting, running, now,
     attach, onLoad, onProgress, onEnd, onError, onBuffer: (on: boolean) => buffering.set(on),
     seek, seekBy, play, pause, toggle, setRate, hold, step, scrubTo, scrubEnd, landing, loopFrom, loopTo, setSubtitle, setDelay,
-    setSound, tuned: () => tuning.set(false), retry: () => again(), stay,
+    setSound, tuned: () => tuning.set(false), retry: () => again(), stay, keep: keepAll,
   };
 }
 

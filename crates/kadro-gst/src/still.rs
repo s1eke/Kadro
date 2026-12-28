@@ -59,6 +59,8 @@ pub enum StillError {
     Timeout,
     /// The file has no picture (music).
     NoPicture,
+    /// Nobody waits for it any more: see [`Stopper`].
+    Stopped,
     /// The program ends.
     Leaving,
 }
@@ -70,12 +72,26 @@ impl std::fmt::Display for StillError {
             StillError::Failed(error) => write!(f, "{error}"),
             StillError::Timeout => write!(f, "it took too long"),
             StillError::NoPicture => write!(f, "there is no picture in it"),
+            StillError::Stopped => write!(f, "nobody waits for it any more"),
             StillError::Leaving => write!(f, "the program ends"),
         }
     }
 }
 
 impl std::error::Error for StillError {}
+
+/// Has a [`Stills`] give up what it waits for, from another thread. It may be of
+/// no more use then.
+#[derive(Clone)]
+pub struct Stopper(gst::Bus);
+
+impl Stopper {
+    pub fn stop(&self) {
+        let nothing = gst::Structure::new_empty("kadro-stop");
+        // It is refused once the pipeline is down.
+        let _ = self.0.post(gst::message::Application::new(nothing));
+    }
+}
 
 /// A video opened to take pictures out of it.
 ///
@@ -142,6 +158,11 @@ impl Stills {
             return Err(StillError::NoPicture);
         }
         self.settle()
+    }
+
+    /// What stops [`at`](Self::at).
+    pub fn stopper(&self) -> Stopper {
+        Stopper(self.bus.clone())
     }
 
     /// The video's length in seconds.
@@ -227,6 +248,7 @@ impl Stills {
                     gst::MessageType::AsyncDone,
                     gst::MessageType::Error,
                     gst::MessageType::Eos,
+                    gst::MessageType::Application,
                 ],
             );
             match message.as_ref().map(|message| message.view()) {
@@ -235,6 +257,7 @@ impl Stills {
                 Some(gst::MessageView::Error(error)) => {
                     return Err(StillError::Failed(error.error()));
                 }
+                Some(gst::MessageView::Application(_)) => return Err(StillError::Stopped),
                 Some(_) => {}
                 None => return Err(StillError::Timeout),
             }
@@ -332,6 +355,10 @@ fn give_back() {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use kadro_origin::{Conditions, Files, Origin};
+
     use super::*;
     use crate::films;
 
@@ -408,6 +435,33 @@ mod tests {
         assert_ne!(first, second);
         assert!(stills.at(5.0, true).unwrap() == second);
         assert!(stills.at(9.5, true).unwrap() != second);
+    }
+
+    /// On a slow line a picture takes a while, and nobody may care for it any
+    /// more.
+    #[test]
+    fn gives_up_when_it_is_told_to() {
+        let (film, _) = film(0);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let slow = Conditions {
+            per_connection: Some(100_000),
+            ..Conditions::default()
+        };
+        let files = Files::Folder(film.parent().unwrap().to_owned());
+        let origin = runtime.block_on(Origin::start(files, slow));
+        let name = film.file_name().unwrap().to_str().unwrap();
+        let stills = Stills::open(&origin.url(&format!("/{name}")), Some(160)).unwrap();
+        let stopper = stills.stopper();
+        let stopped = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            stopper.stop();
+            Instant::now()
+        });
+        assert!(matches!(stills.at(8.0, false), Err(StillError::Stopped)));
+        let gone = Instant::now();
+        drop(stills);
+        assert!(gone - stopped.join().unwrap() < Duration::from_millis(50));
+        assert!(gone.elapsed() < Duration::from_millis(500), "{:?}", gone.elapsed());
     }
 
     #[test]

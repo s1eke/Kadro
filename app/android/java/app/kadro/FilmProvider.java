@@ -13,7 +13,6 @@ import android.system.ErrnoException;
 import android.system.OsConstants;
 import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.util.List;
 
 /**
  * Hands the films that Kadro's core fetches from the network to the system's player as files.
@@ -22,14 +21,14 @@ import java.util.List;
  * waits until that holds some seconds. A file it plays as the bytes come.
  *
  * <p>The addresses are {@code content://app.kadro.player.films/12} for the player and {@code …/12/look} for pictures
- * ({@code android/films.rs}, which also has the native methods). Nobody but Kadro can ask for them.
+ * ({@code android/films.rs} makes and reads them, and has the native methods). Nobody but Kadro can ask for them.
  */
 public final class FilmProvider extends ContentProvider {
     /** Created by the system, from the manifest. */
     public FilmProvider() {}
 
-    /** Opens a film the core plays. Gives its handle, or 0 if there is no such film. */
-    private static native long open(int stream, boolean look);
+    /** Opens a film the core plays, by the path of its address. Gives its handle, or 0 if there is no such film. */
+    private static native long open(String path);
 
     private static native long size(long film);
 
@@ -45,8 +44,8 @@ public final class FilmProvider extends ContentProvider {
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        List<String> path = uri.getPathSegments();
-        long film = path.isEmpty() ? 0 : open(Integer.parseInt(path.get(0)), path.size() > 1);
+        String path = uri.getPath();
+        long film = path == null ? 0 : open(path);
         if (film == 0) throw new FileNotFoundException(uri.toString());
         // A read may wait for the network: each film has a thread to do so.
         HandlerThread thread = new HandlerThread("kadro-film");

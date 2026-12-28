@@ -124,6 +124,8 @@ export function PlayerPage() {
       onBackPress={() => {
         if (stage.panel() !== null) stage.panel.set(null);
         else if (stage.full()) stage.setFull(false);
+        // The system takes the page away by itself now, and only tells when it is gone.
+        else session.keep();
       }}
     >
       <View

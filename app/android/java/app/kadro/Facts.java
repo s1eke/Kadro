@@ -87,23 +87,32 @@ public final class Facts {
      * less to tell and no choice of sounds, and nothing else changes.
      */
     static MediaPlayer player(Activity front, String source) {
+        View video = video(front, source);
+        try {
+            return video == null ? null : (MediaPlayer) field(video, "player");
+        } catch (ReflectiveOperationException | ClassCastException e) {
+            return null;
+        }
+    }
+
+    /** The view that shows {@code source}, if one does. What it draws on is in it. */
+    static ViewGroup video(Activity front, String source) {
         return front == null ? null : find(front.getWindow().getDecorView(), source);
     }
 
-    private static MediaPlayer find(View view, String source) {
+    private static ViewGroup find(View view, String source) {
+        if (!(view instanceof ViewGroup)) return null;
+        ViewGroup group = (ViewGroup) view;
         if (view.getClass().getName().equals("com.longbridge.nsh.VideoBox")) {
             try {
-                if (source.equals(field(view, "source"))) return (MediaPlayer) field(view, "player");
-            } catch (ReflectiveOperationException | ClassCastException e) {
+                if (source.equals(field(view, "source"))) return group;
+            } catch (ReflectiveOperationException e) {
                 return null;
             }
         }
-        if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) view;
-            for (int at = 0; at < group.getChildCount(); at++) {
-                MediaPlayer found = find(group.getChildAt(at), source);
-                if (found != null) return found;
-            }
+        for (int at = 0; at < group.getChildCount(); at++) {
+            ViewGroup found = find(group.getChildAt(at), source);
+            if (found != null) return found;
         }
         return null;
     }
