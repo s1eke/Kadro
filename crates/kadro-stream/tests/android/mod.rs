@@ -46,6 +46,9 @@ pub struct Film {
     pub sound_at: Option<u64>,
     /// Milliseconds of film in a packet of sound.
     pub packet: u64,
+    /// Milliseconds from one keyframe to the next. Without that, there is one
+    /// wherever it is sent.
+    pub apart: Option<u64>,
 }
 
 impl Film {
@@ -57,6 +60,7 @@ impl Film {
             begins_at: 0,
             sound_at: None,
             packet: 21,
+            apart: None,
         }
     }
 
@@ -70,6 +74,12 @@ impl Film {
     /// The place of a moment, in milliseconds.
     pub fn picture(&self, time: u64) -> u64 {
         self.begins_at + self.bitrate * time / 1000
+    }
+
+    /// The keyframe it starts from to show a moment. It takes in the picture
+    /// from there on.
+    fn keyframe(&self, time: u64) -> u64 {
+        self.apart.map_or(time, |apart| time / apart * apart)
     }
 
     /// It takes in more sound when less than this is left, in milliseconds.
@@ -156,15 +166,18 @@ impl Player {
         }
     }
 
-    /// Goes to a keyframe at `time`, as the app does, and plays on from there
-    /// for `wall`. It is told of `film` seconds it needs.
+    /// Goes to `time`, as the app does, and plays on from there for `wall`. It is
+    /// told of `film` seconds it needs.
     pub async fn go(&mut self, time: f64, film: f64, pause: bool, wall: Duration) -> Played {
-        let start = self.film.picture((time * 1000.0) as u64);
-        let range = |film: f64| start..start + (self.film.bitrate as f64 * film) as u64;
+        let moment = (time * 1000.0) as u64;
+        let place = self.film.picture(moment);
+        let start = self.film.picture(self.film.keyframe(moment));
+        let range = |film: f64| start..place + (self.film.bitrate as f64 * film) as u64;
         let needed = start..range(film).end + PART;
         let goal = Goal {
             ranges: vec![needed],
-            pause,
+            place,
+            pause: pause || start < place,
         };
         match &self.app {
             App::Session(session) => session.go(range(2.0), Some(goal)),
@@ -182,7 +195,7 @@ impl Player {
         let start = (time * 1000.0) as u64;
         let clock = Arc::new(AtomicU64::new(start));
         // Until when there is picture, and sound.
-        let picture = Arc::new(AtomicU64::new(start));
+        let picture = Arc::new(AtomicU64::new(self.film.keyframe(start)));
         let sound = Arc::new(AtomicU64::new(start));
         self.reading = Some(tokio::spawn({
             let (mut file, film) = (self.file.clone(), self.film);
@@ -221,7 +234,8 @@ impl Player {
 
         // It begins once it has taken in some of both, and is not paused.
         let asked = Instant::now();
-        while sound.load(Relaxed) < start + PACKETS * self.film.packet || *self.held.borrow() {
+        let sounds = start + PACKETS * self.film.packet;
+        while picture.load(Relaxed) < start || sound.load(Relaxed) < sounds || *self.held.borrow() {
             sleep(Duration::from_millis(5)).await;
         }
         sleep(BEGINS).await;

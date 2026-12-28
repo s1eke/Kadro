@@ -69,7 +69,7 @@ fn line(total: u64) -> Conditions {
 
 /// Has the player pause until all of `range` is here.
 fn pausing(range: Range<u64>) -> Option<Goal> {
-    Some(Goal { ranges: vec![range], pause: true })
+    Some(Goal { place: range.start, ranges: vec![range], pause: true })
 }
 
 /// A film of `bitrate` bytes a second, played as it is meant to be.
@@ -117,6 +117,7 @@ async fn a_seek_has_the_line_to_itself() {
     let needed = target..target + 2 * MIB;
     let goal = Goal {
         ranges: vec![needed.clone()],
+        place: target,
         pause: false,
     };
     session.go(needed, Some(goal));
@@ -373,6 +374,29 @@ async fn everyone_helps_with_what_is_left() {
     let took = begun.elapsed();
     assert!(took < Duration::from_millis(1500), "{took:?}");
     assert!(!session.awaits());
+}
+
+/// Nothing is kept but in memory, and the keyframe before is far away: there is
+/// no room for all of it at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn asks_a_player_to_wait_for_no_more_than_can_be_kept() {
+    let config = Config {
+        memory: 8 * MIB,
+        ..Config::default()
+    };
+    let (origin, session) = open_with(1000 * MIB, line(40 * MIB), config).await;
+    let mut held = session.held();
+    let needed = 500 * MIB..520 * MIB;
+    session.go(needed.clone(), pausing(needed.clone()));
+    assert!(*held.borrow_and_update());
+    let waited = timeout(Duration::from_secs(3), held.changed()).await;
+    assert!(waited.is_ok(), "it waits for what cannot come");
+    assert!(!*held.borrow());
+    // It takes in the rest as it comes, and nothing is asked for twice.
+    let mut file = Descriptor::new(session.clone(), Role::Player);
+    read(&mut file, needed.start, 20 * MIB).await;
+    let sent = origin.sent() / MIB;
+    assert!(sent < 28, "{sent} MiB");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -723,6 +723,7 @@ impl Stream {
         let ranges = first.into_iter().chain([needed]).collect();
         Some(Goal {
             ranges,
+            place: index.stretch(time, 0.0).end,
             pause: far || start.pause,
         })
     }

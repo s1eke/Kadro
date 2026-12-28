@@ -142,6 +142,8 @@ struct State {
     /// there. `None` once it reads there.
     heading: Option<Range<u64>>,
     bound: Option<Instant>,
+    /// Where it goes on there, see [`Goal::place`].
+    place: Option<u64>,
     /// Where it plays by its own account. What it reads may tell less: the
     /// system keeps some of the file, and does not ask for that again.
     at: Option<u64>,
@@ -255,6 +257,9 @@ impl Pace {
 pub struct Goal {
     /// In the order it needs them.
     pub ranges: Vec<Range<u64>>,
+    /// Where it goes on. What is before that, from the keyframe on, it takes in
+    /// all at once.
+    pub place: u64,
     /// It had better pause until then, see [`Session::held`]: it would not
     /// wait for it by itself.
     pub pause: bool,
@@ -408,6 +413,7 @@ impl Session {
             aimed: 1,
             heading: None,
             bound: None,
+            place: None,
             at: None,
             unsure: false,
             goal: None,
@@ -623,6 +629,7 @@ impl Session {
         state.left.clear();
         state.heading = Some(range.clone());
         state.bound = goal.is_some().then(|| now + BOUND_FOR);
+        state.place = goal.as_ref().map(|goal| goal.place);
         state.at = goal.is_some().then_some(range.start);
         state.aim = Some(Aim {
             range,
@@ -641,6 +648,7 @@ impl Session {
     pub fn revise(&self, goal: Goal) {
         let mut state = self.0.lock();
         if state.goal.as_ref().is_some_and(|awaited| *awaited != goal) {
+            state.place = Some(goal.place);
             state.goal = Some(goal);
             self.0.judge(&mut state);
             self.0.pump(&mut state);
@@ -992,6 +1000,14 @@ impl State {
         (taken(cursor) / players.map(taken).sum::<f64>()).min(1.0)
     }
 
+    /// Where a player that reads at `pos` begins to use up what it takes in:
+    /// further on, as long as it is on its way to where it was sent.
+    fn uses_from(&self, pos: u64) -> u64 {
+        let start = self.heading.as_ref().map_or(0, |heading| heading.start);
+        let place = self.place.filter(|place| (start..*place).contains(&pos));
+        place.unwrap_or(pos)
+    }
+
     /// What to fetch next.
     fn next(&self, windows: &[Window]) -> Option<Window> {
         let coming: Vec<_> = self.jobs.iter().map(|job| job.next..job.end).collect();
@@ -1087,6 +1103,8 @@ impl Inner {
         }
         // A look never comes before a player that stands still, or soon will.
         let mut starved = !goals.is_empty();
+        // Where a player reads, and how much of the film comes from there.
+        let mut places = Vec::new();
         let mut seen = false;
         for cursor in state.readers.values().filter(|cursor| cursor.plays()) {
             let share = state.share(cursor, now);
@@ -1114,18 +1132,19 @@ impl Inner {
                 continue;
             }
             seen |= !behind;
-            let ahead = (ahead * share).ceil() as u32;
-            want(Need::Soon, cursor.pos, seconds(soon * share).max(8).min(ahead));
-            want(Need::Ahead, cursor.pos, ahead);
+            places.push((cursor.pos, share));
             let block = block_of(cursor.pos);
             let second = block..(block + second).min(state.have.len());
             starved |= cursor.waiting.is_some() || !state.have.contains_range(second);
         }
-        if let Some(at) = state.at.filter(|_| !seen) {
-            // As if it read there.
-            let ahead = ahead.ceil() as u32;
-            want(Need::Soon, at, seconds(soon).max(8).min(ahead));
-            want(Need::Ahead, at, ahead);
+        // As if it read there.
+        places.extend(state.at.filter(|_| !seen).map(|at| (at, 1.0)));
+        for (pos, share) in places {
+            let from = state.uses_from(pos);
+            let way = block_of(from) - block_of(pos);
+            let ahead = (ahead * share).ceil() as u32;
+            want(Need::Soon, pos, (way + seconds(soon * share).max(8)).min(ahead));
+            want(Need::Ahead, from, ahead.saturating_sub(way));
         }
         let aim = state.aim.as_ref().map(|aim| {
             let blocks = blocks_to(aim.range.end).saturating_sub(block_of(aim.range.start));
@@ -1188,12 +1207,21 @@ impl Inner {
     /// what the player needs to go on.
     fn goals(&self, state: &State) -> Vec<Range<u32>> {
         let index = state.readers.values().filter(|cursor| cursor.role == Role::Index);
-        let index = index.map(|cursor| cursor.pos..cursor.end);
-        let needed = state.goal.iter().flat_map(|goal| goal.ranges.iter().cloned());
-        index
-            .chain(needed)
-            .map(|range| block_of(range.start)..blocks_to(range.end.min(self.size)))
-            .collect()
+        let index = index.map(|cursor| block_of(cursor.pos)..blocks_to(cursor.end));
+        index.chain(self.awaited(state)).collect()
+    }
+
+    /// What the player needs to go on, as far as there is room to keep it until
+    /// then: for more it would wait for ever.
+    fn awaited(&self, state: &State) -> Vec<Range<u32>> {
+        let mut room = self.room(state);
+        let ranges = state.goal.iter().flat_map(|goal| &goal.ranges);
+        let ranges = ranges.map(|range| {
+            let end = range.end.min(self.size).min(range.start.saturating_add(room));
+            room -= end.saturating_sub(range.start);
+            block_of(range.start)..blocks_to(end)
+        });
+        ranges.collect()
     }
 
     /// Whether what is missing of `blocks` comes sooner than the answer to a
@@ -1220,14 +1248,17 @@ impl Inner {
     fn read_ahead(&self, state: &State) -> u64 {
         let wanted = (state.demand() * self.config.ahead.as_secs_f64()) as u64;
         let bounds = &self.config.ahead_bytes;
-        // More than half of what can be kept would push out what is about to
-        // be played.
+        wanted.clamp(bounds.start, bounds.end).min(self.room(state))
+    }
+
+    /// The most bytes there may be in front of a player. More than half of what
+    /// can be kept would push out what is about to be played.
+    fn room(&self, state: &State) -> u64 {
         let disk = match &self.disk {
             Some((disk, _)) if !state.unkept => disk.budget(),
             _ => 0,
         };
-        let room = disk.max(self.config.memory) / 2;
-        wanted.clamp(bounds.start, bounds.end).min(room).max(BLOCK)
+        (disk.max(self.config.memory) / 2).max(BLOCK)
     }
 
     /// Has a player get so many seconds of `film` before anything else, and
@@ -1240,6 +1271,7 @@ impl Inner {
         let bytes = pace.bitrate * film * state.share(cursor, Instant::now());
         let range = cursor.pos..cursor.pos + bytes as u64 + BEYOND;
         state.goal = Some(Goal {
+            place: range.start,
             ranges: vec![range],
             pause,
         });
@@ -1249,13 +1281,9 @@ impl Inner {
 
     /// Tells the player to pause, or to go on, when that has changed.
     fn judge(&self, state: &mut State) {
-        let here = |goal: &mut Goal| {
-            goal.ranges.iter().all(|range| {
-                let blocks = block_of(range.start)..blocks_to(range.end.min(self.size));
-                state.have.contains_range(blocks)
-            })
-        };
-        if state.goal.take_if(here).is_some() {
+        let mut awaited = self.awaited(state).into_iter();
+        if state.goal.is_some() && awaited.all(|blocks| state.have.contains_range(blocks)) {
+            state.goal = None;
             state.reached = Some(Instant::now());
         }
         let held = state.goal.as_ref().is_some_and(|goal| goal.pause);

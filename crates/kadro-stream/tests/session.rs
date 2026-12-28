@@ -287,6 +287,7 @@ async fn a_look_takes_nothing_from_a_player_that_was_just_sent_on() {
     let goal = 500 * MIB..500 * MIB + 12 * BLOCK;
     let needs = Goal {
         ranges: vec![goal.clone()],
+        place: goal.start,
         pause: true,
     };
     session.go(goal.clone(), Some(needs));

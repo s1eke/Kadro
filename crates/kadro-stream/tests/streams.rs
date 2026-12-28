@@ -422,6 +422,39 @@ async fn plays_on_once_it_has_begun() {
     }
 }
 
+/// To show a moment, a player takes in all that is between it and the keyframe
+/// before at once. What it needs soon is what comes after the moment.
+#[tokio::test(flavor = "multi_thread")]
+async fn plays_on_wherever_the_last_keyframe_is() {
+    let bitrate = 500_000;
+    let folder = tempdir().unwrap();
+    write(&folder, "a.mp4", &film(100, 5, bitrate / 10));
+    let line = Conditions {
+        handshake: Duration::from_millis(40),
+        delay: Duration::from_millis(40),
+        per_connection: Some(500_000),
+        total: Some(1_100_000),
+        ..Conditions::default()
+    };
+    let origin = Origin::start(Files::Folder(folder.path().to_owned()), line).await;
+    let streams = Arc::new(Streams::start(None, 0).await.unwrap());
+    let ready = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());
+    let id = ready.await.unwrap().id;
+    let film = Film {
+        packet: 23,
+        apart: Some(5000),
+        ..Film::new(bitrate.into())
+    };
+    let mut player = Player::of(&streams, id, film);
+    player.go(0.0, 0.0, false, Duration::from_secs(4)).await;
+    for time in [44.6, 79.2] {
+        let played = player.go(time, 0.0, false, Duration::from_secs(3)).await;
+        assert!(played.pauses.is_empty(), "{time}: {played:?}");
+        let stood = played.frozen + played.silent;
+        assert!(stood < Duration::from_millis(100), "{time}: {played:?}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn goes_to_the_keyframe_where_the_rest_would_take_long() {
     // 200 KB a second, a keyframe every ten.
