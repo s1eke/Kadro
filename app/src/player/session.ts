@@ -21,6 +21,9 @@ export interface Loop {
   end: number | null;
 }
 
+/** What Android says when its media service fell over. All players on the device share it, and one broken film is enough. It is back in a moment. */
+const FELL_OVER = /^media error 100\b/;
+
 /** Seconds the countdown leader runs before the next video. */
 const COUNTDOWN = 3;
 
@@ -101,6 +104,8 @@ export function createSession(shown: () => boolean) {
   /** The last place it told, and how often in a row. */
   let last = { time: -1, times: 0 };
   let start = 0;
+  /** Whether what is opened next begins to play. */
+  let plays = true;
   let frames = USUAL_FRAMES;
   /** Seconds it has played. */
   let played = 0;
@@ -148,7 +153,7 @@ export function createSession(shown: () => boolean) {
     start = from ?? (settings.resume() ? (next.media?.resume ?? 0) : 0);
     batch(() => {
       item.set(next);
-      playing.set(true);
+      playing.set(plays);
       loaded.set(false);
       rolling.set(false);
       ended.set(false);
@@ -171,6 +176,7 @@ export function createSession(shown: () => boolean) {
       size.set(sizeOf(next.media));
       tell(start);
     });
+    plays = true;
     try {
       const ready = await Player.open(known(next));
       const { media } = ready;
@@ -294,8 +300,8 @@ export function createSession(shown: () => boolean) {
   function onEnd() {
     const now = opened();
     if (!now || ended()) return;
-    const again = loop();
-    if (again?.end) return seek(again.start);
+    const part = loop();
+    if (part?.end) return seek(part.start);
     batch(() => {
       ended.set(true);
       rolling.set(true);
@@ -305,9 +311,16 @@ export function createSession(shown: () => boolean) {
     if (settings.playNext() && following()) count(COUNTDOWN);
   }
 
-  async function onError() {
+  /** When the player last fell over. */
+  let fell = -Infinity;
+
+  async function onError({ message }: { message: string }) {
     const now = opened();
     if (!now) return;
+    if (FELL_OVER.test(message) && performance.now() - fell > 10_000) {
+      fell = performance.now();
+      return again(playing());
+    }
     const broken = now.cached ? Player.progress(now.id, time())?.failed : null;
     if (!broken && !loaded() && now.spare) {
       // It cannot open the film this way.
@@ -606,9 +619,10 @@ export function createSession(shown: () => boolean) {
   }
 
   /** Opens it again where it stopped. */
-  function retry() {
+  function again(playsOn = true) {
     const where = time();
     leave();
+    plays = playsOn;
     batch(() => {
       item.set(null);
       beginning.set(where > 1 ? where : null);
@@ -622,7 +636,7 @@ export function createSession(shown: () => boolean) {
     scrub, subtitle, delay, sound, countdown, resumed, remote, paused, waiting, running, now,
     attach, onLoad, onProgress, onEnd, onError, onBuffer: (on: boolean) => buffering.set(on),
     seek, seekBy, play, pause, toggle, setRate, hold, step, scrubTo, scrubEnd, landing, loopFrom, loopTo, setSubtitle, setDelay,
-    setSound, tuned: () => tuning.set(false), retry, stay,
+    setSound, tuned: () => tuning.set(false), retry: () => again(), stay,
   };
 }
 
