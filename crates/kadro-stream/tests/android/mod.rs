@@ -1,6 +1,9 @@
 //! Android's player, as far as the file it plays is concerned. Its habits
 //! were measured (API 36): what it reads when, and what comes of a wait.
 
+// Every test file takes what it needs of this.
+#![allow(dead_code)]
+
 use std::{
     collections::HashSet,
     sync::{
@@ -10,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use kadro_stream::{Descriptor, Goal, Pace, Role, Session};
+use kadro_stream::{Descriptor, Goal, Pace, Playing, Role, Session, Streams};
 use tokio::{
     sync::{mpsc, watch},
     task::JoinHandle,
@@ -42,6 +45,8 @@ pub struct Film {
     /// Bytes a second, at its usual speed.
     pub bitrate: u64,
     pub rate: f64,
+    /// Where its picture begins: after the index, if that is at the front.
+    pub begins_at: u64,
     /// Where the sound is, when it is not next to the picture.
     pub sound_at: Option<u64>,
 }
@@ -52,6 +57,7 @@ impl Film {
         Film {
             bitrate,
             rate: 1.0,
+            begins_at: 0,
             sound_at: None,
         }
     }
@@ -65,7 +71,7 @@ impl Film {
 
     /// The place of a moment, in milliseconds.
     pub fn picture(&self, time: u64) -> u64 {
-        self.bitrate * time / 1000
+        self.begins_at + self.bitrate * time / 1000
     }
 
     /// It takes in more sound when less than this is left, in milliseconds.
@@ -96,8 +102,33 @@ pub struct Played {
     pub seconds: f64,
 }
 
+/// Who the player is told of, and tells where it is.
+enum App {
+    Session(Session),
+    /// The way the real one does it.
+    Streams(Arc<Streams>, u32),
+}
+
+impl App {
+    /// It is at `time`, in seconds, and just began or not.
+    fn hears(&self, film: &Film, time: f64, begins: bool) {
+        match self {
+            App::Session(session) if begins => session.set_pace(film.pace()),
+            App::Session(session) => session.is_at(film.picture((time * 1000.0) as u64)),
+            App::Streams(streams, id) => streams.playing(
+                *id,
+                Playing {
+                    time,
+                    rate: film.rate,
+                    duration: 0.0,
+                },
+            ),
+        }
+    }
+}
+
 pub struct Player {
-    session: Session,
+    app: App,
     film: Film,
     file: Pages,
     held: watch::Receiver<bool>,
@@ -109,7 +140,19 @@ impl Player {
         Player {
             file: Pages::of(Descriptor::new(session.clone(), Role::Player)),
             held: session.held(),
-            session: session.clone(),
+            app: App::Session(session.clone()),
+            film,
+            reading: None,
+        }
+    }
+
+    /// The player of a stream the app opened.
+    pub fn of(streams: &Arc<Streams>, id: u32, film: Film) -> Self {
+        let file = streams.descriptor(id, Role::Player).expect("it is open");
+        Player {
+            file: Pages::of(file),
+            held: streams.held(id).expect("it is open"),
+            app: App::Streams(streams.clone(), id),
             film,
             reading: None,
         }
@@ -125,7 +168,10 @@ impl Player {
             ranges: vec![needed],
             pause,
         };
-        self.session.go(range(2.0), Some(goal));
+        match &self.app {
+            App::Session(session) => session.go(range(2.0), Some(goal)),
+            App::Streams(streams, id) => streams.go(*id, time, self.film.rate),
+        }
         self.play(time, wall).await
     }
 
@@ -177,7 +223,7 @@ impl Player {
         }
         sleep(BEGINS).await;
         // The app knows how it is played by now.
-        self.session.set_pace(self.film.pace());
+        self.app.hears(&self.film, time, true);
         let mut done = Played {
             begun: asked.elapsed(),
             ..Played::default()
@@ -192,7 +238,7 @@ impl Player {
             // The app tells once a second.
             if told.elapsed() > Duration::from_secs(1) {
                 told = before;
-                self.session.is_at(self.film.picture(time as u64));
+                self.app.hears(&self.film, time / 1000.0, false);
             }
             if *self.held.borrow() {
                 paused.get_or_insert(before);

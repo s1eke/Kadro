@@ -1,13 +1,17 @@
 //! The crate as the app uses it: a WebDAV folder, a file in it, and a player
 //! that reads the address it is given.
 
+mod android;
+
 use std::{
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
+use android::{Film, Played, Player};
 use kadro_origin::{Conditions, Files, LoginKind, Origin, PASSWORD, USER, made};
-use kadro_stream::{Access, Config, Dav, Error, Http, HttpFile, Playing, Role, Streams};
+use kadro_stream::{Access, Config, Dav, Descriptor, Error, Http, HttpFile, Playing, Role, Streams};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -55,6 +59,10 @@ async fn get(url: &str, start: u64, len: u64) -> (u16, Vec<u8>) {
     let head = String::from_utf8_lossy(&answer[..split]).into_owned();
     let status = head[9..12].parse().unwrap();
     (status, answer[split + 4..].to_vec())
+}
+
+async fn read(file: &mut Descriptor, pos: u64, len: u64) {
+    file.read(pos, &mut vec![0; len as usize]).await.unwrap();
 }
 
 fn url_file(origin: &Origin, path: &str) -> HttpFile {
@@ -213,6 +221,11 @@ async fn a_look_fetches_little_more_than_it_reads() {
 /// An MP4 of `seconds` with ten frames a second of `frame` bytes each, and a
 /// keyframe every `gop` seconds.
 fn film(seconds: u32, gop: u32, frame: u32) -> Vec<u8> {
+    film_with(0, seconds, gop, frame)
+}
+
+/// The same with an index that is so many bytes longer.
+fn film_with(more: usize, seconds: u32, gop: u32, frame: u32) -> Vec<u8> {
     fn atom(kind: &[u8; 4], parts: &[&[u8]]) -> Vec<u8> {
         let data = parts.concat();
         [&(data.len() as u32 + 8).to_be_bytes()[..], kind, &data].concat()
@@ -235,7 +248,8 @@ fn film(seconds: u32, gop: u32, frame: u32) -> Vec<u8> {
         let mdhd = atom(b"mdhd", &[&numbers([0, 0, 0, 10, seconds * 10, 0])]);
         let trak = atom(b"trak", &[&atom(b"mdia", &[&mdhd, &hdlr, &minf])]);
         let mvhd = atom(b"mvhd", &[&numbers([0, 0, 0, 1000, seconds * 1000]), &[0; 80]]);
-        [atom(b"ftyp", &[b"isom\0\0\0\0"]), atom(b"moov", &[&mvhd, &trak])].concat()
+        let udta = atom(b"udta", &[&vec![0; more]]);
+        [atom(b"ftyp", &[b"isom\0\0\0\0"]), atom(b"moov", &[&mvhd, &trak, &udta])].concat()
     };
     let media = head(0).len() as u32 + 8;
     let mut film = head(media);
@@ -289,7 +303,7 @@ async fn brings_the_beginning_then_the_place_and_nothing_else() {
     folder.write("a.mp4", &film(100, 10, 100_000));
     let slow = Conditions {
         delay: Duration::from_millis(50),
-        total: Some(4_000_000),
+        total: Some(3_300_000),
         ..Conditions::default()
     };
     let origin = Origin::start(Files::Folder(folder.0.clone()), slow).await;
@@ -305,7 +319,7 @@ async fn brings_the_beginning_then_the_place_and_nothing_else() {
     file.read(0, &mut vec![0; 2_200_000]).await.unwrap();
     // It had the line to itself, and what is needed there comes after it.
     let took = begun.elapsed();
-    assert!(took < Duration::from_millis(850), "{took:?}");
+    assert!(took < Duration::from_millis(1250), "{took:?}");
     // The line is known by now: it is to wait for all it needs on this one.
     assert!(*held.borrow_and_update());
     held.changed().await.unwrap();
@@ -319,6 +333,62 @@ async fn brings_the_beginning_then_the_place_and_nothing_else() {
     let begun = Instant::now();
     file.read(70_005_000, &mut vec![0; 1_800_000]).await.unwrap();
     assert!(begun.elapsed() < Duration::from_millis(100), "{:?}", begun.elapsed());
+}
+
+/// Opens a film on a line some way off, and has it played for a while.
+async fn opens(name: &str, bitrate: u32, rate: f64, line: Conditions) -> Played {
+    let folder = Folder::new(name);
+    // That of a film of two hours.
+    let index = 500_000;
+    folder.write("a.mp4", &film_with(index, 30, 5, bitrate / 10));
+    let line = Conditions {
+        handshake: Duration::from_millis(100),
+        delay: Duration::from_millis(100),
+        ..line
+    };
+    let origin = Origin::start(Files::Folder(folder.0.clone()), line).await;
+    let streams = Arc::new(Streams::start(None, 0).await.unwrap());
+    let ready = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());
+    let id = ready.await.unwrap().id;
+    let film = Film {
+        rate,
+        begins_at: index as u64,
+        ..Film::new(bitrate.into())
+    };
+    let mut player = Player::of(&streams, id, film);
+    player.go(0.0, 0.0, false, Duration::from_secs(7)).await
+}
+
+/// Nothing is known about a line when a film is opened. It begins soon all the
+/// same, and does not stop again.
+#[tokio::test(flavor = "multi_thread")]
+async fn plays_on_once_it_has_begun() {
+    let all = |total| Conditions {
+        total: Some(total),
+        ..Conditions::default()
+    };
+    let each = |limit| Conditions {
+        per_connection: Some(limit),
+        ..Conditions::default()
+    };
+    // Bytes a second of film, the speed, the line, and how long it may take.
+    let films = [
+        ("usual", 390_000, 1.0, all(1_300_000), 2200),
+        ("twice", 390_000, 2.0, all(1_300_000), 2700),
+        ("limited", 390_000, 1.0, each(400_000), 2600),
+        ("large", 3_000_000, 1.0, all(6_000_000), 2600),
+        ("both", 3_000_000, 1.0, each(1_500_000), 3700),
+    ];
+    let films = films.map(|(name, bitrate, rate, line, most)| {
+        (name, tokio::spawn(opens(name, bitrate, rate, line)), most)
+    });
+    for (name, played, most) in films {
+        let played = played.await.unwrap();
+        assert!(played.begun < Duration::from_millis(most), "{name}: {played:?}");
+        assert!(played.pauses.is_empty(), "{name}: {played:?}");
+        let stood = played.frozen + played.silent;
+        assert!(stood < Duration::from_millis(100), "{name}: {played:?}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

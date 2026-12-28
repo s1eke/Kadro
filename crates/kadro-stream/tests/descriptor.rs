@@ -322,6 +322,29 @@ async fn a_player_sent_elsewhere_waits_for_what_it_needs() {
     assert!(!held.has_changed().unwrap());
 }
 
+/// It was thought to need more than it does: what is left to bring lies with
+/// one connection, until the others take their share.
+#[tokio::test(flavor = "multi_thread")]
+async fn everyone_helps_with_what_is_left() {
+    let limited = Conditions {
+        per_connection: Some(MIB),
+        ..far(100 * MIB)
+    };
+    let (_origin, session) = open(1000 * MIB, limited).await;
+    sleep(Duration::from_millis(1500)).await;
+    let place = 500 * MIB;
+    let first = place..place + 16 * MIB;
+    session.go(first.clone(), pausing(first));
+    sleep(Duration::from_millis(600)).await;
+    let begun = Instant::now();
+    session.revise(pausing(place..place + 4 * MIB).unwrap());
+    comes(&session, place, 4 * MIB).await;
+    // One alone would take three and a half seconds.
+    let took = begun.elapsed();
+    assert!(took < Duration::from_millis(1500), "{took:?}");
+    assert!(!session.awaits());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_paused_player_gets_past_quiet_connections() {
     let (origin, session) = open(1000 * MIB, line(20 * MIB)).await;

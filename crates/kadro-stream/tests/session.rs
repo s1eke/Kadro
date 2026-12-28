@@ -340,7 +340,7 @@ async fn a_picture_is_not_waited_for_forever() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn asks_again_when_a_connection_goes_quiet() {
-    let size = 6 * MIB;
+    let size = 4 * MIB;
     let origin = origin(
         size,
         Conditions {

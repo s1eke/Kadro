@@ -70,7 +70,7 @@ pub struct Start {
 /// and to go on without a wait. A line of which nothing is known yet gets the
 /// benefit of the doubt.
 pub fn start(session: &Session, pace: Pace) -> Start {
-    let headroom = session.room().map_or(10.0, |room| room / pace.demand());
+    let headroom = session.promise().map_or(10.0, |room| room / pace.demand());
     let film = needs(pace.rate, headroom, session.link().delay);
     Start {
         film,

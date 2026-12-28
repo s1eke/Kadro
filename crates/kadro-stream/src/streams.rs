@@ -15,7 +15,7 @@ use std::{
 use tokio::{
     runtime::Handle,
     sync::{SetOnce, watch},
-    time::timeout,
+    time::{sleep, timeout},
 };
 
 use crate::{
@@ -38,6 +38,8 @@ const EDGE: f64 = 0.005;
 const SHORT: Duration = Duration::from_millis(300);
 /// How many seconds of film a viewer who comes back sees again, at the most.
 const AGAIN: f64 = 12.0;
+/// How often to look again how much a player needs that waits.
+const JUDGED_EVERY: Duration = Duration::from_millis(100);
 /// How long the index is waited for before a film goes on without it.
 const INDEX_FOR: Duration = Duration::from_secs(3);
 /// The lowest playback speed.
@@ -59,9 +61,7 @@ pub struct Streams {
 struct Stream {
     address: Option<Address>,
     session: Option<Session>,
-    /// Where the player was sent before the index was read, and how often it
-    /// was sent somewhere.
-    sent: Mutex<Option<f64>>,
+    /// How often the player was sent somewhere.
     turns: AtomicU32,
     /// The player has it open: it told where it is.
     begun: AtomicBool,
@@ -211,7 +211,6 @@ impl Streams {
         let stream = Stream {
             address,
             session,
-            sent: Mutex::default(),
             turns: AtomicU32::new(0),
             begun: AtomicBool::new(false),
             rate: Mutex::new(1.0),
@@ -238,10 +237,6 @@ impl Streams {
                 None
             });
             let _ = stream.index.set(index);
-            let sent = stream.sent.lock().unwrap().take();
-            if let Some(time) = sent {
-                stream.go(time);
-            }
         });
     }
 
@@ -295,16 +290,29 @@ impl Streams {
         *stream.rate.lock().unwrap() = rate.max(SLOWEST);
         let turn = stream.turns.fetch_add(1, Ordering::Relaxed) + 1;
         stream.go(time);
-        let Some(session) = stream.session.clone().filter(|session| session.room().is_none())
-        else {
+        let Some(session) = stream.session.clone() else {
             return;
         };
-        // How much it needs there depends on the line, of which nothing is
-        // known yet. It is told anew as soon as that has changed.
         self.runtime.spawn(async move {
+            let still = || stream.turns.load(Ordering::Relaxed) == turn;
+            if stream.index.get().is_none() {
+                // Only that tells where in the file it goes.
+                stream.index.wait().await;
+                if still() {
+                    stream.go(time);
+                }
+            }
+            if !session.awaits() {
+                return;
+            }
+            // How much it needs depends on the line, which shows what it can
+            // do in the meantime.
             session.known().await;
-            if session.awaits() && stream.turns.load(Ordering::Relaxed) == turn {
-                stream.go(time);
+            while still() && session.awaits() {
+                if let Some(goal) = stream.goal(time) {
+                    session.revise(goal);
+                }
+                sleep(JUDGED_EVERY).await;
             }
         });
     }
@@ -427,46 +435,46 @@ impl Stream {
     }
 
     fn go(&self, time: f64) {
-        let Some(session) = &self.session else {
+        let place = self.session.as_ref().zip(self.needed_at(time, AIM));
+        let Some((session, range)) = place else {
             return;
         };
-        {
-            let mut sent = self.sent.lock().unwrap();
-            // Without the index, it is looked up as soon as that is read.
-            *sent = self.index.get().is_none().then_some(time);
-        }
-        let Some(range) = self.needed_at(time, AIM) else {
-            return;
-        };
-        let rate = *self.rate.lock().unwrap();
-        let pace = |index: &Index| Pace {
-            bitrate: index.bitrate(time),
-            rate,
-        };
-        let goal = self.exact().map(|index| {
-            let start = start(session, pace(index));
-            // At a keyframe it waits for what it needs by itself. Further on
-            // it would begin with the sound, and skip the picture until that
-            // has caught up.
-            let far = time - index.point(time).time > CLOSE;
-            let needed = index.stretch(time, start.film);
-            let needed = needed.start..needed.end + BEYOND;
-            let mut ranges = vec![needed];
-            if !self.begun.load(Ordering::Relaxed) {
-                // While it opens the file it takes in the beginning, wherever
-                // it is sent, and the system reads far ahead of it.
-                let first = index.stretch(0.0, GULP);
-                ranges.insert(0, first.start..first.end + 5 * BEYOND);
-            }
-            Goal {
-                ranges,
-                pause: far || start.pause,
-            }
-        });
-        session.go(range, goal);
-        if let Some(pace) = self.with_index(pace) {
+        session.go(range, self.goal(time));
+        if let Some(pace) = self.with_index(|index| self.pace(index, time)) {
             session.set_pace(pace);
         }
+    }
+
+    /// How fast the player uses the file up at `time`.
+    fn pace(&self, index: &Index, time: f64) -> Pace {
+        Pace {
+            bitrate: index.bitrate(time),
+            rate: *self.rate.lock().unwrap(),
+        }
+    }
+
+    /// What has to be here before the player goes on at `time`, on a line as
+    /// it has shown itself so far.
+    fn goal(&self, time: f64) -> Option<Goal> {
+        let (session, index) = self.session.as_ref().zip(self.exact())?;
+        let start = start(session, self.pace(index, time));
+        // At a keyframe it waits for what it needs by itself. Further on it
+        // would begin with the sound, and skip the picture until that has
+        // caught up.
+        let far = time - index.point(time).time > CLOSE;
+        let needed = index.stretch(time, start.film);
+        let needed = needed.start..needed.end + BEYOND;
+        let mut ranges = vec![needed];
+        if !self.begun.load(Ordering::Relaxed) {
+            // While it opens the file it takes in the beginning, wherever it
+            // is sent, and the system reads far ahead of it.
+            let first = index.stretch(0.0, GULP);
+            ranges.insert(0, first.start..first.end + 5 * BEYOND);
+        }
+        Some(Goal {
+            ranges,
+            pause: far || start.pause,
+        })
     }
 
     /// What a player asks for to begin at `time`, and to play on for `more`

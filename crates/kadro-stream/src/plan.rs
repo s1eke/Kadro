@@ -104,7 +104,8 @@ pub fn next(windows: &[Window], have: &Bits, busy: &Bits, link: &Link) -> Option
 pub fn share(window: &Window, start: u32, link: &Link) -> u32 {
     match window.need {
         // Several requests are answered side by side, but read in order: the
-        // shorter they are, the sooner there is no gap at the front.
+        // shorter they are, the sooner there is no gap at the front. A player
+        // that has just begun takes in the next seconds all at once.
         Need::Waiting | Need::Soon => link.stripe(0.25),
         // The picture moves on when all of it is there: divided evenly, that
         // takes one round trip.
