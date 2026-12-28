@@ -117,8 +117,8 @@ fn movie(moov: &[u8]) -> Option<Found> {
     let traks = || boxes(moov).filter(|(kind, _)| kind == b"trak").map(|(_, trak)| trak);
     for trak in traks() {
         match handler(trak) {
-            Some(b"vide") if video.is_none() => video = Track::read(trak),
-            Some(b"soun") => others.extend(Track::read(trak)),
+            Some(b"vide") if video.is_none() => video = Track::read(trak, scale),
+            Some(b"soun") => others.extend(Track::read(trak, scale)),
             _ => {}
         }
     }
@@ -137,6 +137,13 @@ fn movie(moov: &[u8]) -> Option<Found> {
         });
     };
     let mut points = video.keyframes();
+    // A film that was cut may begin in the middle of what is shown from one
+    // keyframe on. That is where a player begins, too.
+    let hidden = points.iter().take_while(|point| point.time <= 0.0).count();
+    points.drain(..hidden.saturating_sub(1));
+    if let Some(first) = points.first_mut() {
+        first.time = first.time.max(0.0);
+    }
     for track in &others {
         track.include(&mut points);
     }
@@ -202,7 +209,7 @@ fn describe(trak: &[u8], scale: f64) -> Option<tracks::Track> {
                 2 => (number(40, 4)? as u32, f64::from_bits(number(32, 8)?) as u32),
                 _ => (number(16, 2)? as u32, number(24, 2)? as u32),
             };
-            let packet = Track::read(trak).and_then(|track| track.packet(&format));
+            let packet = Track::read(trak, scale).and_then(|track| track.packet(&format));
             Kind::Sound(Sound {
                 channels,
                 sample_rate,
@@ -215,7 +222,7 @@ fn describe(trak: &[u8], scale: f64) -> Option<tracks::Track> {
                 b"wvtt" => Coding::Mp4Vtt,
                 _ => Coding::Other,
             };
-            let texts = Track::read(trak).map(|track| track.texts(shift(trak, scale)));
+            let texts = Track::read(trak, scale).map(|track| track.texts());
             Kind::Subtitle(Subtitle {
                 forced: &code == b"tx3g" && entry.get(8).is_some_and(|flags| flags & 0x80 != 0),
                 listed: texts.unwrap_or_default().into(),
@@ -330,8 +337,13 @@ fn header_times(data: &[u8]) -> Option<(u32, u64)> {
 /// A track's sample tables.
 struct Track<'a> {
     scale: f64,
+    /// How many seconds later than that it is shown, see [`shift`].
+    later: f64,
     /// Runs of samples of the same duration: how many, how long.
     durations: Vec<(u32, u32)>,
+    /// The same of how long each waits after its turn, when they are not shown
+    /// in the order they are in.
+    waits: Vec<(u32, u32)>,
     /// The numbers of the keyframes, from 1. All are when there is no table.
     keyframes: Option<Vec<u32>>,
     /// From which chunk on how many samples there are in each.
@@ -351,7 +363,9 @@ enum Chunks<'a> {
 }
 
 impl<'a> Track<'a> {
-    fn read(trak: &'a [u8]) -> Option<Self> {
+    /// Reads the tables of a track. `scale` is the movie's.
+    fn read(trak: &'a [u8], scale: f64) -> Option<Self> {
+        let later = shift(trak, scale);
         let media = find(trak, &[b"mdia"])?;
         let (scale, _) = header_times(find(media, &[b"mdhd"])?)?;
         let tables = find(media, &[b"minf", b"stbl"])?;
@@ -381,7 +395,9 @@ impl<'a> Track<'a> {
         };
         Some(Track {
             scale: f64::from(scale),
+            later,
             durations: pairs(b"stts", 8)?,
+            waits: pairs(b"ctts", 8).unwrap_or_default(),
             keyframes: table(b"stss").map(|(data, rows)| {
                 let (numbers, _) = data.as_chunks();
                 let numbers = numbers.iter().take(rows);
@@ -397,8 +413,8 @@ impl<'a> Track<'a> {
         })
     }
 
-    /// Calls `f` with each sample's number, time and place, until it returns
-    /// `false`.
+    /// Calls `f` with each sample's number, the time of its turn and its place,
+    /// until it returns `false`.
     fn each(&self, mut f: impl FnMut(u32, f64, u64) -> bool) {
         let mut number = 0;
         let mut durations = self.durations.iter().copied();
@@ -417,7 +433,7 @@ impl<'a> Track<'a> {
                 let Some(size) = self.sizes.get(number) else {
                     return;
                 };
-                if !f(number + 1, time as f64 / self.scale, pos) {
+                if !f(number + 1, time as f64 / self.scale + self.later, pos) {
                     return;
                 }
                 pos = pos.saturating_add(size);
@@ -434,11 +450,28 @@ impl<'a> Track<'a> {
         }
     }
 
-    /// Its samples as texts, all so many seconds `later`.
-    fn texts(&self, later: f64) -> Vec<Listed> {
+    /// How many seconds after its turn a sample is shown, for one that asks by
+    /// rising numbers.
+    fn wait(&self) -> impl FnMut(u32) -> f64 {
+        let mut runs = self.waits.iter();
+        let (mut until, mut wait) = (0, 0);
+        move |number| {
+            while u64::from(number) > until {
+                let Some((count, next)) = runs.next() else {
+                    return 0.0;
+                };
+                until += u64::from(*count);
+                // Some write negative ones where the format knows none.
+                wait = next.cast_signed();
+            }
+            f64::from(wait) / self.scale
+        }
+    }
+
+    /// Its samples as texts.
+    fn texts(&self) -> Vec<Listed> {
         let mut texts: Vec<Listed> = Vec::new();
         self.each(|number, time, pos| {
-            let time = time + later;
             if let Some(before) = texts.last_mut() {
                 before.end = Some(time);
             }
@@ -453,7 +486,7 @@ impl<'a> Track<'a> {
         // The end of the last is that of the track.
         let length: u64 = self.durations.iter().map(|(count, each)| u64::from(*count) * u64::from(*each)).sum();
         if let Some(last) = texts.last_mut() {
-            last.end = Some(length as f64 / self.scale + later);
+            last.end = Some(length as f64 / self.scale + self.later);
         }
         // Many only say that there is nothing now: a length of 0.
         texts.retain(|text| !matches!(text.place, Place::Bytes { len: ..=2, .. }));
@@ -462,11 +495,13 @@ impl<'a> Track<'a> {
 
     fn keyframes(&self) -> Vec<Point> {
         let mut points = Vec::new();
+        let mut wait = self.wait();
         match &self.keyframes {
             Some(numbers) => {
                 let mut wanted = numbers.iter().copied().peekable();
                 self.each(|number, time, pos| {
                     if wanted.next_if_eq(&number).is_some() {
+                        let time = time + wait(number);
                         points.push(Point { time, pos });
                     }
                     wanted.peek().is_some()
@@ -474,7 +509,7 @@ impl<'a> Track<'a> {
             }
             None => {
                 // Every frame is one: a point a second is plenty.
-                let mut next = 0.0;
+                let mut next = f64::MIN;
                 self.each(|_, time, pos| {
                     if time >= next {
                         points.push(Point { time, pos });
@@ -648,6 +683,33 @@ mod tests {
         );
     }
 
+    /// What is left of a film after its beginning was cut off without encoding it
+    /// anew: it begins with the keyframe before that, which is not shown.
+    #[test]
+    fn knows_what_was_cut_off() {
+        let mvhd = atom(b"mvhd", &[&numbers(&[0, 0, 0, 1000, 5000]), &[0; 80]]);
+        // The first two seconds and a half are hidden, and one picture that is
+        // decoded before it is shown.
+        let edits = atom(b"elst", &[&numbers(&[0, 1, 5000, 275, 1 << 16])]);
+        let tables = [
+            atom(b"stts", &[&numbers(&[0, 1, 32, 25])]),
+            // The last keyframe has to wait for more of them.
+            atom(b"ctts", &[&numbers(&[0, 3, 24, 25, 1, 75, 7, 25])]),
+            atom(b"stss", &[&numbers(&[0, 4, 1, 9, 17, 25])]),
+            atom(b"stsc", &[&numbers(&[0, 1, 1, 4, 1])]),
+            atom(b"stsz", &[&numbers(&[0, 0, 32]), &numbers(&[10; 32])]),
+            atom(b"stco", &[&numbers(&[0, 8, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800])]),
+        ];
+        let hdlr = atom(b"hdlr", &[&numbers(&[0, 0]), b"vide", &[0; 12]]);
+        let mdhd = atom(b"mdhd", &[&numbers(&[0, 0, 0, 100, 800, 0])]);
+        let minf = atom(b"minf", &[&atom(b"stbl", &[&tables.concat()])]);
+        let mdia = atom(b"mdia", &[&mdhd, &hdlr, &minf]);
+        let trak = atom(b"trak", &[&atom(b"edts", &[&edits]), &mdia]);
+        let found = movie(&[mvhd, trak].concat()).unwrap();
+        let places: Vec<_> = found.points.iter().map(|p| (p.time, p.pos)).collect();
+        assert_eq!(places, [(0.0, 1300), (1.5, 1500), (4.0, 1700)]);
+    }
+
     /// A track of `kind` whose samples are `code`, with `entry` in it.
     fn told(kind: &[u8; 4], number: u32, code: &[u8; 4], entry: &[&[u8]], more: &[&[u8]]) -> Vec<u8> {
         let tkhd = atom(b"tkhd", &[&numbers(&[0, 0, 0, number])]);
@@ -727,7 +789,7 @@ mod tests {
                 atom(b"stco", &[&numbers(&[0, 1, 100])]),
             ];
             let trak = track(b"soun", 44_100, &[&tables.concat()]);
-            let packet = Track::read(&trak[8..]).unwrap().packet(format);
+            let packet = Track::read(&trak[8..], 1000.0).unwrap().packet(format);
             packet.map(|time| time.as_millis())
         };
         assert_eq!(ms("MP3", [3000, 1152], 5), Some(26));
@@ -780,7 +842,7 @@ mod tests {
         ];
         let trak = track(b"sbtl", 1000, &[&tables.concat()]);
         // `atom` gives it a header.
-        assert_eq!(Track::read(&trak[8..]).unwrap().texts(0.0).len(), MOST_TEXTS);
+        assert_eq!(Track::read(&trak[8..], 1000.0).unwrap().texts().len(), MOST_TEXTS);
     }
 
     #[test]
