@@ -1,0 +1,141 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  NSH: v0.11.1
+
+jobs:
+  # GTK 4.14 and GStreamer 1.24 are the oldest that will do, and this release
+  # has them: a package made here also runs on later ones.
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install GTK, GStreamer and what the tests need
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential clang pkg-config dpkg-dev \
+            libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libdav1d-dev \
+            gstreamer1.0-plugins-{base,good,bad,ugly} gstreamer1.0-libav gstreamer1.0-gl \
+            xvfb xauth dbus-x11 fonts-noto-cjk
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: native-shell/setup-nsh@v1
+        with:
+          version: ${{ env.NSH }}
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: dbus-run-session -- xvfb-run -a cargo test --workspace
+      - run: nsh check
+        working-directory: app
+      - name: Test the app
+        run: tools/test.sh
+        working-directory: app
+      - name: Test the app with films that play
+        run: dbus-run-session -- tools/test.sh --linux
+        working-directory: app
+      - name: Package
+        run: tools/linux.py
+        working-directory: app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            app/.nsh/out/kadro_*.deb
+            app/.nsh/out/kadro-*.tar.gz
+
+  android:
+    # The image has the Android SDK and an NDK.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install the Android platform
+        run: |
+          sdkmanager=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -n 1)
+          yes | "$sdkmanager" "platforms;android-36" "build-tools;35.0.1" "platform-tools" > /dev/null || true
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: native-shell/setup-nsh@v1
+        with:
+          version: ${{ env.NSH }}
+          components: android
+      - name: Package
+        run: |
+          tools/android.sh
+          nsh package App.tsx --target android --abi arm64-v8a
+        working-directory: app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: app/.nsh/out/*.apk
+
+  apple:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+      - uses: native-shell/setup-nsh@v1
+        with:
+          version: ${{ env.NSH }}
+          components: ios
+      - run: cargo test --workspace
+      # Nothing is signed: that takes a certificate.
+      - name: Package
+        run: |
+          for system in macos ios-simulator; do
+            nsh package App.tsx --target $system --out .nsh/out/$system
+            ditto -c -k --keepParent .nsh/out/$system/Kadro.app .nsh/out/Kadro-$system.zip
+          done
+        working-directory: app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apple
+          path: app/.nsh/out/*.zip
+
+  windows:
+    runs-on: windows-latest
+    env:
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      # The compiler needs more than usual for the `windows` crate.
+      RUST_MIN_STACK: "268435456"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: native-shell/setup-nsh@v1
+        with:
+          version: ${{ env.NSH }}
+      - run: cargo test --workspace
+      - name: Package
+        run: nsh package App.tsx --target windows
+        working-directory: app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: app/.nsh/out/*.zip
