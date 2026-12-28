@@ -483,6 +483,62 @@ impl Session {
         Ok(data)
     }
 
+    /// What is here of `range`, up to its end or to the first byte that is
+    /// not. Nothing is fetched for it, and nothing kept longer.
+    pub async fn at_hand(&self, range: Range<u64>) -> Vec<u8> {
+        enum Piece {
+            Here(Bytes),
+            /// Bytes of a part on the disk.
+            Stored(u32, Range<u64>),
+        }
+        let mut pieces = Vec::new();
+        {
+            let state = self.0.lock();
+            let end = range.end.min(self.0.size);
+            let mut pos = range.start;
+            while pos < end {
+                let block = block_of(pos);
+                let next = start_of(block + 1).min(end);
+                let inside = |from: u64| (pos - from) as usize..(next - from) as usize;
+                match state.blocks.get(&block) {
+                    Some(Block::Full(data)) => {
+                        pieces.push(Piece::Here(data.slice(inside(start_of(block)))));
+                    }
+                    Some(Block::Partial(data)) => {
+                        let wanted = inside(start_of(block));
+                        let here = data.get(wanted.start..wanted.end.min(data.len()));
+                        pieces.extend(here.map(|data| Piece::Here(Bytes::copy_from_slice(data))));
+                        break;
+                    }
+                    None if state.have.contains(block) => {
+                        let part = block / PART;
+                        let start = start_of(part * PART);
+                        pieces.push(Piece::Stored(part, pos - start..next - start));
+                    }
+                    None => break,
+                }
+                pos = next;
+            }
+        }
+        let mut data = Vec::new();
+        for piece in pieces {
+            match (piece, &self.0.disk) {
+                (Piece::Here(bytes), _) => data.extend_from_slice(&bytes),
+                (Piece::Stored(part, range), Some((disk, key))) => {
+                    let (disk, key) = (disk.clone(), *key);
+                    let read = move || disk.read_some(key, part, range);
+                    match self.0.runtime.spawn_blocking(read).await {
+                        Ok(Ok(bytes)) => data.extend_from_slice(&bytes),
+                        // The system may have cleaned up.
+                        _ => break,
+                    }
+                }
+                _ => break,
+            }
+        }
+        data
+    }
+
     /// Says how fast the player uses the file up.
     pub fn set_pace(&self, pace: Pace) {
         let demand = pace.bitrate * pace.rate;

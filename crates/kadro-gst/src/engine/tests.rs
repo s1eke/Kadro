@@ -167,8 +167,8 @@ impl Rig {
 
 #[derive(Debug)]
 pub(super) struct Heard {
-    speed: f64,
-    pitch: f64,
+    pub(super) speed: f64,
+    pub(super) pitch: f64,
     sound_per_second: f64,
 }
 

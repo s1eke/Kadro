@@ -2,12 +2,15 @@
 
 use super::{
     Cursor, Found, LARGEST, Point, Source,
+    texts::{Coding, Listed, Place, Subtitle},
     tracks::{self, Kind, Picture, Sound},
 };
 use crate::Result;
 
 /// Boxes at the top of a file. More than a few means fragments.
 const MOST_BOXES: usize = 64;
+/// No film says more. A damaged table may claim billions.
+const MOST_TEXTS: usize = 200_000;
 
 pub async fn read(source: &Source<'_>) -> Result<Option<Found>> {
     let mut pos = 0;
@@ -101,8 +104,9 @@ fn find<'a>(data: &'a [u8], path: &[&[u8; 4]]) -> Option<&'a [u8]> {
 }
 
 fn movie(moov: &[u8]) -> Option<Found> {
-    let duration = find(moov, &[b"mvhd"]).and_then(header_times);
-    let duration = duration.map(|(scale, length)| length as f64 / f64::from(scale));
+    let times = find(moov, &[b"mvhd"]).and_then(header_times);
+    let duration = times.map(|(scale, length)| length as f64 / f64::from(scale));
+    let scale = times.map_or(1000.0, |(scale, _)| f64::from(scale));
     let mut video = None;
     let mut others = Vec::new();
     let traks = || boxes(moov).filter(|(kind, _)| kind == b"trak").map(|(_, trak)| trak);
@@ -119,7 +123,7 @@ fn movie(moov: &[u8]) -> Option<Found> {
         .flat_map(|ids| ids.as_chunks().0.iter().map(|id| u32::from_be_bytes(*id)))
         .collect();
     let named = |trak: &&[u8]| number_of(trak).is_none_or(|number| !chapters.contains(&number));
-    let tracks = traks().filter(named).filter_map(describe).collect();
+    let tracks = traks().filter(named).filter_map(|trak| describe(trak, scale)).collect();
     let Some(video) = video else {
         return Some(Found {
             duration,
@@ -152,8 +156,8 @@ fn number_of(trak: &[u8]) -> Option<u32> {
     cursor.u32()
 }
 
-/// What a track's boxes say of it.
-fn describe(trak: &[u8]) -> Option<tracks::Track> {
+/// What a track's boxes say of it. `scale` is the movie's.
+fn describe(trak: &[u8], scale: f64) -> Option<tracks::Track> {
     let media = find(trak, &[b"mdia"])?;
     // A version, how many there are, and the first of them.
     let samples = find(media, &[b"minf", b"stbl", b"stsd"])?.get(8..)?;
@@ -200,7 +204,18 @@ fn describe(trak: &[u8]) -> Option<tracks::Track> {
                 },
             })
         }
-        b"sbtl" | b"subt" | b"text" => Kind::Subtitle,
+        b"sbtl" | b"subt" | b"text" => Kind::Subtitle(Subtitle {
+            number: number_of(trak)?,
+            coding: match &code {
+                b"tx3g" | b"text" => Coding::Timed,
+                b"wvtt" => Coding::Mp4Vtt,
+                _ => Coding::Other,
+            },
+            setup: [].into(),
+            forced: &code == b"tx3g" && entry.get(8).is_some_and(|flags| flags & 0x80 != 0),
+            listed: Track::read(trak).map_or_else(Vec::new, |track| track.texts(shift(trak, scale))).into(),
+            blocks: None,
+        }),
         _ => return None,
     };
     Some(tracks::Track {
@@ -213,6 +228,28 @@ fn describe(trak: &[u8]) -> Option<tracks::Track> {
         }),
         kind,
     })
+}
+
+/// How many seconds later than its samples say a track is shown, by its list
+/// of edits. `scale` is the movie's.
+fn shift(trak: &[u8], scale: f64) -> f64 {
+    let read = || {
+        let media = f64::from(header_times(find(trak, &[b"mdia", b"mdhd"])?)?.0);
+        let mut cursor = Cursor(find(trak, &[b"edts", b"elst"])?);
+        let width = if cursor.u32()? >> 24 == 1 { 8 } else { 4 };
+        let mut waits = 0.0;
+        for _ in 0..cursor.u32()? {
+            let (length, from) = (cursor.number(width)?, cursor.number(width)?);
+            cursor.u32()?;
+            // All ones: nothing is shown for as long.
+            if from != u64::MAX >> (64 - 8 * width) {
+                return Some(waits - from as f64 / media);
+            }
+            waits += length as f64 / scale;
+        }
+        None
+    };
+    read().unwrap_or(0.0)
 }
 
 /// The language a track's media has.
@@ -389,6 +426,32 @@ impl<'a> Track<'a> {
                 time += u64::from(run.1);
             }
         }
+    }
+
+    /// Its samples as texts, all so many seconds `later`.
+    fn texts(&self, later: f64) -> Vec<Listed> {
+        let mut texts: Vec<Listed> = Vec::new();
+        self.each(|number, time, pos| {
+            let time = time + later;
+            if let Some(before) = texts.last_mut() {
+                before.end = Some(time);
+            }
+            let len = self.sizes.get(number - 1).unwrap_or(0) as u32;
+            texts.push(Listed {
+                time,
+                end: None,
+                place: Place::Bytes { pos, len },
+            });
+            texts.len() < MOST_TEXTS
+        });
+        // The end of the last is that of the track.
+        let length: u64 = self.durations.iter().map(|(count, each)| u64::from(*count) * u64::from(*each)).sum();
+        if let Some(last) = texts.last_mut() {
+            last.end = Some(length as f64 / self.scale + later);
+        }
+        // Many only say that there is nothing now: a length of 0.
+        texts.retain(|text| !matches!(text.place, Place::Bytes { len: ..=2, .. }));
+        texts
     }
 
     fn keyframes(&self) -> Vec<Point> {
@@ -603,7 +666,7 @@ mod tests {
             told(b"soun", 3, b"dtsc", &[&sound(6)], &[]),
             told(b"soun", 4, b"lpcm", &[&long], &[]),
             told(b"text", 5, b"text", &[], &[]),
-            told(b"sbtl", 6, b"tx3g", &[], &[]),
+            told(b"sbtl", 6, b"tx3g", &[&[0, 0, 0, 0, 0, 0, 0, 1, 0xc0, 0, 0, 0]], &[]),
             told(b"tmcd", 7, b"tmcd", &[], &[]),
         ]
         .concat()
@@ -615,6 +678,14 @@ mod tests {
         let told: Vec<_> = tracks.iter().map(|track| (track.format.as_str(), &track.kind)).collect();
         let picture = Picture { width: 3840, height: 2160, bits: Some(10), transfer: Some(16) };
         let sound = |channels, sample_rate| Kind::Sound(Sound { channels, sample_rate });
+        let texts = Subtitle {
+            number: 6,
+            coding: Coding::Timed,
+            setup: [].into(),
+            forced: true,
+            listed: [].into(),
+            blocks: None,
+        };
         assert_eq!(
             told,
             [
@@ -622,16 +693,62 @@ mod tests {
                 ("MP3", &sound(2, 48_000)),
                 ("DTS", &sound(6, 48_000)),
                 ("PCM", &sound(8, 96_000)),
-                ("Text", &Kind::Subtitle),
+                ("Text", &Kind::Subtitle(texts)),
             ]
         );
         assert_eq!(tracks[1].title.as_deref(), Some("导演评论"));
         assert!(tracks.iter().all(|track| track.language.as_deref() == Some("jpn")));
     }
 
+    /// Subtitles of which each lies in a chunk of its own, with gaps between.
+    fn said_track() -> Vec<u8> {
+        let tkhd = atom(b"tkhd", &[&numbers(&[0, 0, 0, 3])]);
+        // Nothing for two seconds of the movie, then from half a second on.
+        let edits = atom(b"elst", &[&numbers(&[0, 2, 2000, u32::MAX, 1 << 16, 8000, 50, 1 << 16])]);
+        let tables = [
+            atom(b"stsd", &[&numbers(&[0, 1]), &atom(b"tx3g", &[&[0; 12]])]),
+            atom(b"stts", &[&numbers(&[0, 3, 1, 150, 2, 200, 1, 30])]),
+            atom(b"stsc", &[&numbers(&[0, 1, 1, 1, 1])]),
+            atom(b"stsz", &[&numbers(&[0, 0, 4, 2, 12, 2, 7])]),
+            atom(b"stco", &[&numbers(&[0, 4, 100, 5000, 9000, 9500])]),
+        ];
+        let hdlr = atom(b"hdlr", &[&numbers(&[0, 0]), b"sbtl", &[0; 12]]);
+        let mdhd = atom(b"mdhd", &[&numbers(&[0, 0, 0, 100, 580, 0])]);
+        let minf = atom(b"minf", &[&atom(b"stbl", &[&tables.concat()])]);
+        let mdia = atom(b"mdia", &[&mdhd, &hdlr, &minf]);
+        atom(b"trak", &[&tkhd, &atom(b"edts", &[&edits]), &mdia])
+    }
+
+    #[test]
+    fn lists_the_texts_of_subtitles() {
+        let mvhd = atom(b"mvhd", &[&numbers(&[0, 0, 0, 1000, 8000]), &[0; 80]]);
+        let tracks = movie(&[mvhd, said_track()].concat()).unwrap().tracks;
+        let Kind::Subtitle(texts) = &tracks[0].kind else {
+            panic!("{tracks:?}");
+        };
+        let listed: Vec<_> = texts.listed.iter().map(|text| (text.time, text.end, text.place)).collect();
+        // Those that say nothing are left out.
+        let place = |pos, len| Place::Bytes { pos, len };
+        assert_eq!(listed, [(3.0, Some(5.0), place(5000, 12)), (7.0, Some(7.3), place(9500, 7))]);
+    }
+
+    #[test]
+    fn does_not_believe_in_billions_of_texts() {
+        let many = u32::MAX;
+        let tables = [
+            atom(b"stts", &[&numbers(&[0, 1, many, 1])]),
+            atom(b"stsc", &[&numbers(&[0, 1, 1, many, 1])]),
+            atom(b"stsz", &[&numbers(&[0, 30, many])]),
+            atom(b"stco", &[&numbers(&[0, 1, 100])]),
+        ];
+        let trak = track(b"sbtl", 1000, &[&tables.concat()]);
+        // `atom` gives it a header.
+        assert_eq!(Track::read(&trak[8..]).unwrap().texts(0.0).len(), MOST_TEXTS);
+    }
+
     #[test]
     fn does_not_trip_over_damage() {
-        let whole = [sample_movie(), told_movie()].concat();
+        let whole = [sample_movie(), told_movie(), said_track()].concat();
         for len in (0..whole.len()).step_by(7) {
             let _ = movie(&whole[..len]);
         }

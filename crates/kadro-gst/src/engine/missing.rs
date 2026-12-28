@@ -17,7 +17,7 @@ const LOST_PICTURE: &str = "videotestsrc num-buffers=150 ! video/x-raw,width=160
 const LOST_SOUND: &str = "audiotestsrc num-buffers=250 ! audioconvert ! vorbisenc";
 
 /// A few seconds of a film with these streams.
-fn film(name: &str, streams: &[&str]) -> PathBuf {
+pub(super) fn film(name: &str, streams: &[&str]) -> PathBuf {
     gst::init().unwrap();
     static FORGET: Once = Once::new();
     let path = std::env::temp_dir().join(format!("kadro-gst-{name}-{}.mkv", std::process::id()));

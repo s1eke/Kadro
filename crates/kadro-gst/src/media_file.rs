@@ -13,6 +13,7 @@ use crate::{
     engine::{Engine, Event},
     facts::Facts,
     graphics,
+    streams::Sound,
     tone::filter::{ToneFilter, offer_textures},
 };
 
@@ -61,7 +62,7 @@ mod imp {
                 stream.set_error(unsupported("Kadro plays files and URLs only"));
                 return;
             };
-            let rate = crate::track(&stream, &uri);
+            let wish = crate::track(&stream, &uri);
             let sink = match video_sink() {
                 Ok((sink, frame)) => {
                     self.show(frame);
@@ -73,7 +74,7 @@ mod imp {
                 }
             };
             let weak = stream.downgrade();
-            let engine = Engine::open(&uri, &sink, None, rate, move |event| {
+            let engine = Engine::open(&uri, &sink, None, wish.rate, move |event| {
                 if let Some(stream) = weak.upgrade() {
                     stream.imp().on_event(event);
                 }
@@ -82,6 +83,9 @@ mod imp {
                 Ok(engine) => {
                     if let Some((muted, volume)) = self.audio.get() {
                         engine.set_audio(muted, volume);
+                    }
+                    if let Some(sound) = wish.sound {
+                        engine.choose_sound(sound);
                     }
                     self.engine.replace(Some(engine));
                 }
@@ -310,6 +314,16 @@ impl MediaFile {
         if let Some(engine) = self.imp().engine() {
             engine.set_rate(rate);
         }
+    }
+
+    pub(crate) fn choose_sound(&self, sound: usize) {
+        if let Some(engine) = self.imp().engine() {
+            engine.choose_sound(sound);
+        }
+    }
+
+    pub(crate) fn sounds(&self) -> Option<Vec<Sound>> {
+        Some(self.imp().engine()?.sounds())
     }
 
     pub(crate) fn shut_down(&self) {

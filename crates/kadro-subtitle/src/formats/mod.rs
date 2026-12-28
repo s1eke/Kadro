@@ -1,8 +1,8 @@
-mod ass;
+pub(crate) mod ass;
 mod frames;
 mod lyrics;
 mod sami;
-mod timed;
+pub(crate) mod timed;
 
 use crate::{Hints, Track};
 

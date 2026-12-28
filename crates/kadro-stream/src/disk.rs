@@ -7,7 +7,9 @@
 
 use std::{
     collections::HashMap,
-    fs, io,
+    fs,
+    io::{self, Read, Seek, SeekFrom},
+    ops::Range,
     path::{Path, PathBuf},
     sync::Mutex,
     time::SystemTime,
@@ -143,6 +145,15 @@ impl Disk {
                 Err(error)
             }
         }
+    }
+
+    /// Reads some bytes of a part, for one who is after no more.
+    pub fn read_some(&self, key: FileKey, number: u32, range: Range<u64>) -> io::Result<Vec<u8>> {
+        let mut file = fs::File::open(self.path(key, number))?;
+        file.seek(SeekFrom::Start(range.start))?;
+        let mut data = vec![0; (range.end - range.start) as usize];
+        file.read_exact(&mut data)?;
+        Ok(data)
     }
 
     /// Keeps a part, making room for it first.

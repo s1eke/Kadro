@@ -174,9 +174,10 @@ pub fn language_of(label: &str) -> Option<&'static str> {
         })
 }
 
-/// 2 for the user's language, 1 for another way to write it or for a file
-/// that says nothing.
-fn preference(language: Option<&str>, locale: &str) -> u8 {
+/// How well subtitles in `language` suit a user of `locale`: 2 when it is
+/// theirs, 1 when it is another way to write it, or not known, 0 when it is
+/// another.
+pub fn preference(language: Option<&str>, locale: &str) -> u8 {
     let Some(language) = language else { return 1 };
     let locale = locale.to_ascii_lowercase();
     let base = |tag: &str| tag.split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase();

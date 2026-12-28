@@ -1,14 +1,58 @@
 //! Which streams of a film are played, and which of them cannot be.
 
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
 use gst::prelude::*;
 
 use crate::{decoders, facts::name_of};
 
-/// Has `playbin` take streams that can be decoded here.
+/// One of the sounds of a film.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sound {
+    /// The name of its format: `AAC`.
+    pub codec: String,
+    /// How many channels it has, where that is known before it plays.
+    pub channels: Option<u32>,
+    /// As the file has it: `jpn`, `en`.
+    pub language: Option<String>,
+    /// What its maker called it.
+    pub title: Option<String>,
+    /// Something here decodes it.
+    pub playable: bool,
+    /// It is the one that plays.
+    pub on: bool,
+}
+
+/// The sound to play, by its number among those of the film. Threads of the
+/// pipeline ask for it.
+#[derive(Clone)]
+pub(crate) struct Choice(Arc<AtomicUsize>);
+
+impl Default for Choice {
+    fn default() -> Self {
+        Choice(Arc::new(AtomicUsize::new(usize::MAX)))
+    }
+}
+
+impl Choice {
+    pub(crate) fn set(&self, sound: usize) {
+        self.0.store(sound, Ordering::Relaxed);
+    }
+
+    pub(crate) fn get(&self) -> Option<usize> {
+        Some(self.0.load(Ordering::Relaxed)).filter(|sound| *sound != usize::MAX)
+    }
+}
+
+/// Has `playbin` take the sound of `choice`, and otherwise streams that can be
+/// decoded here.
 ///
 /// By itself it takes the first of each kind: a film whose first sound has a
 /// format nothing here knows plays in silence, whatever other sound it has.
-pub(crate) fn pick(playbin: &gst::Element) {
+pub(crate) fn pick(playbin: &gst::Element, choice: &Choice) {
     // The element that asks is in there from the start.
     let source = decoders::find(playbin, |element| {
         element.factory().is_some_and(|factory| factory.name() == "uridecodebin3")
@@ -17,10 +61,12 @@ pub(crate) fn pick(playbin: &gst::Element) {
         log::warn!("the first streams play, whatever they are");
         return;
     };
-    source.connect("select-stream", false, |args| {
+    let choice = choice.clone();
+    source.connect("select-stream", false, move |args| {
         let collection = args.get(1)?.get::<gst::StreamCollection>().ok()?;
         let stream = args.get(2)?.get::<gst::Stream>().ok()?;
-        let answer = match wanted(&collection.iter().collect::<Vec<_>>(), &stream) {
+        let all: Vec<_> = collection.iter().collect();
+        let answer = match wanted(&all, &stream, choice.get()) {
             Some(true) => 1,
             Some(false) => 0,
             None => -1,
@@ -29,17 +75,55 @@ pub(crate) fn pick(playbin: &gst::Element) {
     });
 }
 
-/// Whether `stream` is one to play of `all`. `None` leaves it to GStreamer.
-fn wanted(all: &[gst::Stream], stream: &gst::Stream) -> Option<bool> {
+/// Whether `stream` is one to play of `all`, when the user wants to hear
+/// `sound`. `None` leaves it to GStreamer.
+fn wanted(all: &[gst::Stream], stream: &gst::Stream, sound: Option<usize>) -> Option<bool> {
     let kind = stream.stream_type();
     let same = || all.iter().filter(|other| other.stream_type() == kind);
     let first = same().next()?;
-    if same().nth(1).is_none() || can_decode(first) {
+    same().nth(1)?;
+    if kind.contains(gst::StreamType::AUDIO)
+        && let Some(chosen) = sound.and_then(|sound| in_file_order(all).into_iter().nth(sound))
+    {
+        return Some(&chosen == stream);
+    }
+    if can_decode(first) {
         return None;
     }
     // Nothing plays any of them: the first is the one to complain about.
     let best = same().find(|stream| can_decode(stream))?;
     Some(best == stream)
+}
+
+/// The sounds among `all` as the file has them. GStreamer puts those first
+/// that are to play unless the user wants another.
+pub(crate) fn in_file_order(all: &[gst::Stream]) -> Vec<gst::Stream> {
+    let sounds = all.iter().filter(|stream| stream.stream_type().contains(gst::StreamType::AUDIO));
+    let mut sounds: Vec<_> = sounds.cloned().collect();
+    sounds.sort_by_key(|stream| stream.stream_id());
+    sounds
+}
+
+/// What there is to hear, where `playing` are the streams that play.
+pub(crate) fn sounds(all: &[gst::Stream], playing: &[gst::Stream]) -> Vec<Sound> {
+    let told = |stream: gst::Stream| {
+        let tags = stream.tags();
+        let caps = stream.caps();
+        let channels = caps.as_ref().and_then(|caps| caps.structure(0)?.get::<i32>("channels").ok());
+        Sound {
+            codec: caps.as_ref().map(name_of).unwrap_or_default(),
+            channels: channels.and_then(|channels| u32::try_from(channels).ok()),
+            language: tags.as_ref().and_then(|tags| {
+                tags.get::<gst::tags::LanguageCode>().map(|tag| tag.get().to_owned())
+            }),
+            title: tags
+                .as_ref()
+                .and_then(|tags| tags.get::<gst::tags::Title>().map(|tag| tag.get().to_owned())),
+            playable: can_decode(&stream),
+            on: playing.contains(&stream),
+        }
+    };
+    in_file_order(all).into_iter().map(told).collect()
 }
 
 /// Whether anything here takes what is in `stream`.

@@ -1,7 +1,13 @@
 //! The index of Matroska and WebM files (RFC 9559).
 
+pub(super) mod blocks;
+
+use std::collections::HashMap;
+
+use self::blocks::{Blocks, Packing};
 use super::{
     Cursor, Found, LARGEST, Point, Source,
+    texts::{Coding, Listed, Place, Subtitle},
     tracks::{self, Kind, Picture, Sound, Track},
 };
 use crate::Result;
@@ -18,6 +24,7 @@ const TRACKS: u32 = 0x1654_ae6b;
 const TRACK: u32 = 0xae;
 const TRACK_NUMBER: u32 = 0xd7;
 const TRACK_TYPE: u32 = 0x83;
+const FORCED: u32 = 0x55aa;
 const DEFAULT_DURATION: u32 = 0x23_e383;
 const NAME: u32 = 0x536e;
 const LANGUAGE: u32 = 0x22_b59c;
@@ -33,13 +40,26 @@ const TRANSFER: u32 = 0x55ba;
 const AUDIO: u32 = 0xe1;
 const SAMPLE_RATE: u32 = 0xb5;
 const CHANNELS: u32 = 0x9f;
+const ENCODINGS: u32 = 0x6d80;
+const ENCODING: u32 = 0x6240;
+const SCOPE: u32 = 0x5032;
+const COMPRESSION: u32 = 0x5034;
+const ALGORITHM: u32 = 0x4254;
+const SETTINGS: u32 = 0x4255;
 const CUES: u32 = 0x1c53_bb6b;
 const CUE_POINT: u32 = 0xbb;
 const CUE_TIME: u32 = 0xb3;
 const CUE_POSITIONS: u32 = 0xb7;
 const CUE_TRACK: u32 = 0xf7;
 const CUE_CLUSTER: u32 = 0xf1;
+const CUE_WITHIN: u32 = 0xf0;
+const CUE_DURATION: u32 = 0xb2;
 const CLUSTER: u32 = 0x1f43_b675;
+const TIMESTAMP: u32 = 0xe7;
+const SIMPLE_BLOCK: u32 = 0xa3;
+const BLOCK_GROUP: u32 = 0xa0;
+const BLOCK: u32 = 0xa1;
+const BLOCK_DURATION: u32 = 0x9b;
 
 /// An element's header: its id, how long the header is, and how long what is
 /// in it, when that is known.
@@ -122,6 +142,8 @@ pub async fn read(source: &Source<'_>) -> Result<Option<Found>> {
     {
         cues = Some(source.bytes(base + at + head.header, len).await?);
     }
+    // The first cluster, as a rule. Going through the file begins there.
+    info.place_texts(cues.as_deref().unwrap_or_default(), base, pos);
     let points = cues.map_or_else(Vec::new, |cues| info.points(&cues, base));
     Ok(Some(Found {
         duration: info.duration.map(|length| length * info.tick()),
@@ -267,6 +289,112 @@ impl Info {
     }
 }
 
+impl Info {
+    /// Notes where the texts of each track are: at the places the cues name, or
+    /// somewhere from the cluster at `first` on.
+    fn place_texts(&mut self, cues: &[u8], base: u64, first: u64) {
+        let tick = self.tick();
+        // `None` where a cue only names the cluster: there may be more in it.
+        let mut listed: HashMap<u32, Option<Vec<Listed>>> = HashMap::new();
+        for track in &self.tracks {
+            if let Kind::Subtitle(subtitle) = &track.kind {
+                listed.insert(subtitle.number, Some(Vec::new()));
+            }
+        }
+        if listed.is_empty() {
+            return;
+        }
+        for (_, cue) in elements(cues).filter(|(id, _)| *id == CUE_POINT) {
+            let Some(time) = find(cue, CUE_TIME) else {
+                continue;
+            };
+            let time = number(time) as f64 * tick;
+            for (_, place) in elements(cue).filter(|(id, _)| *id == CUE_POSITIONS) {
+                let find = |wanted| find(place, wanted).map(number);
+                let track = find(CUE_TRACK).and_then(|track| u32::try_from(track).ok());
+                let Some(list) = track.and_then(|track| listed.get_mut(&track)) else {
+                    continue;
+                };
+                let place = find(CUE_CLUSTER).zip(find(CUE_WITHIN));
+                match (place, &mut *list) {
+                    (Some((cluster, within)), Some(list)) => list.push(Listed {
+                        time,
+                        end: find(CUE_DURATION).map(|ticks| time + ticks as f64 * tick),
+                        place: Place::Block {
+                            cluster: base.saturating_add(cluster),
+                            within,
+                        },
+                    }),
+                    _ => *list = None,
+                }
+            }
+        }
+        for track in &mut self.tracks {
+            if let Kind::Subtitle(subtitle) = &mut track.kind {
+                let mut list = listed.remove(&subtitle.number).flatten().unwrap_or_default();
+                list.sort_by(|a, b| a.time.total_cmp(&b.time));
+                subtitle.listed = list.into();
+                if let Some(blocks) = &mut subtitle.blocks {
+                    (blocks.tick, blocks.first) = (tick, first);
+                }
+            }
+        }
+    }
+}
+
+/// How the blocks of a track are packed, and whether its setup is as well.
+fn packing_of(entry: &[u8]) -> (Packing, bool) {
+    let mut encodings = elements(find(entry, ENCODINGS).unwrap_or_default());
+    let Some((_, encoding)) = encodings.find(|(id, _)| *id == ENCODING) else {
+        return (Packing::None, false);
+    };
+    let scope = find(encoding, SCOPE).map_or(1, number);
+    // Anything but compression is a lock.
+    let Some(compression) = find(encoding, COMPRESSION) else {
+        return (Packing::Unknown, false);
+    };
+    let packing = match find(compression, ALGORITHM).map_or(0, number) {
+        _ if encodings.any(|(id, _)| id == ENCODING) => Packing::Unknown,
+        0 => Packing::Zlib,
+        3 => Packing::Stripped(find(compression, SETTINGS).unwrap_or_default().into()),
+        _ => Packing::Unknown,
+    };
+    match scope & 1 {
+        0 => (Packing::None, scope & 2 != 0 && packing == Packing::Zlib),
+        _ => (packing.clone(), scope & 2 != 0 && packing == Packing::Zlib),
+    }
+}
+
+/// What an entry of subtitles says.
+fn subtitle(entry: &[u8], codec: &str, setup: &[u8]) -> Option<Subtitle> {
+    let (packing, packed_setup) = packing_of(entry);
+    let coding = match codec {
+        _ if packing == Packing::Unknown => Coding::Other,
+        "S_TEXT/UTF8" | "S_TEXT/ASCII" => Coding::Srt,
+        "S_TEXT/ASS" | "S_TEXT/SSA" | "S_ASS" | "S_SSA" => Coding::Ass,
+        "S_TEXT/WEBVTT" => Coding::WebVtt,
+        _ if codec.starts_with("D_WEBVTT/") => Coding::WebmVtt,
+        "S_HDMV/PGS" => Coding::Pgs,
+        _ => Coding::Other,
+    };
+    let setup = match packed_setup {
+        true => Packing::Zlib.open(setup).unwrap_or_default().into(),
+        false => setup.into(),
+    };
+    Some(Subtitle {
+        number: number(find(entry, TRACK_NUMBER)?).try_into().ok()?,
+        coding,
+        setup,
+        forced: find(entry, FORCED).is_some_and(|forced| number(forced) == 1),
+        listed: [].into(),
+        blocks: Some(Blocks {
+            packing,
+            tick: 0.0,
+            first: 0,
+        }),
+    })
+}
+
 /// What an entry in the list of tracks says.
 fn track(entry: &[u8]) -> Option<Track> {
     let codec = text(find(entry, CODEC_ID)?)?;
@@ -293,7 +421,7 @@ fn track(entry: &[u8]) -> Option<Track> {
                 sample_rate: find(audio, SAMPLE_RATE).and_then(float).unwrap_or(8000.0) as u32,
             })
         }
-        17 => Kind::Subtitle,
+        17 => Kind::Subtitle(subtitle(entry, &codec, setup)?),
         _ => return None,
     };
     let language = find(entry, LANGUAGE_BCP47).or_else(|| find(entry, LANGUAGE));
@@ -467,7 +595,16 @@ mod tests {
                     element(LANGUAGE_BCP47, b"zh-Hant"),
                 ],
             ),
-            entry(17, "S_TEXT/ASS", &[element(LANGUAGE, b"und")]),
+            entry(
+                17,
+                "S_TEXT/ASS",
+                &[
+                    element(TRACK_NUMBER, &[6]),
+                    element(LANGUAGE, b"und"),
+                    element(CODEC_PRIVATE, b"[Script Info]"),
+                    element(FORCED, &[1]),
+                ],
+            ),
             // Buttons, and one of no known kind.
             entry(18, "B_VOBBTN", &[]),
             element(TRACK, &[]),
@@ -489,6 +626,14 @@ mod tests {
             Kind::Picture(Picture { width, height, bits, transfer })
         };
         let sound = |channels, sample_rate| Kind::Sound(Sound { channels, sample_rate });
+        let texts = Subtitle {
+            number: 6,
+            coding: Coding::Ass,
+            setup: b"[Script Info]"[..].into(),
+            forced: true,
+            listed: [].into(),
+            blocks: Some(Blocks { packing: Packing::None, tick: 0.0, first: 0 }),
+        };
         assert_eq!(
             info.tracks,
             [
@@ -496,7 +641,7 @@ mod tests {
                 track("Xvid", None, None, picture(256, 200, None, None)),
                 track("DTS", Some("jpn"), None, sound(6, 48_000)),
                 track("AAC", Some("zh-Hant"), Some("评论音轨"), sound(2, 44_100)),
-                track("ASS", None, None, Kind::Subtitle),
+                track("ASS", None, None, Kind::Subtitle(texts)),
             ]
         );
     }

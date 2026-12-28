@@ -24,76 +24,107 @@ impl Default for Style {
     }
 }
 
-struct Line<'a> {
-    start: f64,
-    end: f64,
-    style: &'a str,
-    text: &'a str,
+/// A line of a script.
+pub(crate) struct Line<'a> {
+    pub start: f64,
+    pub end: f64,
+    pub style: &'a str,
+    pub text: &'a str,
+}
+
+/// What goes for all lines of a script.
+#[derive(Default)]
+pub(crate) struct Script {
+    styles: HashMap<String, Style>,
+    /// The size of the canvas that places are given on.
+    canvas: (f32, f32),
+    /// How many lines have each style, see [`count`](Self::count).
+    uses: HashMap<String, usize>,
 }
 
 pub(super) fn parse(text: &str) -> Vec<Track> {
-    let mut section = String::new();
-    let mut fields: Vec<String> = Vec::new();
-    let mut styles: HashMap<String, Style> = HashMap::new();
-    let mut lines = Vec::new();
-    // The size of the canvas that places are given on.
-    let mut canvas = (None, None);
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            section = line.to_ascii_lowercase();
-            fields.clear();
-            continue;
-        }
-        let Some((key, value)) = line.split_once(':') else {
-            continue;
-        };
-        let (key, value) = (key.trim(), value.trim());
-        let old = section.starts_with("[v4 ");
-        if key.eq_ignore_ascii_case("playresx") {
-            canvas.0 = value.parse::<f32>().ok().filter(|x| *x > 0.0);
-        } else if key.eq_ignore_ascii_case("playresy") {
-            canvas.1 = value.parse::<f32>().ok().filter(|y| *y > 0.0);
-        } else if key.eq_ignore_ascii_case("format") {
-            let names = value.split(',').map(|name| name.trim().to_ascii_lowercase());
-            fields = names.collect();
-        } else if key.eq_ignore_ascii_case("style") {
-            if let Some((name, style)) = read_style(&fields, value, old) {
-                styles.insert(name, style);
-            }
-        } else if key.eq_ignore_ascii_case("dialogue") {
-            lines.extend(read_line(&fields, value));
-        }
-    }
-    // One of the two may be left out; the format has rules for that.
-    let canvas = match canvas {
-        (Some(x), Some(y)) => (x, y),
-        (Some(x), None) => (x, x * 3.0 / 4.0),
-        (None, Some(y)) => (y * 4.0 / 3.0, y),
-        (None, None) => (384.0, 288.0),
-    };
-
-    // The usual size is the one most lines have.
-    let mut uses: HashMap<&str, usize> = HashMap::new();
+    let (mut script, lines) = Script::read(text);
     for line in &lines {
-        *uses.entry(line.style).or_default() += 1;
+        script.count(line);
     }
-    let usual = uses
-        .into_iter()
-        .filter_map(|(name, uses)| Some((styles.get(name)?.size, uses)))
-        .max_by_key(|(_, uses)| *uses)
-        .map_or(0.0, |(size, _)| size);
-
-    let cues = lines
-        .into_iter()
-        .map(|line| {
-            let style = styles.get(line.style).cloned().unwrap_or_default();
-            cue(&line, &style, &styles, usual, canvas)
-        })
-        .collect();
     vec![Track {
         language: None,
-        cues,
+        cues: lines.iter().map(|line| script.cue(line)).collect(),
     }]
+}
+
+impl Script {
+    /// Reads a script, or only the head of one. It has yet to be told which
+    /// lines [count](Self::count).
+    pub fn read(text: &str) -> (Self, Vec<Line<'_>>) {
+        let mut section = String::new();
+        let mut fields: Vec<String> = Vec::new();
+        let mut styles: HashMap<String, Style> = HashMap::new();
+        let mut lines = Vec::new();
+        let mut canvas = (None, None);
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') {
+                section = line.to_ascii_lowercase();
+                fields.clear();
+                continue;
+            }
+            let Some((key, value)) = line.split_once(':') else {
+                continue;
+            };
+            let (key, value) = (key.trim(), value.trim());
+            let old = section.starts_with("[v4 ");
+            if key.eq_ignore_ascii_case("playresx") {
+                canvas.0 = value.parse::<f32>().ok().filter(|x| *x > 0.0);
+            } else if key.eq_ignore_ascii_case("playresy") {
+                canvas.1 = value.parse::<f32>().ok().filter(|y| *y > 0.0);
+            } else if key.eq_ignore_ascii_case("format") {
+                let names = value.split(',').map(|name| name.trim().to_ascii_lowercase());
+                fields = names.collect();
+            } else if key.eq_ignore_ascii_case("style") {
+                if let Some((name, style)) = read_style(&fields, value, old) {
+                    styles.insert(name, style);
+                }
+            } else if key.eq_ignore_ascii_case("dialogue") {
+                lines.extend(read_line(&fields, value));
+            }
+        }
+        // One of the two may be left out; the format has rules for that.
+        let canvas = match canvas {
+            (Some(x), Some(y)) => (x, y),
+            (Some(x), None) => (x, x * 3.0 / 4.0),
+            (None, Some(y)) => (y * 4.0 / 3.0, y),
+            (None, None) => (384.0, 288.0),
+        };
+        let script = Script {
+            styles,
+            canvas,
+            uses: HashMap::new(),
+        };
+        (script, lines)
+    }
+
+    /// Takes a line into account for what is the usual size of type.
+    pub fn count(&mut self, line: &Line) {
+        // Signs and songs come in hundreds of pieces, each in its place: they
+        // count only when there is nothing else.
+        let placed = line.text.contains("\\pos(") || line.text.contains("\\move(");
+        let counts = if placed { 1 } else { 10_000 };
+        *self.uses.entry(line.style.to_owned()).or_default() += counts;
+    }
+
+    /// The size most lines have. It is 0 when none says one.
+    fn usual(&self) -> f32 {
+        let used = |(name, uses): (&String, &usize)| Some((*uses, self.styles.get(name)?.size));
+        let most = self.uses.iter().filter_map(used);
+        // Of two that are as common, the larger.
+        let most = most.max_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        most.map_or(0.0, |(_, size)| size)
+    }
+
+    pub fn cue(&self, line: &Line) -> Cue {
+        let style = self.styles.get(line.style).cloned().unwrap_or_default();
+        cue(line, &style, &self.styles, self.usual(), self.canvas)
+    }
 }
 
 /// The values of a line by the names its section's `Format` gives them. The
@@ -123,7 +154,7 @@ fn read_style(fields: &[String], value: &str, old: bool) -> Option<(String, Styl
     Some((style_name(values.get("name")?).to_owned(), style))
 }
 
-fn style_name(name: &str) -> &str {
+pub(crate) fn style_name(name: &str) -> &str {
     name.trim_start_matches('*')
 }
 

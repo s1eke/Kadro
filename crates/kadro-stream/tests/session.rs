@@ -174,6 +174,43 @@ async fn plays_from_disk_what_was_seen_before() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn gives_what_is_at_hand_and_fetches_nothing_for_it() {
+    let size = 12 * MIB + 5;
+    let origin = origin(size, Conditions::default()).await;
+    let folder = Folder::new("hand");
+    let disk = || Arc::new(Disk::open(&folder.0, 100 * MIB).unwrap());
+    let right = |at: u64, len: u64, data: &[u8]| data.len() as u64 == len && is_made(at, data);
+    {
+        let disk = disk();
+        let session = open_with(&origin, Some(disk.clone()), Config::default()).await;
+        read(&session, 0..8 * MIB).await.unwrap();
+        let start = Instant::now();
+        while disk.used() < 8 * MIB && start.elapsed() < Duration::from_secs(5) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let data = session.at_hand(5 * MIB - 10..5 * MIB + 10).await;
+        assert!(right(5 * MIB - 10, 20, &data));
+        session.close();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    // Now most of it is on the disk only.
+    let before = origin.sent();
+    let session = open_with(&origin, Some(disk()), Config::default()).await;
+    let begun = origin.sent();
+    assert!(begun - before <= MIB, "{}", begun - before);
+    let data = session.at_hand(3 * MIB - 70_000..4 * MIB + 70_000).await;
+    assert!(right(3 * MIB - 70_000, MIB + 140_000, &data));
+    let end = session.status().buffered.last().unwrap().end;
+    assert!(end < size, "there is something missing");
+    let data = session.at_hand(end - 5..end + 5).await;
+    assert!(right(end - 5, 5, &data), "up to what is missing");
+    assert!(session.at_hand(end..end + 5).await.is_empty());
+    assert!(session.at_hand(size + 5..size + 9).await.is_empty());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(origin.sent(), begun);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_seek_leaves_nothing_behind() {
     let size = 2000 * MIB;
     let origin = origin(

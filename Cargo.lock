@@ -2348,6 +2348,7 @@ dependencies = [
  "kadro-origin",
  "log",
  "md-5",
+ "miniz_oxide",
  "percent-encoding",
  "quick-xml",
  "reqwest",

@@ -16,6 +16,7 @@
 //!   switch for that decoder ([`set_hardware_decoding`]), and the processor
 //!   going on in its place when it fails;
 //! - HDR films in the light and the colours of a usual screen;
+//! - the choice between the sounds a film has ([`choose_sound`]);
 //! - what a stream is and how it is played ([`facts`](fn@facts));
 //! - [`release`], which frees a decoder NSH keeps alive on purpose (it leaks
 //!   the stream object on Wayland with GTK before 4.24.2).
@@ -43,6 +44,7 @@ pub use engine::{MAX_RATE, MIN_RATE};
 pub use facts::{Audio, Facts, Range, Video};
 use media_file::MediaFile;
 pub use still::{StillError, Stills};
+pub use streams::Sound;
 
 /// GTK's name for the extension point its media files come from
 /// (`GTK_MEDIA_FILE_EXTENSION_POINT_NAME`).
@@ -84,8 +86,25 @@ impl std::error::Error for InstallError {}
 thread_local! {
     /// The streams open now. GTK runs on one thread, so do they.
     static STREAMS: RefCell<Vec<glib::WeakRef<MediaFile>>> = const { RefCell::new(Vec::new()) };
-    /// The speed asked for by source, kept for a stream that opens later.
-    static RATES: RefCell<HashMap<String, f64>> = RefCell::new(HashMap::new());
+    /// What is wanted of a source, kept for a stream of it that opens later.
+    static WISHES: RefCell<HashMap<String, Wish>> = RefCell::new(HashMap::new());
+}
+
+/// How a source is to be played.
+#[derive(Clone, Copy)]
+struct Wish {
+    rate: f64,
+    /// The number of its sound, when it is not to be the usual one.
+    sound: Option<usize>,
+}
+
+impl Default for Wish {
+    fn default() -> Self {
+        Wish {
+            rate: 1.0,
+            sound: None,
+        }
+    }
 }
 
 /// Starts GStreamer and checks that what the backend is made of is there.
@@ -145,10 +164,27 @@ pub fn install() -> Result<(), InstallError> {
 pub fn set_rate(source: &str, rate: f64) {
     let rate = engine::clamp_rate(rate);
     let uri = uri_of(source);
-    RATES.with_borrow_mut(|rates| rates.insert(uri.clone(), rate));
+    WISHES.with_borrow_mut(|wishes| wishes.entry(uri.clone()).or_default().rate = rate);
     for stream in streams_of(&uri) {
         stream.set_rate(rate);
     }
+}
+
+/// Plays `source` with the sound that has this number in [`sounds`], now and
+/// whenever it opens again until [`release`].
+pub fn choose_sound(source: &str, sound: usize) {
+    let uri = uri_of(source);
+    WISHES.with_borrow_mut(|wishes| wishes.entry(uri.clone()).or_default().sound = Some(sound));
+    for stream in streams_of(&uri) {
+        stream.choose_sound(sound);
+    }
+}
+
+/// The sounds of the stream playing `source`, in the file's order. There are
+/// none until it is open.
+pub fn sounds(source: &str) -> Vec<Sound> {
+    let streams = streams_of(&uri_of(source));
+    streams.iter().find_map(MediaFile::sounds).unwrap_or_default()
 }
 
 /// Stops the streams playing `source` and frees their decoders.
@@ -157,7 +193,7 @@ pub fn set_rate(source: &str, rate: f64) {
 /// stream itself, this does nothing more.
 pub fn release(source: &str) {
     let uri = uri_of(source);
-    RATES.with_borrow_mut(|rates| rates.remove(&uri));
+    WISHES.with_borrow_mut(|wishes| wishes.remove(&uri));
     for stream in streams_of(&uri) {
         stream.shut_down();
     }
@@ -218,13 +254,13 @@ fn streams_of(uri: &str) -> Vec<MediaFile> {
     })
 }
 
-/// Remembers a stream that opened, and says which speed it starts at.
-fn track(stream: &MediaFile, uri: &str) -> f64 {
+/// Remembers a stream that opened, and says how it is to be played.
+fn track(stream: &MediaFile, uri: &str) -> Wish {
     STREAMS.with_borrow_mut(|streams| {
         streams.retain(|known| known.upgrade().is_some_and(|known| &known != stream));
         streams.push(stream.downgrade());
     });
-    RATES.with_borrow(|rates| rates.get(uri).copied().unwrap_or(1.0))
+    WISHES.with_borrow(|wishes| wishes.get(uri).copied().unwrap_or_default())
 }
 
 #[cfg(test)]

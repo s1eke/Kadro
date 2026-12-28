@@ -28,7 +28,7 @@ pub(super) fn parse(text: &str) -> Vec<Track> {
         } else if nth + 1 < heads.len() {
             body = without_number(body, nth + 2);
         }
-        cues.push(cue(head, &body.join("\n")));
+        cues.push(cue(head.start, head.end, head.align, &body.join("\n")));
     }
     let language = web
         .then(|| {
@@ -81,7 +81,7 @@ fn head(line: &str) -> Option<Head> {
 }
 
 /// WebVTT settings as a place on the number pad.
-fn align<'a>(settings: impl Iterator<Item = &'a str>) -> Option<u8> {
+pub(crate) fn align<'a>(settings: impl Iterator<Item = &'a str>) -> Option<u8> {
     let (mut row, mut column) = (0, 2);
     let mut given = false;
     for setting in settings {
@@ -107,13 +107,14 @@ fn align<'a>(settings: impl Iterator<Item = &'a str>) -> Option<u8> {
     given.then_some(row + column)
 }
 
-fn cue(head: &Head, body: &str) -> Cue {
+/// A cue with the tags of these formats in its text.
+pub(crate) fn cue(start: f64, end: f64, align: Option<u8>, body: &str) -> Cue {
     let mut writer = Writer::default();
     // Some SRT files borrow `{\an8}` and more from ASS.
     let (body, borrowed) = ass::take_overrides(body);
     write_html(&mut writer, &body);
-    let mut cue = Cue::new(head.start, head.end, writer.finish());
-    if let Some(align) = borrowed.or(head.align) {
+    let mut cue = Cue::new(start, end, writer.finish());
+    if let Some(align) = borrowed.or(align) {
         cue.align = align;
     }
     cue

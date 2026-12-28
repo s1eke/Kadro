@@ -14,7 +14,7 @@ use gst::{glib, prelude::*};
 use crate::{
     decoders::{self, Software},
     facts::{self, Facts},
-    streams::{self, Lacking},
+    streams::{self, Choice, Lacking, Sound},
 };
 
 /// The slowest speed. Below it, stretched speech falls apart.
@@ -79,8 +79,13 @@ pub(crate) struct Engine {
     told: Cell<bool>,
     failed: Cell<bool>,
     ended: Cell<bool>,
-    /// The streams playing.
+    /// The streams playing, and all there are.
     streams: RefCell<Vec<gst::Stream>>,
+    collection: RefCell<Option<gst::StreamCollection>>,
+    /// The sound the user wants to hear, and the one asked for since the
+    /// stream opened.
+    choice: Choice,
+    asked: Cell<Option<usize>>,
     /// Those that should, and that nothing here decodes.
     lacking: RefCell<Lacking>,
     /// The pipeline waits for its buffer to fill (network sources).
@@ -129,7 +134,8 @@ impl Engine {
             playbin.set_property("buffer-duration", LOOPBACK_BUFFER.nseconds() as i64);
         }
         set_up_source(&playbin);
-        streams::pick(&playbin);
+        let choice = Choice::default();
+        streams::pick(&playbin, &choice);
         let decoder = Arc::new(glib::WeakRef::new());
         watch_decoder(&playbin, &decoder);
         keep_fields_in_memory(video_sink, &decoder);
@@ -145,6 +151,9 @@ impl Engine {
             failed: Cell::new(false),
             ended: Cell::new(false),
             streams: RefCell::default(),
+            collection: RefCell::default(),
+            choice,
+            asked: Cell::new(None),
             lacking: RefCell::default(),
             buffering: Cell::new(false),
             seeking: Cell::new(None),
@@ -240,6 +249,57 @@ impl Engine {
             .unwrap_or_default()
     }
 
+    /// What there is to hear in the film.
+    pub(crate) fn sounds(&self) -> Vec<Sound> {
+        let playing = self.streams.borrow();
+        let asked = self.asked.get().and_then(|sound| self.sound(sound));
+        // The one asked for last, though the other may still be playing out.
+        streams::sounds(&self.all_streams(), asked.as_ref().map_or(&playing, std::slice::from_ref))
+    }
+
+    /// Plays the sound with this number, now and whenever the stream opens
+    /// anew.
+    pub(crate) fn choose_sound(&self, sound: usize) {
+        self.choice.set(sound);
+        if self.prepared.get() && self.take_choice() {
+            // What is on its way to the speakers is still the other one.
+            self.seek(self.position());
+        }
+    }
+
+    /// Asks for the sound of the user's choice, unless it plays already.
+    fn take_choice(&self) -> bool {
+        let Some((number, sound)) = self.choice.get().and_then(|n| Some((n, self.sound(n)?))) else {
+            return false;
+        };
+        let plays = match self.asked.get() {
+            Some(asked) => asked == number,
+            None => self.streams.borrow().contains(&sound),
+        };
+        if plays {
+            return false;
+        }
+        let is_sound = |stream: &&gst::Stream| {
+            stream.stream_type().contains(gst::StreamType::AUDIO)
+        };
+        let playing = self.streams.borrow();
+        let wanted = playing.iter().filter(|stream| !is_sound(stream)).chain([&sound]);
+        let ids: Vec<glib::GString> = wanted.filter_map(|stream| stream.stream_id()).collect();
+        let ids = ids.iter().map(|id| id.as_str());
+        self.asked.set(Some(number));
+        self.playbin.send_event(gst::event::SelectStreams::new(ids))
+    }
+
+    /// The sound with this number.
+    fn sound(&self, number: usize) -> Option<gst::Stream> {
+        streams::in_file_order(&self.all_streams()).into_iter().nth(number)
+    }
+
+    fn all_streams(&self) -> Vec<gst::Stream> {
+        let collection = self.collection.borrow();
+        collection.as_ref().map(|all| all.iter().collect()).unwrap_or_default()
+    }
+
     /// Goes on from here with the decoder that is first choice now.
     pub(crate) fn choose_decoder(&self) {
         // At the end there is nothing to go on with.
@@ -261,6 +321,8 @@ impl Engine {
         self.buffering.set(false);
         self.applied.set(1.0);
         self.streams.take();
+        self.collection.take();
+        self.asked.set(None);
         self.lacking.take();
         (self.listener)(Event::Reopening);
         let _ = self.playbin.set_state(gst::State::Null);
@@ -347,6 +409,9 @@ impl Engine {
         use gst::MessageView;
         match message.view() {
             MessageView::AsyncDone(_) => self.on_async_done(),
+            MessageView::StreamCollection(told) => {
+                self.collection.replace(Some(told.stream_collection()));
+            }
             MessageView::StreamsSelected(selected) => {
                 self.streams.replace(selected.streams().collect());
             }
@@ -452,11 +517,13 @@ impl Engine {
                 duration: self.duration(),
             });
         }
+        // One chosen while it opened may have come too late for that.
+        let other_sound = self.take_choice();
         let rate = self.rate.get();
         match self.next.take() {
             Some(seek) => self.start(seek),
             // Unless it was sent somewhere just now, on being prepared.
-            None if rate != 1.0 && self.seeking.get().is_none() => self.start(Seek {
+            None if (rate != 1.0 || other_sound) && self.seeking.get().is_none() => self.start(Seek {
                 to: gst::ClockTime::ZERO,
                 rate,
             }),
@@ -588,6 +655,8 @@ mod cards;
 mod missing;
 #[cfg(test)]
 mod smooth;
+#[cfg(test)]
+mod sounds;
 #[cfg(test)]
 mod sparse;
 #[cfg(test)]

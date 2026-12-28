@@ -1,7 +1,7 @@
 //! The streams the app has open.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, hash_map::Entry},
     io,
     ops::Range,
     path::PathBuf,
@@ -22,6 +22,7 @@ use crate::{
     Config, Contents, Descriptor, Disk, Error, Goal, HttpFile, Index, Opening, Pace, Result, Role,
     Session,
     descriptor::{BEYOND, GULP, start},
+    index::texts::{Reading, Said, Subtitle},
     server::{Address, Server},
     source::{FileInfo, RemoteFile},
 };
@@ -72,6 +73,8 @@ struct Stream {
     contents: SetOnce<Contents>,
     /// Made up from the length the player tells, while there is no other.
     even: Mutex<Option<Index>>,
+    /// The subtitles inside it that were asked for, by their number.
+    readings: tokio::sync::Mutex<HashMap<u32, Reading>>,
 }
 
 /// A stream ready to be played.
@@ -216,6 +219,7 @@ impl Streams {
             rate: Mutex::new(1.0),
             contents: SetOnce::new(),
             even: Mutex::default(),
+            readings: Default::default(),
         };
         self.open.lock().unwrap().insert(id, Arc::new(stream));
         ready
@@ -415,6 +419,22 @@ impl Streams {
         Some(stream.contents.wait().await.clone())
     }
 
+    /// What the subtitles inside the file with the number `track` say around
+    /// `time`, as far as that is here, and what they are. `None` when there are
+    /// no such subtitles.
+    pub async fn texts(&self, id: u32, track: u32, time: f64) -> Option<(Subtitle, Said)> {
+        let stream = self.stream(id)?;
+        let session = stream.session.as_ref()?;
+        let contents = stream.contents.wait().await;
+        let mut readings = stream.readings.lock().await;
+        let reading = match readings.entry(track) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(Reading::new(contents, track)?),
+        };
+        let said = reading.around(time, session).await;
+        Some((reading.track().clone(), said))
+    }
+
     /// Ends a stream. What it fetched stays in the cache.
     pub fn close(&self, id: u32) {
         let stream = self.open.lock().unwrap().remove(&id);
@@ -504,7 +524,40 @@ fn is_playlist(name: &str, kind: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use kadro_origin::{Conditions, Files, Origin};
+
     use super::*;
+    use crate::{Access, Http, index::texts::tests::film, test_dir::TestDir};
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn gives_the_subtitles_inside_a_stream() {
+        let dir = TestDir::new();
+        std::fs::write(dir.path().join("film.mkv"), film(true)).unwrap();
+        let folder = Files::Folder(dir.path().to_owned());
+        let origin = Origin::start(folder, Conditions::default()).await;
+        let streams = Streams::start(None, 0).await.unwrap();
+        let url = origin.url("/film.mkv").parse().unwrap();
+        let file = HttpFile::new(Http::new().unwrap(), url, Access::default()).unwrap();
+        let id = streams.open(file, None, Config::default()).await.unwrap().id;
+        // Its picture, and one it does not have.
+        assert_eq!(streams.texts(id, 1, 0.0).await, None);
+        assert_eq!(streams.texts(id, 9, 0.0).await, None);
+        // They are there once the film is.
+        let all = timeout(Duration::from_secs(5), async {
+            loop {
+                let (track, said) = streams.texts(id, 2, 49.0).await.unwrap();
+                if said.until.is_infinite() {
+                    return (track.number, said.texts);
+                }
+                sleep(Duration::from_millis(10)).await;
+            }
+        });
+        let (number, texts) = all.await.unwrap();
+        let words: Vec<_> = texts.iter().map(|text| str::from_utf8(&text.data).unwrap()).collect();
+        assert_eq!((number, words), (2, vec!["long", "three", "four"]));
+        streams.close(id);
+        assert_eq!(streams.texts(id, 2, 49.0).await, None);
+    }
 
     #[test]
     fn tells_playlists_from_files() {

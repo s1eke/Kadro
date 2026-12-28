@@ -7,12 +7,14 @@
 //!
 //! For other containers, bytes and time are taken to go hand in hand.
 //!
-//! The same readers tell what a file is made of ([`tracks`]), and how long the
-//! files of a folder are, without a decoder: [`length_of`].
+//! The same readers tell what a file is made of ([`tracks`]), take the subtitles
+//! out of it ([`texts`]), and tell how long the files of a folder are, without a
+//! decoder: [`length_of`].
 
 mod avi;
 mod mkv;
 mod mp4;
+pub mod texts;
 pub mod tracks;
 
 use std::{
@@ -293,6 +295,16 @@ impl Source<'_> {
                     .and_then(|_| file.take(len).read_to_end(&mut bytes));
                 read.map(|_| bytes).map_err(|error| Error::Protocol(error.to_string()))
             }
+        }
+    }
+}
+
+impl Source<'_> {
+    /// What is here of `len` bytes from `pos` on, without waiting for more.
+    async fn at_hand(&self, pos: u64, len: u64) -> Vec<u8> {
+        match self {
+            Source::Stream(session) => session.at_hand(pos..pos.saturating_add(len)).await,
+            Source::File(..) => self.bytes(pos, len).await.unwrap_or_default(),
         }
     }
 }

@@ -7,13 +7,16 @@
 //! left out on purpose: Kadro draws subtitles in its own hand, readable over
 //! any picture.
 //!
-//! [`matching`] finds the files that belong to a video.
+//! [`matching`] finds the files that belong to a video. [`Inside`] does what
+//! `read` does for the texts a video has inside, as its container gives them.
 
 mod find;
 mod formats;
+mod inside;
 mod text;
 
-pub use find::{Match, is_subtitle, language_of, matching};
+pub use find::{Match, is_subtitle, language_of, matching, preference};
+pub use inside::{Coding, Inside, Text};
 pub use text::decode;
 
 /// One language or version of the subtitles.

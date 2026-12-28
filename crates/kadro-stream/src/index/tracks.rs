@@ -4,6 +4,8 @@
 //! The system's players keep what they cannot play to themselves, some as if
 //! it were not there. And not every system says what it plays.
 
+pub use super::texts::{Coding, Subtitle};
+
 /// One of the tracks of a file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Track {
@@ -21,7 +23,7 @@ pub struct Track {
 pub enum Kind {
     Picture(Picture),
     Sound(Sound),
-    Subtitle,
+    Subtitle(Subtitle),
 }
 
 /// A track to be seen.
