@@ -32,6 +32,7 @@ mod facts;
 mod graphics;
 mod media_file;
 mod still;
+mod streams;
 mod tone;
 
 use std::{cell::RefCell, collections::HashMap};

@@ -195,6 +195,8 @@ error:
   unavailable: 這個系統上不能這樣做。
   unplayable: 系統的解碼器放不了這部影片。
   unreachable: 連不上伺服器。請檢查網址和網路。
+  plugins: 裝上 GStreamer 的 libav 外掛就能播放。
+  undecoded: "這台裝置解不了 %{format}。"
 
 settings:
   about: 關於
@@ -347,6 +349,8 @@ player:
   volume: "音量 %{percent}%"
   volumeLabel: 音量
   whole: 完整畫面
+  unheard: "這台裝置解不了 %{format}，沒有聲音。"
+  unseen: "這台裝置解不了 %{format}，只有聲音。"
 
 facts:
   ahead: "已緩衝 %{time}"
@@ -364,3 +368,4 @@ facts:
   processor: 軟體
   sound: 聲音
   stereo: 立體聲
+  undecoded: 這台裝置解不了

@@ -195,6 +195,8 @@ error:
   unavailable: This system cannot do that.
   unplayable: The system’s decoders cannot play this video.
   unreachable: The server cannot be reached. Check the address and the network.
+  plugins: Install GStreamer’s libav plug-in to play it.
+  undecoded: "This device cannot decode %{format}."
 
 settings:
   about: About
@@ -347,6 +349,8 @@ player:
   volume: "Volume %{percent}%"
   volumeLabel: Volume
   whole: The whole picture
+  unheard: "This device cannot decode %{format}, so there is no sound."
+  unseen: "This device cannot decode %{format}, so there is only sound."
 
 facts:
   ahead: "%{time} ahead"
@@ -364,3 +368,4 @@ facts:
   processor: Software
   sound: Sound
   stereo: Stereo
+  undecoded: This device cannot decode it

@@ -121,6 +121,17 @@ describe("a film", () => {
     expect(clock(app).length).toBe(1410);
   }, 60_000);
 
+  test("goes on without what cannot be decoded, and says so", async () => {
+    const app = await plays("../films-unplayable/Foghorn.mkv");
+    await app.waitFor("This device cannot decode Theora, so there is only sound.", { timeout: 5000 });
+    expect(await gone(app, 2000)).toBeGreaterThanOrEqual(1);
+    await app.dropFiles("id:player", [film("../films-unplayable/Semaphore.mkv")]);
+    const notice = (text: string) => text.startsWith("This device cannot decode Vorbis, so there is no sound.");
+    await app.waitUntil(() => app.texts().some(notice), { timeout: 20_000 });
+    expect(app.texts().some((text) => text.includes("Theora"))).toBe(false);
+    await playing(app);
+  }, 60_000);
+
   test("that is none says so, and leaves a way back", async () => {
     const app = await start();
     await app.keyboard.press("mod+u");

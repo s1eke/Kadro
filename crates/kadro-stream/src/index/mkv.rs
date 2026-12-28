@@ -1,6 +1,9 @@
 //! The index of Matroska and WebM files (RFC 9559).
 
-use super::{Cursor, Found, LARGEST, Point, Source};
+use super::{
+    Cursor, Found, LARGEST, Point, Source,
+    tracks::{self, Kind, Picture, Sound, Track},
+};
 use crate::Result;
 
 const SEGMENT: u32 = 0x1853_8067;
@@ -16,6 +19,20 @@ const TRACK: u32 = 0xae;
 const TRACK_NUMBER: u32 = 0xd7;
 const TRACK_TYPE: u32 = 0x83;
 const DEFAULT_DURATION: u32 = 0x23_e383;
+const NAME: u32 = 0x536e;
+const LANGUAGE: u32 = 0x22_b59c;
+const LANGUAGE_BCP47: u32 = 0x22_b59d;
+const CODEC_ID: u32 = 0x86;
+const CODEC_PRIVATE: u32 = 0x63a2;
+const VIDEO: u32 = 0xe0;
+const WIDTH: u32 = 0xb0;
+const HEIGHT: u32 = 0xba;
+const COLOUR: u32 = 0x55b0;
+const BITS: u32 = 0x55b2;
+const TRANSFER: u32 = 0x55ba;
+const AUDIO: u32 = 0xe1;
+const SAMPLE_RATE: u32 = 0xb5;
+const CHANNELS: u32 = 0x9f;
 const CUES: u32 = 0x1c53_bb6b;
 const CUE_POINT: u32 = 0xbb;
 const CUE_TIME: u32 = 0xb3;
@@ -110,6 +127,7 @@ pub async fn read(source: &Source<'_>) -> Result<Option<Found>> {
         duration: info.duration.map(|length| length * info.tick()),
         frame_rate: info.frame_rate,
         points,
+        tracks: info.tracks,
     }))
 }
 
@@ -149,10 +167,29 @@ fn elements(data: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
     })
 }
 
+/// What is in the element `wanted` of those in `data`.
+fn find(data: &[u8], wanted: u32) -> Option<&[u8]> {
+    elements(data).find(|(id, _)| *id == wanted).map(|(_, data)| data)
+}
+
 fn number(data: &[u8]) -> u64 {
     data.iter()
         .take(8)
         .fold(0, |n, byte| n << 8 | u64::from(*byte))
+}
+
+fn float(data: &[u8]) -> Option<f64> {
+    match data.len() {
+        4 => Some(f64::from(f32::from_bits(number(data) as u32))),
+        8 => Some(f64::from_bits(number(data))),
+        _ => None,
+    }
+}
+
+fn text(data: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(data);
+    let text = text.trim_matches(|c: char| c == '\0' || c.is_whitespace());
+    (!text.is_empty()).then(|| text.to_owned())
 }
 
 /// Where the list of important places says the cues are.
@@ -160,8 +197,8 @@ fn find_cues(list: &[u8]) -> Option<u64> {
     elements(list)
         .filter(|(id, _)| *id == SEEK)
         .find_map(|(_, seek)| {
-            let find = |wanted| elements(seek).find(|(id, _)| *id == wanted).map(|e| e.1);
-            (number(find(SEEK_ID)?) == u64::from(CUES)).then(|| find(SEEK_POSITION).map(number))?
+            let cues = number(find(seek, SEEK_ID)?) == u64::from(CUES);
+            cues.then(|| find(seek, SEEK_POSITION).map(number))?
         })
 }
 
@@ -173,6 +210,7 @@ struct Info {
     duration: Option<f64>,
     video: Option<u64>,
     frame_rate: Option<f64>,
+    tracks: Vec<Track>,
 }
 
 impl Info {
@@ -185,39 +223,33 @@ impl Info {
         for (id, data) in elements(data) {
             match id {
                 TIMESTAMP_SCALE => self.scale = Some(number(data)).filter(|scale| *scale > 0),
-                DURATION => {
-                    self.duration = match data.len() {
-                        4 => Some(f64::from(f32::from_bits(number(data) as u32))),
-                        8 => Some(f64::from_bits(number(data))),
-                        _ => None,
-                    }
-                }
+                DURATION => self.duration = float(data),
                 _ => {}
             }
         }
     }
 
     fn read_tracks(&mut self, data: &[u8]) {
-        for (_, track) in elements(data).filter(|(id, _)| *id == TRACK) {
-            let find = |wanted| elements(track).find(|(id, _)| *id == wanted);
-            let find = |wanted| find(wanted).map(|(_, data)| number(data));
+        for (_, entry) in elements(data).filter(|(id, _)| *id == TRACK) {
+            let find = |wanted| find(entry, wanted).map(number);
             if find(TRACK_TYPE) == Some(1) && self.video.is_none() {
                 self.video = find(TRACK_NUMBER);
                 self.frame_rate = find(DEFAULT_DURATION)
                     .filter(|nanoseconds| *nanoseconds > 0)
                     .map(|nanoseconds| 1e9 / nanoseconds as f64);
             }
+            self.tracks.extend(track(entry));
         }
     }
 
     fn points(&self, cues: &[u8], base: u64) -> Vec<Point> {
         let mut points = Vec::new();
         for (_, cue) in elements(cues).filter(|(id, _)| *id == CUE_POINT) {
-            let time = elements(cue).find(|(id, _)| *id == CUE_TIME);
-            let Some((_, time)) = time else { continue };
+            let Some(time) = find(cue, CUE_TIME) else {
+                continue;
+            };
             for (_, place) in elements(cue).filter(|(id, _)| *id == CUE_POSITIONS) {
-                let find = |wanted| elements(place).find(|(id, _)| *id == wanted);
-                let find = |wanted| find(wanted).map(|(_, data)| number(data));
+                let find = |wanted| find(place, wanted).map(number);
                 // Subtitles have cues of their own.
                 if self.video.is_some() && find(CUE_TRACK) != self.video {
                     continue;
@@ -232,6 +264,115 @@ impl Info {
             }
         }
         points
+    }
+}
+
+/// What an entry in the list of tracks says.
+fn track(entry: &[u8]) -> Option<Track> {
+    let codec = text(find(entry, CODEC_ID)?)?;
+    let setup = find(entry, CODEC_PRIVATE).unwrap_or_default();
+    let format = format_of(&codec, setup);
+    let whole = |data: &[u8], wanted| find(data, wanted).map(|data| number(data) as u32);
+    let kind = match find(entry, TRACK_TYPE).map(number)? {
+        1 => {
+            let video = find(entry, VIDEO)?;
+            let colour = find(video, COLOUR).unwrap_or_default();
+            Kind::Picture(Picture {
+                width: whole(video, WIDTH)?,
+                height: whole(video, HEIGHT)?,
+                bits: whole(colour, BITS)
+                    .filter(|bits| *bits > 0)
+                    .or_else(|| tracks::bits(&format, setup)),
+                transfer: whole(colour, TRANSFER),
+            })
+        }
+        2 => {
+            let audio = find(entry, AUDIO).unwrap_or_default();
+            Kind::Sound(Sound {
+                channels: whole(audio, CHANNELS).unwrap_or(1),
+                sample_rate: find(audio, SAMPLE_RATE).and_then(float).unwrap_or(8000.0) as u32,
+            })
+        }
+        17 => Kind::Subtitle,
+        _ => return None,
+    };
+    let language = find(entry, LANGUAGE_BCP47).or_else(|| find(entry, LANGUAGE));
+    Some(Track {
+        format,
+        language: language.and_then(text).and_then(|text| tracks::language(&text)),
+        title: find(entry, NAME).and_then(text),
+        kind,
+    })
+}
+
+/// What people call a codec of Matroska's list. `setup` is what its decoder
+/// gets with it.
+fn format_of(codec: &str, setup: &[u8]) -> String {
+    // What comes after the name is a variant.
+    let starts = |name: &str| {
+        codec.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    const NAMES: &[(&str, &str)] = &[
+        ("V_MPEG4/ISO/AVC", "H.264"),
+        ("V_MPEGH/ISO/HEVC", "H.265"),
+        ("V_MPEGI/ISO/VVC", "H.266"),
+        ("V_AV1", "AV1"),
+        ("V_VP8", "VP8"),
+        ("V_VP9", "VP9"),
+        ("V_MPEG4", "MPEG-4"),
+        ("V_MPEG2", "MPEG-2"),
+        ("V_MPEG1", "MPEG-1"),
+        ("V_THEORA", "Theora"),
+        ("V_PRORES", "ProRes"),
+        ("V_MJPEG", "Motion JPEG"),
+        ("V_REAL", "RealVideo"),
+        ("A_AAC", "AAC"),
+        ("A_EAC3", "E-AC-3"),
+        ("A_AC3", "AC-3"),
+        ("A_AC4", "AC-4"),
+        ("A_DTS/LOSSLESS", "DTS-HD"),
+        ("A_DTS", "DTS"),
+        ("A_TRUEHD", "TrueHD"),
+        ("A_MLP", "MLP"),
+        ("A_OPUS", "Opus"),
+        ("A_VORBIS", "Vorbis"),
+        ("A_FLAC", "FLAC"),
+        ("A_ALAC", "ALAC"),
+        ("A_MPEG/L3", "MP3"),
+        ("A_MPEG/L2", "MP2"),
+        ("A_PCM", "PCM"),
+        ("A_WAVPACK4", "WavPack"),
+        ("A_REAL", "RealAudio"),
+        ("S_TEXT/UTF8", "SRT"),
+        ("S_TEXT/ASS", "ASS"),
+        ("S_TEXT/SSA", "SSA"),
+        ("S_ASS", "ASS"),
+        ("S_SSA", "SSA"),
+        ("S_TEXT/WEBVTT", "WebVTT"),
+        ("D_WEBVTT", "WebVTT"),
+        ("S_HDMV/PGS", "PGS"),
+        ("S_VOBSUB", "VobSub"),
+        ("S_DVBSUB", "DVB"),
+    ];
+    if let Some((_, name)) = NAMES.iter().find(|(name, _)| starts(name)) {
+        return (*name).to_owned();
+    }
+    match codec {
+        // As in an AVI: what the picture's header has for its compression.
+        "V_MS/VFW/FOURCC" => tracks::of_code(setup.get(16..20).unwrap_or_default()),
+        "V_QUICKTIME" => tracks::of_code(setup.get(4..8).unwrap_or_default()),
+        "A_MS/ACM" => match setup.first_chunk().map(|tag| u16::from_le_bytes(*tag)) {
+            Some(0x50) => "MP2",
+            Some(0x55) => "MP3",
+            Some(0xff) => "AAC",
+            Some(0x160..=0x163) => "WMA",
+            Some(0x2000) => "AC-3",
+            Some(0x2001) => "DTS",
+            _ => "PCM",
+        }
+        .to_owned(),
+        // `V_`, `A_`, `S_`.
+        _ => codec.get(2..).unwrap_or(codec).to_owned(),
     }
 }
 
@@ -292,6 +433,93 @@ mod tests {
         assert_eq!(places, [(0.0, 550), (5.0, 9050)]);
     }
 
+    /// A list of tracks of every kind.
+    fn told_tracks() -> Vec<u8> {
+        let entry = |kind: u8, codec: &str, more: &[Vec<u8>]| {
+            let head = [element(TRACK_TYPE, &[kind]), element(CODEC_ID, codec.as_bytes())];
+            element(TRACK, &[head.concat(), more.concat()].concat())
+        };
+        let film = element(
+            VIDEO,
+            &[
+                element(WIDTH, &3840u16.to_be_bytes()),
+                element(HEIGHT, &2160u16.to_be_bytes()),
+                element(COLOUR, &[element(TRANSFER, &[16]), element(BITS, &[10])].concat()),
+            ]
+            .concat(),
+        );
+        let old = element(VIDEO, &[element(WIDTH, &[1, 0]), element(HEIGHT, &[200])].concat());
+        let sound = |channels: u8, rate: f32| {
+            let parts = [element(CHANNELS, &[channels]), element(SAMPLE_RATE, &rate.to_be_bytes())];
+            element(AUDIO, &parts.concat())
+        };
+        [
+            entry(1, "V_MPEGH/ISO/HEVC", &[film]),
+            entry(1, "V_MS/VFW/FOURCC", &[old, element(CODEC_PRIVATE, b"0123456789abcdefXVID")]),
+            entry(2, "A_DTS", &[sound(6, 48_000.0), element(LANGUAGE, b"jpn")]),
+            entry(
+                2,
+                "A_AAC/MPEG4/LC",
+                &[
+                    sound(2, 44_100.0),
+                    element(NAME, "评论音轨".as_bytes()),
+                    element(LANGUAGE, b"chi"),
+                    element(LANGUAGE_BCP47, b"zh-Hant"),
+                ],
+            ),
+            entry(17, "S_TEXT/ASS", &[element(LANGUAGE, b"und")]),
+            // Buttons, and one of no known kind.
+            entry(18, "B_VOBBTN", &[]),
+            element(TRACK, &[]),
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn tells_what_the_tracks_are() {
+        let mut info = Info::default();
+        info.read_tracks(&told_tracks());
+        let track = |format: &str, language: Option<&str>, title: Option<&str>, kind| Track {
+            format: format.to_owned(),
+            language: language.map(str::to_owned),
+            title: title.map(str::to_owned),
+            kind,
+        };
+        let picture = |width, height, bits, transfer| {
+            Kind::Picture(Picture { width, height, bits, transfer })
+        };
+        let sound = |channels, sample_rate| Kind::Sound(Sound { channels, sample_rate });
+        assert_eq!(
+            info.tracks,
+            [
+                track("H.265", None, None, picture(3840, 2160, Some(10), Some(16))),
+                track("Xvid", None, None, picture(256, 200, None, None)),
+                track("DTS", Some("jpn"), None, sound(6, 48_000)),
+                track("AAC", Some("zh-Hant"), Some("评论音轨"), sound(2, 44_100)),
+                track("ASS", None, None, Kind::Subtitle),
+            ]
+        );
+    }
+
+    #[test]
+    fn knows_formats_by_their_names() {
+        for (codec, name) in [
+            ("A_AC3/BSID9", "AC-3"),
+            ("A_DTS/LOSSLESS", "DTS-HD"),
+            ("A_EAC3", "E-AC-3"),
+            ("A_PCM/INT/LIT", "PCM"),
+            ("V_MPEG4/ISO/ASP", "MPEG-4"),
+            ("V_VP9", "VP9"),
+            ("V_VP90", "VP90"),
+            ("S_HDMV/PGS", "PGS"),
+            ("V_DIRAC", "DIRAC"),
+            ("", ""),
+        ] {
+            assert_eq!(format_of(codec, &[]), name, "{codec}");
+        }
+        assert_eq!(format_of("A_MS/ACM", &[0x01, 0x20, 2, 0]), "DTS");
+    }
+
     #[test]
     fn finds_the_cues_in_the_list_of_places() {
         let seek = |id: u32, at: u16| {
@@ -311,6 +539,20 @@ mod tests {
         let cues = [cue(0, 2, 500), cue(5000, 2, 9000)].concat();
         for len in 0..cues.len() {
             info().points(&cues[..len], 0);
+        }
+        let tracks = told_tracks();
+        for len in 0..tracks.len() {
+            Info::default().read_tracks(&tracks[..len]);
+        }
+        let mut dice = 1u64;
+        for _ in 0..4000 {
+            let mut damaged = tracks.clone();
+            for _ in 0..4 {
+                dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                let at = (dice >> 33) as usize % damaged.len();
+                damaged[at] = (dice >> 20) as u8;
+            }
+            Info::default().read_tracks(&damaged);
         }
         assert!(Head::read(&[]).is_none());
         assert!(Head::read(&[0]).is_none());

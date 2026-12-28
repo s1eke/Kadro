@@ -10,13 +10,11 @@ use nsh::{
 use nsh_core::prelude::*;
 
 use super::{Jni, class, context, text};
-use crate::facts::{Facts, Told};
+use crate::facts::{Film, Work};
 
 /// What the film at an address says of itself. It reads the film's beginning
 /// and its index.
-pub type Film = [Option<String>; 11];
-
-fn film(address: &str) -> Option<Film> {
+fn read(address: &str) -> Option<Film> {
     let told = with_env(|env| {
         let facts = class(env, "app.kadro.Facts")?;
         let address = env.new_string(address)?;
@@ -30,7 +28,7 @@ fn film(address: &str) -> Option<Film> {
 }
 
 /// What the player that shows `src` says. On the interface's thread.
-fn player(src: &str) -> Option<[Option<String>; 4]> {
+fn ask(src: &str) -> Option<Work> {
     let told = with_env(|env| {
         let activity = class(env, "com.longbridge.nsh.Permissions")?;
         let what = "()Landroid/app/Activity;";
@@ -62,32 +60,21 @@ fn texts<const N: usize>(
     Ok(Some(texts))
 }
 
-/// The facts about what a `Video` plays from `src`. The film itself is at
-/// `address`, and read once: `film` keeps what it said.
-pub async fn of(address: Option<String>, src: String, kept: &OnceFilm) -> Facts {
-    let film = match (kept.get(), address) {
-        (Some(film), _) => film.clone(),
-        (None, None) => None,
-        (None, Some(address)) => {
-            let film = blocking(move || film(&address)).await.ok().flatten();
-            kept.get_or_init(|| film).clone()
-        }
-    };
-    let playing = run_on_main_thread(move || player(&src)).await.ok().flatten();
-    let [mime, profile, width, height, frame_rate, transfer, sound, channels, samples, taken, hard] =
-        film.unwrap_or_default();
-    let [decoder, hardware, shown, lost] = playing.unwrap_or_default();
-    // What it would take, until the player says what it took.
-    let (decoder, hardware) = match decoder {
-        Some(decoder) => (Some(decoder), hardware),
-        None => (taken, hard),
-    };
-    Facts::from(Told {
-        picture: [mime, profile, width, height, frame_rate, transfer],
-        sound: [sound, channels, samples],
-        player: [decoder, hardware, shown, lost],
-    })
-}
-
 /// Where what a film said is kept.
 pub type OnceFilm = std::sync::OnceLock<Option<Film>>;
+
+/// What the system says of the film at `address`. It is read once: `kept`
+/// keeps what it said.
+pub async fn film(address: Option<String>, kept: &OnceFilm) -> Option<Film> {
+    if let Some(film) = kept.get() {
+        return film.clone();
+    }
+    let address = address?;
+    let film = blocking(move || read(&address)).await.ok().flatten();
+    kept.get_or_init(|| film).clone()
+}
+
+/// What the player that shows `src` says of its work, if it is one.
+pub async fn work(src: String) -> Option<Work> {
+    run_on_main_thread(move || ask(&src)).await.ok().flatten()
+}

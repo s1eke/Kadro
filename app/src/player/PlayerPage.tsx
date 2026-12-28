@@ -77,11 +77,23 @@ export function PlayerPage() {
     );
   });
 
+  // A picture that is missing is told where it would be.
+  const mute = computed(() => (session.failure() ? null : (session.lacking()?.sound ?? null)));
+  effect(() => {
+    const format = mute();
+    if (format) queueMicrotask(() => say(lines(t("player.unheard", { format }), plugins()), { bad: true }));
+  });
+
   const title = () => session.opened()?.media.title ?? session.item()?.title ?? "";
   const picture = computed(() => fitted(session.size() ?? { width: 16, height: 9 }, windowSize(), stage.filling()));
   const room = () => ({ left: 0, top: 0, ...windowSize() });
-  /** What of the lower edge the controls cover. */
-  const clear = () => (stage.shown() ? BOTTOM + safeArea().bottom + 12 : touch ? safeArea().bottom : 0);
+  /** How high the card is that says why there is no picture. */
+  const card = signal(0);
+  /** What of the lower edge the controls cover, or that card above them. */
+  const clear = () => {
+    if (unseen(session)) return above() + card() + 12;
+    return stage.shown() ? BOTTOM + safeArea().bottom + 12 : touch ? safeArea().bottom : 0;
+  };
 
   async function dropped(uris: readonly string[]) {
     const paths = pathsOf(uris);
@@ -125,6 +137,9 @@ export function PlayerPage() {
           <FilmFacts {...parts} />
         </If>
         <Centre {...parts} />
+        <If when={unseen(session)}>
+          {(format) => <Unseen {...parts} format={format()} onHeight={card.set} />}
+        </If>
         <If when={touch && !session.failure() && session.countdown() === null}>
           <ThumbControls {...parts} />
         </If>
@@ -139,6 +154,17 @@ export function PlayerPage() {
   );
 }
 
+/** Where a card over the controls stands. */
+const above = () => BOTTOM + safeArea().bottom + 24;
+
+/** Where missing decoders come from, on systems that have them as packages. */
+const plugins = () => (platform.os === "linux" ? t("error.plugins") : "");
+const lines = (...texts: string[]) => texts.filter(Boolean).join("\n");
+
+/** The format of a picture that is not to be seen while the film goes on. */
+const unseen = (session: Session) =>
+  session.failure() || session.countdown() !== null ? null : (session.lacking()?.picture ?? null);
+
 /** The picture, and until there is one what is known of it. */
 function Picture(props: { session: Session }) {
   const { session } = props;
@@ -146,6 +172,8 @@ function Picture(props: { session: Session }) {
     const item = session.item();
     return item ? stillOf(item.place, session.opened()?.media ?? item.media) : null;
   };
+  /** The film's own picture is there. */
+  const seen = () => session.rolling() && session.pictured() && !session.lacking()?.picture;
   return (
     <View sharedElement={session.item() ? keyOf(session.item()!.place) : undefined} class="absolute inset-0 bg-black">
       <Each of={session.opened() ? [session.opened()!] : []} key={(opened) => opened.src}>
@@ -169,9 +197,7 @@ function Picture(props: { session: Session }) {
           />
         )}
       </Each>
-      <View
-        class={`absolute inset-0 transition-opacity duration-200 ${session.rolling() ? "opacity-0" : "opacity-100"}`}
-      >
+      <View class={`absolute inset-0 transition-opacity duration-200 ${seen() ? "opacity-0" : "opacity-100"}`}>
         <Still
           src={still()}
           mark={markOf(session.item()?.title ?? "")}
@@ -206,6 +232,13 @@ function Centre(props: PlayerParts) {
     const { kind, path } = session.item()?.place ?? {};
     return kind === "url" && !server() && !readAddress(path!)?.username ? folderAt(path!) : null;
   };
+  /** What it would take to play it, when that is known to be missing. */
+  const undecoded = () => {
+    const { picture, sound } = session.lacking() ?? {};
+    const formats = [picture, sound].filter((format) => !!format);
+    if (formats.length === 0) return undefined;
+    return lines(t("error.undecoded", { format: formats.join(" + ") }), plugins());
+  };
   return (
     <>
       <If when={slow() && session.rolling()}>
@@ -218,7 +251,7 @@ function Centre(props: PlayerParts) {
       <If when={slow() && net()}>
         <View
           class={`pointer-events-none absolute inset-x-0 items-center ${session.rolling() ? "top-1/2 mt-12" : ""}`}
-          style={{ bottom: session.rolling() ? undefined : BOTTOM + safeArea().bottom + 24 }}
+          style={{ bottom: session.rolling() ? undefined : above() }}
         >
           <Text class="rounded-control bg-band px-2.5 py-1 text-label text-foreground">
             {net()?.trouble ? t("player.mending") : t("player.coming", { speed: pace(net()?.speed ?? 0) })}
@@ -229,7 +262,11 @@ function Centre(props: PlayerParts) {
       <If when={session.failure()}>
         {(code) => (
           <View class="absolute inset-0 justify-center bg-background">
-            <Failed error={{ code: code() === "unauthorized" && locked() ? "loginNeeded" : code() }} onRetry={session.retry}>
+            <Failed
+              error={{ code: code() === "unauthorized" && locked() ? "loginNeeded" : code() }}
+              note={code() === "unplayable" ? undecoded() : undefined}
+              onRetry={session.retry}
+            >
               <If when={code() === "unauthorized" || code() === "certificate" ? locked() : null}>
                 {(address) => (
                   <Button
@@ -265,7 +302,7 @@ function Countdown(props: PlayerParts & { left: number }) {
   return (
     <View class="absolute inset-0">
       <Leader mark={String(props.left)} sweeping class="absolute inset-0" />
-      <View class="absolute inset-x-0 items-center gap-3 px-6" style={{ bottom: BOTTOM + safeArea().bottom + 24 }}>
+      <View class="absolute inset-x-0 items-center gap-3 px-6" style={{ bottom: above() }}>
         <View class="max-w-full items-center gap-3 rounded-panel bg-film-frame px-5 py-3">
           <Text class="line-clamp-1 text-body text-foreground">
             {t("player.upNext", { title: following()?.title ?? "" })}
@@ -274,6 +311,34 @@ function Countdown(props: PlayerParts & { left: number }) {
             <Button kind="primary" icon="play" text={t("player.playNow")} onPress={session.play} />
             <Button text={t("player.stay")} onPress={session.stay} />
           </View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** Why there is nothing to see of a film that plays. */
+function Unseen(props: PlayerParts & { format: string; onHeight: (height: number) => void }) {
+  const { session } = props;
+  return (
+    <View class="pointer-events-box-none absolute inset-x-0 items-center px-6" style={{ bottom: above() }}>
+      <View
+        testID="unseen"
+        accessibilityLiveRegion="polite"
+        class="max-w-full items-center gap-3 rounded-panel bg-film-frame px-5 py-3"
+        onLayout={(event) => props.onHeight(event.bounds.size.height)}
+      >
+        <View class="max-w-96 items-center gap-1">
+          <Text class="text-center text-body text-foreground">{t("player.unseen", { format: props.format })}</Text>
+          <If when={plugins()}>
+            {(hint) => <Text class="text-center text-label text-muted-foreground">{hint()}</Text>}
+          </If>
+        </View>
+        <View class="flex-row gap-2">
+          <Button icon="refresh-cw" text={t("action.retry")} onPress={session.retry} />
+          <If when={following()}>
+            <Button text={t("command.next")} icon="skip-forward" onPress={() => jump(at() + 1)} />
+          </If>
         </View>
       </View>
     </View>

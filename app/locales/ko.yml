@@ -195,6 +195,8 @@ error:
   unavailable: 이 시스템에서는 할 수 없습니다.
   unplayable: 시스템 디코더로 재생할 수 없는 동영상입니다.
   unreachable: 서버에 연결할 수 없습니다. 주소와 네트워크를 확인하세요.
+  plugins: GStreamer의 libav 플러그인을 설치하면 재생할 수 있습니다.
+  undecoded: "이 기기는 %{format} 형식을 디코딩하지 못합니다."
 
 settings:
   about: 정보
@@ -347,6 +349,8 @@ player:
   volume: "음량 %{percent}%"
   volumeLabel: 음량
   whole: 전체 화면비 보기
+  unheard: "이 기기는 %{format} 형식을 디코딩하지 못해 소리가 나지 않습니다."
+  unseen: "이 기기는 %{format} 형식을 디코딩하지 못해 소리만 나옵니다."
 
 facts:
   ahead: "%{time} 앞까지"
@@ -364,3 +368,4 @@ facts:
   processor: 소프트웨어
   sound: 소리
   stereo: 스테레오
+  undecoded: 이 기기에서 디코딩할 수 없음

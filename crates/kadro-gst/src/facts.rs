@@ -2,7 +2,7 @@
 
 use gst::prelude::*;
 
-use crate::decoders;
+use crate::{decoders, streams::Lacking};
 
 /// The facts about a stream that plays.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -11,6 +11,11 @@ pub struct Facts {
     pub video: Option<Video>,
     /// The sound, once it is there.
     pub audio: Option<Audio>,
+    /// The name of its picture's format, when nothing here decodes that: it
+    /// plays without one, or not at all.
+    pub unseen: Option<String>,
+    /// The name of its sound's format, when nothing here decodes that.
+    pub unheard: Option<String>,
 }
 
 /// The facts about a stream's picture.
@@ -65,14 +70,27 @@ pub struct Audio {
     pub sample_rate: u32,
 }
 
-pub(crate) fn of(pipeline: &gst::Element, streams: &[gst::Stream], fell_back: bool) -> Facts {
+pub(crate) fn of(
+    pipeline: &gst::Element,
+    streams: &[gst::Stream],
+    lacking: &Lacking,
+    fell_back: bool,
+) -> Facts {
     let of_kind = |kind| {
         let stream = streams.iter().find(|stream| stream.stream_type().contains(kind))?;
         stream.caps()
     };
+    let (picture, sound) = (of_kind(gst::StreamType::VIDEO), of_kind(gst::StreamType::AUDIO));
+    // One that plays leaves nothing to say of another that does not.
+    let without = |stream: &Option<gst::Caps>, kinds: &[&str]| match stream {
+        Some(_) => None,
+        None => lacking.name(kinds),
+    };
     Facts {
-        video: video(pipeline, of_kind(gst::StreamType::VIDEO), fell_back),
-        audio: audio(pipeline, of_kind(gst::StreamType::AUDIO)),
+        unseen: without(&picture, &["video/", "image/"]),
+        unheard: without(&sound, &["audio/"]),
+        video: video(pipeline, picture, fell_back),
+        audio: audio(pipeline, sound),
     }
 }
 
@@ -154,14 +172,28 @@ fn info_of(caps: &gst::Caps) -> Option<gst_video::VideoInfo> {
 }
 
 /// A format by the name people know: GStreamer has longer ones for some.
-fn name_of(caps: &gst::Caps) -> String {
+pub(crate) fn name_of(caps: &gst::Caps) -> String {
     let name = gst_pbutils::pb_utils_get_codec_description(caps);
     match name.as_str() {
+        "MPEG-1 Layer 2 (MP2)" => "MP2",
         "MPEG-1 Layer 3 (MP3)" => "MP3",
-        "MPEG-4 AAC" => "AAC",
+        "MPEG-2 AAC" | "MPEG-4 AAC" => "AAC",
+        "AC-3 (ATSC A/52)" => "AC-3",
+        "E-AC-3 (ATSC A/52B)" => "E-AC-3",
+        "Dolby TrueHD" => "TrueHD",
         "Free Lossless Audio Codec (FLAC)" => "FLAC",
-        // "ITU H.264" for some files, "H.264" for others.
-        name => name.strip_prefix("ITU ").unwrap_or(name),
+        "Apple Lossless Audio (ALAC)" => "ALAC",
+        "Apple ProRes" => "ProRes",
+        "ITU H.26n" => "H.263",
+        // With the kind of samples in between.
+        name if name.starts_with("Raw ") && name.ends_with(" audio") => "PCM",
+        name if name.starts_with("MPEG-") => return name.replace(" Video", ""),
+        name => match name.split_once('/') {
+            // It has none: that is the caps' own.
+            Some(("audio" | "video", name)) => return name.trim_start_matches("x-").to_uppercase(),
+            // "ITU H.264" for some files, "H.264" for others.
+            _ => name.strip_prefix("ITU ").unwrap_or(name),
+        },
     }
     .to_owned()
 }
@@ -195,5 +227,13 @@ mod tests {
         assert_eq!(name("audio/mpeg, mpegversion=4, stream-format=raw"), "AAC");
         assert_eq!(name("audio/mpeg, mpegversion=1, layer=3"), "MP3");
         assert_eq!(name("audio/x-flac"), "FLAC");
+        assert_eq!(name("audio/x-dts"), "DTS");
+        assert_eq!(name("audio/x-ac3"), "AC-3");
+        assert_eq!(name("audio/x-raw, format=S16LE"), "PCM");
+        assert_eq!(name("audio/x-mlp"), "MLP");
+        assert_eq!(
+            name("video/mpeg, mpegversion=2, systemstream=false, profile=main"),
+            "MPEG-2 (Main Profile)"
+        );
     }
 }

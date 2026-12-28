@@ -1,6 +1,6 @@
 // One video playing: where it stands, and what can be done to it. NSH's
 // `Video` plays it; the page shows what is told here.
-import { type Held, Library, type Opened, Player, type Progress, System } from "kadro-native";
+import { type Held, type Lacks, Library, type Opened, Player, type Progress, System } from "kadro-native";
 import { batch, cleanup, computed, effect, lifecycle, platform, signal, untracked, type VideoRef } from "nsh";
 import { touch } from "../nav";
 import { known } from "../store/actions";
@@ -27,6 +27,10 @@ const COUNTDOWN = 3;
 /** Frames a second, where the video does not say. */
 const USUAL_FRAMES = 24;
 
+/** After how many seconds of playing it is asked what is missing, and how often from then on. */
+const LOOKED = [3, 6];
+const LOOKS = 10;
+
 export type Session = ReturnType<typeof createSession>;
 
 /** Plays what `turn` calls for, until `shown` says that the page goes. */
@@ -48,6 +52,10 @@ export function createSession(shown: () => boolean) {
   const held = signal(false);
   /** The code of why it does not play. */
   const failure = signal<string | null>(null);
+  /** Its formats that this device cannot play: it plays on without, or failed for that. */
+  const lacking = signal<Lacks | null>(null);
+  /** There is a picture in it. */
+  const pictured = signal(true);
   /** How it comes in, when it is not from this device. */
   const net = signal<Progress | null>(null);
   /** What is to pause until there is enough to go on, where the player cannot tell. */
@@ -90,6 +98,8 @@ export function createSession(shown: () => boolean) {
   let last = { time: -1, times: 0 };
   let start = 0;
   let frames = USUAL_FRAMES;
+  /** Seconds it has played. */
+  let played = 0;
 
   const tell = (now: number) => {
     told = { time: now, at: performance.now() };
@@ -130,6 +140,7 @@ export function createSession(shown: () => boolean) {
     }
     leave();
     frames = USUAL_FRAMES;
+    played = 0;
     start = from ?? (settings.resume() ? (next.media?.resume ?? 0) : 0);
     batch(() => {
       item.set(next);
@@ -140,6 +151,8 @@ export function createSession(shown: () => boolean) {
       buffering.set(false);
       still.set(false);
       failure.set(null);
+      lacking.set(null);
+      pictured.set(true);
       net.set(null);
       loop.set(null);
       scrub.set(null);
@@ -223,11 +236,25 @@ export function createSession(shown: () => boolean) {
       buffering.set(false);
       if (Number.isFinite(event.duration) && event.duration > 0) duration.set(event.duration);
       if (event.size.width > 0 && event.size.height > 0) size.set(event.size);
+      else pictured.set(false);
     });
     if (event.size.width > 0) {
       void Library.savePictureSize(now.media.id, event.size.width, event.size.height).catch(() => {});
     }
     tellCore();
+    // Kadro's own backend knows as soon as it has opened it.
+    if (speedIsOurs) void look(now);
+  }
+
+  /** What this device cannot play of it: the system's players leave that out without a word. */
+  async function lacksOf(video: Opened): Promise<Lacks | null> {
+    const lacks = await Player.lacks(video.id, video.src).catch(() => null);
+    return lacks?.picture || lacks?.sound ? lacks : null;
+  }
+
+  async function look(video: Opened) {
+    const lacks = await lacksOf(video);
+    if (opened() === video && !failure()) lacking.set(lacks);
   }
 
   function onProgress(event: { currentTime: number; duration: number }) {
@@ -266,7 +293,7 @@ export function createSession(shown: () => boolean) {
     if (settings.playNext() && following()) count(COUNTDOWN);
   }
 
-  function onError() {
+  async function onError() {
     const now = opened();
     if (!now) return;
     const broken = now.cached ? Player.progress(now.id, time())?.failed : null;
@@ -275,7 +302,14 @@ export function createSession(shown: () => boolean) {
       opened.set({ ...now, src: now.spare, spare: null });
       return;
     }
-    failure.set(broken ?? "unplayable");
+    // What it would take is said with it, if that is known soon.
+    const soon = new Promise<null>((done) => setTimeout(() => done(null), 1000));
+    const lacks = broken ? null : await Promise.race([lacksOf(now), soon]);
+    if (opened() !== now) return;
+    batch(() => {
+      lacking.set(lacks);
+      failure.set(broken ?? "unplayable");
+    });
   }
 
   // The part that repeats. Reports come four times a second: the last stretch is timed.
@@ -330,6 +364,10 @@ export function createSession(shown: () => boolean) {
   };
   every(1000, () => {
     if (loaded()) tellCore();
+    // Out of sight, there is no picture for want of a screen.
+    if (!running() || lifecycle() !== "active") return;
+    played += 1;
+    if (LOOKED.includes(played) || played % LOOKS === 0) void look(opened()!);
   });
   every(10_000, () => {
     if (running()) keep();
@@ -562,7 +600,8 @@ export function createSession(shown: () => boolean) {
   }
 
   return {
-    item, opened, playing, loaded, rolling, ended, time, duration, size, rate, held, speed, failure, net, loop,
+    item, opened, playing, loaded, rolling, ended, time, duration, size, rate, held, speed, failure, lacking, pictured,
+    net, loop,
     scrub, subtitle, delay, countdown, resumed, remote, paused, waiting, running, now,
     attach, onLoad, onProgress, onEnd, onError, onBuffer: (on: boolean) => buffering.set(on),
     seek, seekBy, play, pause, toggle, setRate, hold, step, scrubTo, scrubEnd, landing, loopFrom, loopTo, setSubtitle, setDelay,

@@ -29,9 +29,16 @@ export function Empty(props: { mark: string; title: string; note?: string; child
 }
 
 /** It did not work: why, and once more. */
-export function Failed(props: { error: unknown; title?: string; onRetry?: () => void; children?: JSX.Element }) {
+export function Failed(props: {
+  error: unknown;
+  title?: string;
+  /** More to the point than what is said of the error. */
+  note?: string;
+  onRetry?: () => void;
+  children?: JSX.Element;
+}) {
   return (
-    <Empty mark="!" title={props.title ?? t("state.failed")} note={explain(props.error)}>
+    <Empty mark="!" title={props.title ?? t("state.failed")} note={props.note ?? explain(props.error)}>
       <If when={props.onRetry}>
         <Button icon="refresh-cw" text={t("action.retry")} onPress={() => props.onRetry?.()} />
       </If>

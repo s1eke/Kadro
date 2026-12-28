@@ -7,12 +7,13 @@
 //!
 //! For other containers, bytes and time are taken to go hand in hand.
 //!
-//! The same readers tell how long the files of a folder are, without a
-//! decoder: [`length_of`].
+//! The same readers tell what a file is made of ([`tracks`]), and how long the
+//! files of a folder are, without a decoder: [`length_of`].
 
 mod avi;
 mod mkv;
 mod mp4;
+pub mod tracks;
 
 use std::{
     fs::File,
@@ -24,6 +25,17 @@ use std::{
 };
 
 use crate::{Error, Result, Role, Session};
+pub use tracks::Track;
+
+/// What a file says of itself, near its start or its end.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Contents {
+    /// `None` when it has none that is any good.
+    pub index: Option<Index>,
+    /// Frames a second.
+    pub frame_rate: Option<f64>,
+    pub tracks: Vec<Track>,
+}
 
 /// Moments a player can start from, and where they are in the file.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,8 +43,6 @@ pub struct Index {
     /// In seconds.
     pub duration: f64,
     pub size: u64,
-    /// Frames a second, when the container says.
-    pub frame_rate: Option<f64>,
     /// Both rise from one to the next.
     points: Vec<Point>,
 }
@@ -50,36 +60,44 @@ struct Found {
     duration: Option<f64>,
     frame_rate: Option<f64>,
     points: Vec<Point>,
+    tracks: Vec<Track>,
 }
 
 /// An index larger than this is not worth reading ahead of the player.
 const LARGEST: u64 = 64 * 1024 * 1024;
 
-impl Index {
-    /// Reads the index of the file `session` has open. `None` when the
-    /// container has none Kadro understands.
-    pub async fn read(session: &Session) -> Result<Option<Index>> {
-        Index::from(&Source::Stream(session)).await
+impl Contents {
+    /// Reads what the file `session` has open says. It is nothing when the
+    /// container is none Kadro understands.
+    pub async fn read(session: &Session) -> Result<Self> {
+        Contents::from(&Source::Stream(session)).await
     }
 
-    /// Reads the index of a file on this device.
-    pub fn of_file(path: &Path) -> Option<Index> {
-        at_once(Index::from(&Source::file(path).ok()?)).ok()?
+    /// The same of a file on this device.
+    pub fn of_file(path: &Path) -> io::Result<Self> {
+        at_once(Contents::from(&Source::file(path)?)).map_err(io::Error::other)
     }
 
-    async fn from(source: &Source<'_>) -> Result<Option<Index>> {
+    async fn from(source: &Source<'_>) -> Result<Self> {
         let found = match Container::of(source).await? {
             Some(Container::Mp4) => mp4::read(source).await?,
             Some(Container::Mkv) => mkv::read(source).await?,
-            _ => return Ok(None),
+            _ => None,
         };
-        Ok(found.and_then(|found| Index::new(found, source.size())))
+        let found = found.unwrap_or_default();
+        Ok(Contents {
+            index: Index::new(found.duration, found.points, source.size()),
+            frame_rate: found.frame_rate.filter(|rate| (1.0..1000.0).contains(rate)),
+            tracks: found.tracks,
+        })
     }
+}
 
-    fn new(found: Found, size: u64) -> Option<Self> {
-        let duration = found.duration.filter(|d| d.is_finite() && *d > 0.0)?;
-        let mut points: Vec<Point> = Vec::with_capacity(found.points.len());
-        for point in found.points {
+impl Index {
+    fn new(duration: Option<f64>, found: Vec<Point>, size: u64) -> Option<Self> {
+        let duration = duration.filter(|d| d.is_finite() && *d > 0.0)?;
+        let mut points: Vec<Point> = Vec::with_capacity(found.len());
+        for point in found {
             // What goes backwards, or lies outside, is not to be relied on.
             let rises = points
                 .last()
@@ -91,7 +109,6 @@ impl Index {
         (!points.is_empty()).then_some(Index {
             duration,
             size,
-            frame_rate: found.frame_rate.filter(|r| (1.0..1000.0).contains(r)),
             points,
         })
     }
@@ -102,7 +119,6 @@ impl Index {
         Index {
             duration: duration.max(0.001),
             size,
-            frame_rate: None,
             points: vec![Point { time: 0.0, pos: 0 }],
         }
     }
@@ -320,20 +336,16 @@ mod tests {
 
     fn index() -> Index {
         let point = |time, pos| Point { time, pos };
-        let found = Found {
-            duration: Some(100.0),
-            frame_rate: Some(25.0),
-            points: vec![
-                point(0.0, 100),
-                point(10.0, 1100),
-                // Two that make no sense.
-                point(9.0, 1200),
-                point(12.0, 900),
-                point(20.0, 5100),
-                point(60.0, 6100),
-            ],
-        };
-        Index::new(found, 10_100).unwrap()
+        let found = vec![
+            point(0.0, 100),
+            point(10.0, 1100),
+            // Two that make no sense.
+            point(9.0, 1200),
+            point(12.0, 900),
+            point(20.0, 5100),
+            point(60.0, 6100),
+        ];
+        Index::new(Some(100.0), found, 10_100).unwrap()
     }
 
     #[test]

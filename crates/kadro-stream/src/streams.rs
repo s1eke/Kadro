@@ -19,7 +19,8 @@ use tokio::{
 };
 
 use crate::{
-    Config, Descriptor, Disk, Error, Goal, HttpFile, Index, Opening, Pace, Result, Role, Session,
+    Config, Contents, Descriptor, Disk, Error, Goal, HttpFile, Index, Opening, Pace, Result, Role,
+    Session,
     descriptor::{BEYOND, GULP, start},
     server::{Address, Server},
     source::{FileInfo, RemoteFile},
@@ -67,9 +68,8 @@ struct Stream {
     begun: AtomicBool,
     /// How fast it is played.
     rate: Mutex<f64>,
-    /// From the file itself.
-    /// `None` in it: the file has none.
-    index: SetOnce<Option<Index>>,
+    /// What the file says of itself, once that was read.
+    contents: SetOnce<Contents>,
     /// Made up from the length the player tells, while there is no other.
     even: Mutex<Option<Index>>,
 }
@@ -177,7 +177,7 @@ impl Streams {
                 let address = self.server.serve(session.clone(), &shown);
                 let url = address.url.clone();
                 let ready = self.add(Some(address), Some(session), url, name, &info);
-                self.read_index(ready.id);
+                self.read_contents(ready.id);
                 ready
             }
             Opening::Sequential(info) => {
@@ -214,15 +214,16 @@ impl Streams {
             turns: AtomicU32::new(0),
             begun: AtomicBool::new(false),
             rate: Mutex::new(1.0),
-            index: SetOnce::new(),
+            contents: SetOnce::new(),
             even: Mutex::default(),
         };
         self.open.lock().unwrap().insert(id, Arc::new(stream));
         ready
     }
 
-    /// Reads the file's index next to the player, who needs the same bytes.
-    fn read_index(&self, id: u32) {
+    /// Reads what the file says of itself next to the player, who needs the
+    /// same bytes.
+    fn read_contents(&self, id: u32) {
         let Some(stream) = self.stream(id) else {
             return;
         };
@@ -230,13 +231,13 @@ impl Streams {
             let Some(session) = &stream.session else {
                 return;
             };
-            let index = Index::read(session).await.unwrap_or_else(|error| {
+            let contents = Contents::read(session).await.unwrap_or_else(|error| {
                 if error != Error::Closed {
                     log::debug!("the index was not read: {error}");
                 }
-                None
+                Contents::default()
             });
-            let _ = stream.index.set(index);
+            let _ = stream.contents.set(contents);
         });
     }
 
@@ -295,9 +296,9 @@ impl Streams {
         };
         self.runtime.spawn(async move {
             let still = || stream.turns.load(Ordering::Relaxed) == turn;
-            if stream.index.get().is_none() {
-                // Only that tells where in the file it goes.
-                stream.index.wait().await;
+            if stream.contents.get().is_none() {
+                // Only its index tells where in the file it goes.
+                stream.contents.wait().await;
                 if still() {
                     stream.go(time);
                 }
@@ -343,8 +344,8 @@ impl Streams {
         let Some(stream) = self.stream(id) else {
             return time;
         };
-        let index = timeout(INDEX_FOR, stream.index.wait()).await;
-        let Some((session, Ok(Some(index)))) = stream.session.as_ref().zip(Some(index)) else {
+        let _ = timeout(INDEX_FOR, stream.contents.wait()).await;
+        let Some((session, index)) = stream.session.as_ref().zip(stream.exact()) else {
             return time;
         };
         let before = index.point(time).time + EDGE;
@@ -405,13 +406,13 @@ impl Streams {
         Some(stream.address.as_ref()?.look())
     }
 
-    /// Frames a second, when the file's index says so. It waits until the
-    /// index was read.
-    pub async fn frame_rate(&self, id: u32) -> Option<f64> {
+    /// What the file says of itself. It waits until that was read. `None` for
+    /// a stream that cannot be read next to its player.
+    pub async fn contents(&self, id: u32) -> Option<Contents> {
         let stream = self.stream(id)?;
         stream.session.as_ref()?;
         // Closing the stream ends the reading, too.
-        stream.index.wait().await.as_ref()?.frame_rate
+        Some(stream.contents.wait().await.clone())
     }
 
     /// Ends a stream. What it fetched stays in the cache.
@@ -431,7 +432,7 @@ impl Streams {
 impl Stream {
     /// The index the file itself has.
     fn exact(&self) -> Option<&Index> {
-        self.index.get()?.as_ref()
+        self.contents.get()?.index.as_ref()
     }
 
     fn go(&self, time: f64) {

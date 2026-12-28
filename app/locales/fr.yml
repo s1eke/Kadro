@@ -195,6 +195,8 @@ error:
   unavailable: Ce système ne le permet pas.
   unplayable: Les décodeurs du système ne peuvent pas lire cette vidéo.
   unreachable: Le serveur est injoignable. Vérifiez l’adresse et le réseau.
+  plugins: Le module libav de GStreamer permet de le lire.
+  undecoded: "Cet appareil ne sait pas décoder %{format}."
 
 settings:
   about: À propos
@@ -347,6 +349,8 @@ player:
   volume: "Volume %{percent} %"
   volumeLabel: Volume
   whole: Image entière
+  unheard: "Cet appareil ne sait pas décoder %{format}, il n’y a pas de son."
+  unseen: "Cet appareil ne sait pas décoder %{format}, il n’y a que le son."
 
 facts:
   ahead: "%{time} d’avance"
@@ -364,3 +368,4 @@ facts:
   processor: Logiciel
   sound: Son
   stereo: Stéréo
+  undecoded: Cet appareil ne sait pas le décoder

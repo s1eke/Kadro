@@ -65,6 +65,8 @@ export function FilmFacts(props: PlayerParts) {
     const net = session.opened()?.cached ? session.net() : null;
     const place = session.item()?.place;
     const range = picture?.range === "pq" ? "HDR10" : picture?.range === "hlg" ? "HLG" : null;
+    const lacks = session.lacking();
+    const format = picture?.codec ?? lacks?.picture;
     const rate = size && session.duration() > 0 ? (size * 8) / session.duration() : 0;
     const able = net?.fastest;
     const all: (Fact | false | null | undefined)[] = [
@@ -72,19 +74,26 @@ export function FilmFacts(props: PlayerParts) {
         name: "facts.picture",
         text: joined(`${seen.width} × ${seen.height}`, !!now?.frameRate && `${count(now.frameRate, 2)} fps`),
       },
-      picture && { name: "facts.format", text: joined(picture.codec, `${picture.bits} bit`, range) },
-      picture?.hardware != null && {
+      !!format && {
+        name: "facts.format",
+        text: joined(format, picture?.bits != null && `${picture.bits} bit`, range),
+        note: lacks?.picture && t("facts.undecoded"),
+      },
+      picture?.hardware != null && !lacks?.picture && {
         name: "facts.decoding",
         text: joined(t(picture.hardware ? "facts.card" : "facts.processor"), picture.decoder),
         note: picture.fellBack && t("facts.fellBack"),
       },
-      picture?.lost != null && {
+      picture?.lost != null && !lacks?.picture && {
         name: "facts.lost",
         text: `${count(picture.lost)} / ${count((picture.shown ?? 0) + picture.lost)}`,
       },
-      sound && {
+      (!!sound || !!lacks?.sound) && {
         name: "facts.sound",
-        text: joined(sound.codec, channels(sound.channels), `${count(sound.sampleRate / 1000, 1)} kHz`),
+        text: sound
+          ? joined(sound.codec, channels(sound.channels), `${count(sound.sampleRate / 1000, 1)} kHz`)
+          : lacks!.sound!,
+        note: lacks?.sound && t("facts.undecoded"),
       },
       !!size && { name: "facts.file", text: joined(bytes(size), rate > 0 && `${count(rate / 1e6, 1)} Mbit/s`) },
       net && {

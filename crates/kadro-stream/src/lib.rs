@@ -17,7 +17,7 @@
 //! - [`session`]: one open file, its blocks, readers and requests.
 //! - [`server`]: the loopback server players read from.
 //! - [`descriptor`]: the same as a file, for players that take one.
-//! - [`index`]: which byte a moment of the video is at.
+//! - [`index`]: what the video is made of, and which byte a moment of it is at.
 //! - [`webdav`]: browsing a WebDAV server.
 //! - [`streams`]: all of it together, as the app uses it.
 
@@ -42,7 +42,7 @@ pub use descriptor::Descriptor;
 pub use disk::Disk;
 pub use error::{Error, Result};
 pub use http::{Access, Http, HttpFile, parse_address};
-pub use index::Index;
+pub use index::{Contents, Index};
 pub use session::{Config, Goal, Opening, Pace, Role, Session, Status};
 pub use streams::{Playing, Progress, Ready, Streams};
 pub use webdav::{Dav, Entry};

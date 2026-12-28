@@ -1,6 +1,9 @@
 //! The index of MP4 and QuickTime files (ISO/IEC 14496-12).
 
-use super::{Cursor, Found, LARGEST, Point, Source};
+use super::{
+    Cursor, Found, LARGEST, Point, Source,
+    tracks::{self, Kind, Picture, Sound},
+};
 use crate::Result;
 
 /// Boxes at the top of a file. More than a few means fragments.
@@ -34,8 +37,8 @@ pub async fn read(source: &Source<'_>) -> Result<Option<Found>> {
                     let known = segments.unwrap_or_default();
                     return Ok(Some(Found {
                         duration: Some(duration),
-                        frame_rate: known.frame_rate,
                         points,
+                        ..known
                     }));
                 }
             }
@@ -102,20 +105,25 @@ fn movie(moov: &[u8]) -> Option<Found> {
     let duration = duration.map(|(scale, length)| length as f64 / f64::from(scale));
     let mut video = None;
     let mut others = Vec::new();
-    for (kind, trak) in boxes(moov) {
-        if &kind != b"trak" {
-            continue;
-        }
-        let handler = find(trak, &[b"mdia", b"hdlr"]).and_then(|h| h.get(8..12));
-        match handler {
+    let traks = || boxes(moov).filter(|(kind, _)| kind == b"trak").map(|(_, trak)| trak);
+    for trak in traks() {
+        match handler(trak) {
             Some(b"vide") if video.is_none() => video = Track::read(trak),
             Some(b"soun") => others.extend(Track::read(trak)),
             _ => {}
         }
     }
+    // The names of chapters are a track like subtitles, which others name.
+    let chapters: Vec<u32> = traks()
+        .filter_map(|trak| find(trak, &[b"tref", b"chap"]))
+        .flat_map(|ids| ids.as_chunks().0.iter().map(|id| u32::from_be_bytes(*id)))
+        .collect();
+    let named = |trak: &&[u8]| number_of(trak).is_none_or(|number| !chapters.contains(&number));
+    let tracks = traks().filter(named).filter_map(describe).collect();
     let Some(video) = video else {
         return Some(Found {
             duration,
+            tracks,
             ..Found::default()
         });
     };
@@ -127,6 +135,141 @@ fn movie(moov: &[u8]) -> Option<Found> {
         duration,
         frame_rate: video.frame_rate(),
         points,
+        tracks,
+    })
+}
+
+/// What a track is for: `vide`, `soun`.
+fn handler(trak: &[u8]) -> Option<&[u8; 4]> {
+    find(trak, &[b"mdia", b"hdlr"])?.get(8..)?.first_chunk()
+}
+
+/// The number a track goes by.
+fn number_of(trak: &[u8]) -> Option<u32> {
+    let mut cursor = Cursor(find(trak, &[b"tkhd"])?);
+    let long = cursor.u32()? >> 24 == 1;
+    cursor.take(if long { 16 } else { 8 })?;
+    cursor.u32()
+}
+
+/// What a track's boxes say of it.
+fn describe(trak: &[u8]) -> Option<tracks::Track> {
+    let media = find(trak, &[b"mdia"])?;
+    // A version, how many there are, and the first of them.
+    let samples = find(media, &[b"minf", b"stbl", b"stsd"])?.get(8..)?;
+    let (code, entry) = boxes(samples).next()?;
+    let mut format = tracks::of_code(&code);
+    let kind = match handler(trak)? {
+        b"vide" => {
+            let mut size = Cursor(entry.get(24..)?);
+            let (width, height) = (size.number(2)? as u32, size.number(2)? as u32);
+            let parts = entry.get(78..).unwrap_or_default();
+            if let Some(known) = find(parts, &[b"esds"]).and_then(of_descriptor) {
+                format = known.to_owned();
+            }
+            let setups: [&[u8; 4]; 3] = [b"avcC", b"hvcC", b"av1C"];
+            let setup = setups.iter().find_map(|kind| find(parts, &[kind]));
+            // Its kind, the primaries, how values become light.
+            let colour = find(parts, &[b"colr"]).filter(|colour| colour.starts_with(b"ncl"));
+            let transfer = colour.and_then(|colour| Cursor(colour.get(6..)?).number(2));
+            Kind::Picture(Picture {
+                width,
+                height,
+                bits: setup.and_then(|setup| tracks::bits(&format, setup)),
+                transfer: transfer.map(|transfer| transfer as u32),
+            })
+        }
+        b"soun" => {
+            let number = |at: usize, len: usize| Cursor(entry.get(at..)?).number(len);
+            // QuickTime has longer ones.
+            let version = number(8, 2)?;
+            let start = [28, 44, 64].get(version as usize).copied().unwrap_or(28);
+            let parts = entry.get(start..).unwrap_or_default();
+            let known = find(parts, &[b"esds"]).or_else(|| find(parts, &[b"wave", b"esds"]));
+            if let Some(known) = known.and_then(of_descriptor) {
+                format = known.to_owned();
+            }
+            Kind::Sound(match version {
+                2 => Sound {
+                    channels: number(40, 4)? as u32,
+                    sample_rate: f64::from_bits(number(32, 8)?) as u32,
+                },
+                _ => Sound {
+                    channels: number(16, 2)? as u32,
+                    sample_rate: number(24, 2)? as u32,
+                },
+            })
+        }
+        b"sbtl" | b"subt" | b"text" => Kind::Subtitle,
+        _ => return None,
+    };
+    Some(tracks::Track {
+        format,
+        language: language(media),
+        title: find(trak, &[b"udta", b"name"]).and_then(|name| {
+            let name = String::from_utf8_lossy(name);
+            let name = name.trim_matches(|c: char| c == '\0' || c.is_whitespace());
+            (!name.is_empty()).then(|| name.to_owned())
+        }),
+        kind,
+    })
+}
+
+/// The language a track's media has.
+fn language(media: &[u8]) -> Option<String> {
+    if let Some(tag) = find(media, &[b"elng"]) {
+        return tracks::language(std::str::from_utf8(tag.get(4..)?).ok()?);
+    }
+    let times = find(media, &[b"mdhd"])?;
+    let at = if *times.first()? == 1 { 32 } else { 20 };
+    let packed = Cursor(times.get(at..)?).number(2)?;
+    // Three letters of five bits. QuickTime also has numbers for languages.
+    let letters = [10, 5, 0].map(|shift| (packed >> shift) as u8 & 0x1f);
+    if letters.iter().any(|letter| !(1..=26).contains(letter)) {
+        return None;
+    }
+    tracks::language(&letters.map(|letter| char::from(letter + 0x60)).iter().collect::<String>())
+}
+
+/// What an `mp4a` or `mp4v` really is, by the type in its `esds` box.
+fn of_descriptor(esds: &[u8]) -> Option<&'static str> {
+    /// Goes into the descriptor `tag`, past its length of up to four bytes.
+    fn enter(cursor: &mut Cursor, tag: u64) -> Option<()> {
+        (cursor.number(1)? == tag).then_some(())?;
+        while cursor.number(1)? & 0x80 != 0 {}
+        Some(())
+    }
+    let mut cursor = Cursor(esds.get(4..)?);
+    enter(&mut cursor, 3)?;
+    cursor.take(2)?;
+    let more = cursor.number(1)?;
+    if more & 0x80 != 0 {
+        cursor.take(2)?;
+    }
+    if more & 0x40 != 0 {
+        let len = cursor.number(1)?;
+        cursor.take(len as usize)?;
+    }
+    if more & 0x20 != 0 {
+        cursor.take(2)?;
+    }
+    enter(&mut cursor, 4)?;
+    Some(match cursor.number(1)? {
+        0x20 => "MPEG-4",
+        0x21 => "H.264",
+        0x23 => "H.265",
+        0x60..=0x65 => "MPEG-2",
+        0x6a => "MPEG-1",
+        0x6c => "Motion JPEG",
+        0x40 | 0x66..=0x68 => "AAC",
+        0x69 | 0x6b => "MP3",
+        0xa5 => "AC-3",
+        0xa6 => "E-AC-3",
+        0xa9 => "DTS",
+        0xaa..=0xac => "DTS-HD",
+        0xad => "Opus",
+        0xdd => "Vorbis",
+        _ => return None,
     })
 }
 
@@ -423,14 +566,77 @@ mod tests {
         );
     }
 
+    /// A track of `kind` whose samples are `code`, with `entry` in it.
+    fn told(kind: &[u8; 4], number: u32, code: &[u8; 4], entry: &[&[u8]], more: &[&[u8]]) -> Vec<u8> {
+        let tkhd = atom(b"tkhd", &[&numbers(&[0, 0, 0, number])]);
+        // Japanese: `jpn` in letters of five bits.
+        let mdhd = atom(b"mdhd", &[&numbers(&[0, 0, 0, 1000, 1000, 0x2a0e_0000])]);
+        let hdlr = atom(b"hdlr", &[&numbers(&[0, 0]), kind, &[0; 12]]);
+        let stsd = atom(b"stsd", &[&numbers(&[0, 1]), &atom(code, entry)]);
+        let minf = atom(b"minf", &[&atom(b"stbl", &[&stsd])]);
+        let mdia = atom(b"mdia", &[&mdhd, &hdlr, &minf]);
+        atom(b"trak", &[&tkhd, &mdia, &more.concat()])
+    }
+
+    /// Tracks of every kind, as MP4 and QuickTime describe them.
+    fn told_movie() -> Vec<u8> {
+        let size = [&[0; 24][..], &[0x0f, 0, 0x08, 0x70], &[0; 50]].concat();
+        let mut setup = [0; 23];
+        setup[17] = 0xfa;
+        let colour = atom(b"colr", &[b"nclx", &[0, 9, 0, 16, 0, 9, 0x80]]);
+        let chapters = atom(b"tref", &[&atom(b"chap", &[&numbers(&[5])])]);
+        let sound = |channels: u8| [&[0; 16][..], &[0, channels], &[0; 6], &[0xbb, 0x80, 0, 0]].concat();
+        // An object of type 0x69 with lengths in one byte and in four.
+        let esds = atom(b"esds", &[&[0, 0, 0, 0, 3, 25, 0, 1, 0, 4, 0x80, 0x80, 0x80, 17, 0x69]]);
+        let name = atom(b"udta", &[&atom(b"name", &["导演评论".as_bytes()])]);
+        let long = [
+            &[0, 0, 0, 0, 0, 0, 0, 1, 0, 2][..],
+            &[0; 22],
+            &96_000f64.to_bits().to_be_bytes(),
+            &8u32.to_be_bytes(),
+            &[0; 20],
+        ]
+        .concat();
+        [
+            told(b"vide", 1, b"hvc1", &[&size, &atom(b"hvcC", &[&setup]), &colour], &[&chapters]),
+            told(b"soun", 2, b"mp4a", &[&sound(2), &esds], &[&name]),
+            told(b"soun", 3, b"dtsc", &[&sound(6)], &[]),
+            told(b"soun", 4, b"lpcm", &[&long], &[]),
+            told(b"text", 5, b"text", &[], &[]),
+            told(b"sbtl", 6, b"tx3g", &[], &[]),
+            told(b"tmcd", 7, b"tmcd", &[], &[]),
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn tells_what_the_tracks_are() {
+        let tracks = movie(&told_movie()).unwrap().tracks;
+        let told: Vec<_> = tracks.iter().map(|track| (track.format.as_str(), &track.kind)).collect();
+        let picture = Picture { width: 3840, height: 2160, bits: Some(10), transfer: Some(16) };
+        let sound = |channels, sample_rate| Kind::Sound(Sound { channels, sample_rate });
+        assert_eq!(
+            told,
+            [
+                ("H.265", &Kind::Picture(picture)),
+                ("MP3", &sound(2, 48_000)),
+                ("DTS", &sound(6, 48_000)),
+                ("PCM", &sound(8, 96_000)),
+                ("Text", &Kind::Subtitle),
+            ]
+        );
+        assert_eq!(tracks[1].title.as_deref(), Some("导演评论"));
+        assert!(tracks.iter().all(|track| track.language.as_deref() == Some("jpn")));
+    }
+
     #[test]
     fn does_not_trip_over_damage() {
-        let whole = sample_movie();
+        let whole = [sample_movie(), told_movie()].concat();
         for len in (0..whole.len()).step_by(7) {
             let _ = movie(&whole[..len]);
         }
         let mut dice = 1u64;
-        for _ in 0..2000 {
+        for _ in 0..4000 {
             let mut damaged = whole.clone();
             for _ in 0..4 {
                 dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);

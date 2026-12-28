@@ -195,6 +195,8 @@ error:
   unavailable: Este sistema não faz isso.
   unplayable: Os decodificadores do sistema não reproduzem este vídeo.
   unreachable: Não foi possível conectar ao servidor. Verifique o endereço e a rede.
+  plugins: Com o plug-in libav do GStreamer é possível reproduzir.
+  undecoded: "Este dispositivo não decodifica %{format}."
 
 settings:
   about: Sobre
@@ -347,6 +349,8 @@ player:
   volume: "Volume %{percent}%"
   volumeLabel: Volume
   whole: Imagem inteira
+  unheard: "Este dispositivo não decodifica %{format}, por isso não há som."
+  unseen: "Este dispositivo não decodifica %{format}, por isso há apenas som."
 
 facts:
   ahead: "%{time} à frente"
@@ -364,3 +368,4 @@ facts:
   processor: Software
   sound: Som
   stereo: Estéreo
+  undecoded: Este dispositivo não o decodifica

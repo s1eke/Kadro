@@ -14,6 +14,7 @@ use gst::{glib, prelude::*};
 use crate::{
     decoders::{self, Software},
     facts::{self, Facts},
+    streams::{self, Lacking},
 };
 
 /// The slowest speed. Below it, stretched speech falls apart.
@@ -80,6 +81,8 @@ pub(crate) struct Engine {
     ended: Cell<bool>,
     /// The streams playing.
     streams: RefCell<Vec<gst::Stream>>,
+    /// Those that should, and that nothing here decodes.
+    lacking: RefCell<Lacking>,
     /// The pipeline waits for its buffer to fill (network sources).
     buffering: Cell<bool>,
     /// The seek under way, and the one to do after it.
@@ -126,6 +129,7 @@ impl Engine {
             playbin.set_property("buffer-duration", LOOPBACK_BUFFER.nseconds() as i64);
         }
         set_up_source(&playbin);
+        streams::pick(&playbin);
         let decoder = Arc::new(glib::WeakRef::new());
         watch_decoder(&playbin, &decoder);
         keep_fields_in_memory(video_sink, &decoder);
@@ -140,7 +144,8 @@ impl Engine {
             told: Cell::new(false),
             failed: Cell::new(false),
             ended: Cell::new(false),
-            streams: RefCell::new(Vec::new()),
+            streams: RefCell::default(),
+            lacking: RefCell::default(),
             buffering: Cell::new(false),
             seeking: Cell::new(None),
             next: Cell::new(None),
@@ -255,6 +260,8 @@ impl Engine {
         self.prepared.set(false);
         self.buffering.set(false);
         self.applied.set(1.0);
+        self.streams.take();
+        self.lacking.take();
         (self.listener)(Event::Reopening);
         let _ = self.playbin.set_state(gst::State::Null);
         let _ = self.playbin.set_state(gst::State::Paused);
@@ -262,7 +269,8 @@ impl Engine {
     }
 
     pub(crate) fn facts(&self) -> Facts {
-        facts::of(&self.playbin, &self.streams.borrow(), self.fell_back.get())
+        let (streams, lacking) = (self.streams.borrow(), self.lacking.borrow());
+        facts::of(&self.playbin, &streams, &lacking, self.fell_back.get())
     }
 
     /// Brings the pipeline to the state it should be in, given what the app
@@ -342,6 +350,7 @@ impl Engine {
             MessageView::StreamsSelected(selected) => {
                 self.streams.replace(selected.streams().collect());
             }
+            MessageView::Element(_) => self.lacking.borrow_mut().hear(message),
             MessageView::Eos(_) => {
                 self.ended.set(true);
                 (self.listener)(Event::Ended);
@@ -575,6 +584,8 @@ fn is_loopback(uri: &str) -> bool {
 
 #[cfg(test)]
 mod cards;
+#[cfg(test)]
+mod missing;
 #[cfg(test)]
 mod smooth;
 #[cfg(test)]

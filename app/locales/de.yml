@@ -195,6 +195,8 @@ error:
   unavailable: Das geht auf diesem System nicht.
   unplayable: Die Decoder des Systems können dieses Video nicht abspielen.
   unreachable: Der Server ist nicht erreichbar. Prüf Adresse und Netzwerk.
+  plugins: Mit dem libav-Plug-in von GStreamer lässt es sich abspielen.
+  undecoded: "Dieses Gerät kann %{format} nicht decodieren."
 
 settings:
   about: Über Kadro
@@ -347,6 +349,8 @@ player:
   volume: "Lautstärke %{percent} %"
   volumeLabel: Lautstärke
   whole: Ganzes Bild
+  unheard: "Dieses Gerät kann %{format} nicht decodieren, es gibt keinen Ton."
+  unseen: "Dieses Gerät kann %{format} nicht decodieren, es gibt nur Ton."
 
 facts:
   ahead: "%{time} voraus"
@@ -364,3 +368,4 @@ facts:
   processor: Software
   sound: Ton
   stereo: Stereo
+  undecoded: Dieses Gerät kann es nicht decodieren

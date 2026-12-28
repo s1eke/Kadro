@@ -23,10 +23,11 @@ public final class Facts {
     /**
      * What the film at an address says of itself: its picture's type, profile, width, height, frames a second and
      * transfer function, its sound's type, channels and samples a second, then the decoder the system takes for such a
-     * picture and whether that is hardware. What is not known is {@code null}.
+     * picture and whether that is hardware, and the one it has for such a sound. What is not known is {@code null}, and
+     * so is what the system has no name for: it leaves out tracks it cannot play.
      */
     public static String[] film(Context context, String address) throws IOException {
-        String[] facts = new String[11];
+        String[] facts = new String[12];
         MediaExtractor film = new MediaExtractor();
         try {
             film.setDataSource(context, Uri.parse(address), null);
@@ -47,6 +48,9 @@ public final class Facts {
                     facts[6] = type;
                     facts[7] = number(format, MediaFormat.KEY_CHANNEL_COUNT);
                     facts[8] = number(format, MediaFormat.KEY_SAMPLE_RATE);
+                    // For any sound of the type: the player tries them whatever they say of channels.
+                    MediaFormat usual = MediaFormat.createAudioFormat(type, 48000, 2);
+                    facts[11] = new MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(usual);
                 }
             }
         } finally {
@@ -57,7 +61,8 @@ public final class Facts {
 
     /**
      * What the player that shows {@code source} says of its work: the decoder it took, whether that is hardware, how
-     * many frames there were and how many it left out. {@code null} when it does not say. On the interface's thread.
+     * many frames there were and how many it left out, then the sound's decoder. {@code null} when it does not say. On
+     * the interface's thread.
      */
     public static String[] player(Activity front, String source) {
         MediaPlayer player = front == null ? null : find(front.getWindow().getDecorView(), source);
@@ -75,6 +80,7 @@ public final class Facts {
             hardware(decoder),
             count(told, MediaPlayer.MetricsConstants.FRAMES),
             count(told, MediaPlayer.MetricsConstants.FRAMES_DROPPED),
+            told.getString(MediaPlayer.MetricsConstants.CODEC_AUDIO),
         };
     }
 

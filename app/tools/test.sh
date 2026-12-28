@@ -18,7 +18,10 @@ if [ "${1:-}" = --linux ]; then
   mkdir "$home/Videos"
   printf 'XDG_VIDEOS_DIR="%s/Videos"\nXDG_DOWNLOAD_DIR="%s"\nXDG_PICTURES_DIR="%s"\n' \
     "$home" "$home" "$home" > "$home/user-dirs.dirs"
-  XDG_CONFIG_HOME=$home LANG=en_US.UTF-8 LANGUAGE=en nsh test "$@" --target linux --headless
+  # Two films are in formats that nothing decodes while the tests run.
+  without=$(printf '%s:NONE,' theoradec avdec_theora vorbisdec avdec_vorbis ivorbisdec)
+  GST_PLUGIN_FEATURE_RANK=${without%,} XDG_CONFIG_HOME=$home LANG=en_US.UTF-8 LANGUAGE=en \
+    nsh test "$@" --target linux --headless
 else
   [ $# -gt 0 ] || set -- tests/*.test.ts* tests/cloud/*.test.ts*
   LANG=en_US.UTF-8 nsh test "$@"

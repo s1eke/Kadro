@@ -195,6 +195,8 @@ error:
   unavailable: このシステムではできません。
   unplayable: この動画はシステムのデコーダーでは再生できません。
   unreachable: サーバーに接続できません。アドレスとネットワークを確認してください。
+  plugins: GStreamer の libav プラグインを入れると再生できます。
+  undecoded: "このデバイスは %{format} をデコードできません。"
 
 settings:
   about: Kadro について
@@ -347,6 +349,8 @@ player:
   volume: "音量 %{percent}%"
   volumeLabel: 音量
   whole: 映像全体を表示
+  unheard: "このデバイスは %{format} をデコードできないため、音が出ません。"
+  unseen: "このデバイスは %{format} をデコードできないため、音声だけになります。"
 
 facts:
   ahead: "%{time} 先まで"
@@ -364,3 +368,4 @@ facts:
   processor: ソフトウェア
   sound: 音声
   stereo: ステレオ
+  undecoded: このデバイスではデコードできません

@@ -8,21 +8,28 @@ use std::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicU32, AtomicU64, Ordering},
     },
+    time::Duration,
 };
 
 use kadro_library::title_of;
-use kadro_stream::{Config, HttpFile, Index, Playing, Ready, parse_address};
+use kadro_stream::{Config, Contents, HttpFile, Playing, Ready, parse_address};
 use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
+use tokio::time::timeout;
 
+#[cfg(target_os = "android")]
+use crate::android::facts as android;
 use crate::{
     core::{Core, core},
-    facts::Facts,
+    facts::{Facts, Lacks},
     library::{Known, changed, known},
     stills::{self, Stills},
     system::joined,
     values::{Failure, Media, Place, PlaceKind},
 };
+
+/// A wait nobody notices.
+const SHORTLY: Duration = Duration::from_millis(100);
 
 /// A video open for playing.
 pub struct Open {
@@ -38,12 +45,12 @@ pub struct Open {
     wanted: AtomicU64,
     /// In bytes.
     size: Option<u64>,
-    /// What it said of itself, once asked.
+    /// What the system said of it, once asked.
     #[cfg(target_os = "android")]
     film: crate::android::facts::OnceFilm,
-    /// Its frames a second, once asked for. The path is one of a file here.
+    /// The path of a file here, and what that said of itself, once asked.
     file: Option<PathBuf>,
-    frame_rate: OnceLock<Option<f64>>,
+    contents: OnceLock<Option<Contents>>,
     previews: Option<PathBuf>,
 }
 
@@ -118,6 +125,24 @@ fn stream_of(id: u32) -> Option<(Arc<Core>, u32)> {
     Some((core, stream))
 }
 
+/// What a video says of itself. One from the network has to be read first:
+/// after `patience` it is `None`.
+async fn contents_of(id: u32, patience: Duration) -> Option<Contents> {
+    if let Some((core, stream)) = stream_of(id) {
+        let asked = core.runtime.spawn({
+            let core = core.clone();
+            async move { timeout(patience, core.streams.contents(stream)).await }
+        });
+        return asked.await.ok()?.ok()?;
+    }
+    let open = opened(id)?;
+    let read = blocking(move || {
+        let read = || Contents::of_file(open.file.as_ref()?).ok();
+        open.contents.get_or_init(read).clone()
+    });
+    read.await.ok()?
+}
+
 #[module]
 impl Player {
     /// Opens a video, and remembers it. Close what it gives when it is done
@@ -188,7 +213,7 @@ impl Player {
                 #[cfg(target_os = "android")]
                 film: OnceLock::new(),
                 file,
-                frame_rate: OnceLock::new(),
+                contents: OnceLock::new(),
                 previews: core.pictures.previews(id).filter(|_| stills),
             };
             core.open.lock().unwrap().insert(id, Arc::new(open));
@@ -253,18 +278,52 @@ impl Player {
         #[cfg(target_os = "linux")]
         let mut told = crate::facts::of(src).await;
         #[cfg(target_os = "android")]
-        let mut told =
-            crate::android::facts::of(open.look.first().cloned(), src, &open.film).await;
+        let mut told = {
+            let film = android::film(open.look.first().cloned(), &open.film).await;
+            Facts::on_android(film.unwrap_or_default(), android::work(src).await)
+        };
         #[cfg(not(any(target_os = "linux", target_os = "android")))]
         let mut told = {
             let _ = src;
             Facts::default()
         };
-        told.size = open.size.map(|size| size as f64);
-        if told.frame_rate.is_none() {
-            told.frame_rate = Player::frame_rate(id).await;
+        if let Some(contents) = contents_of(id, SHORTLY).await {
+            told.complete(&contents);
         }
+        told.size = open.size.map(|size| size as f64);
         Some(told)
+    }
+
+    /// The formats in a video that this device cannot play, when it has
+    /// played for some seconds, or failed. The system's players keep that to
+    /// themselves, and play on with the rest. `src` is what its `Video` has.
+    pub async fn lacks(id: u32, src: String) -> Lacks {
+        #[cfg(target_os = "linux")]
+        {
+            let _ = id;
+            crate::facts::lacks(src).await
+        }
+        #[cfg(target_os = "android")]
+        {
+            let work = android::work(src).await;
+            // Reading the film is worth it only when something is missing.
+            if work.as_ref().is_some_and(|work| crate::facts::plays(work) == (true, true)) {
+                return Lacks::default();
+            }
+            let Some(open) = opened(id) else {
+                return Lacks::default();
+            };
+            let Some(film) = android::film(open.look.first().cloned(), &open.film).await else {
+                return Lacks::default();
+            };
+            let contents = contents_of(id, SHORTLY).await.unwrap_or_default();
+            Lacks::on_android(&film, work.as_ref(), &contents)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        {
+            let _ = (id, src);
+            Lacks::default()
+        }
     }
 
     /// Stops the decoder of `src` once its `Video` is gone. GTK may hold on
@@ -345,18 +404,7 @@ impl Player {
     /// Frames a second, when the video's index says so. It is read first: a
     /// video from the network may take a moment.
     pub async fn frame_rate(id: u32) -> Option<f64> {
-        if let Some((core, stream)) = stream_of(id) {
-            let asked = core.runtime.spawn({
-                let core = core.clone();
-                async move { core.streams.frame_rate(stream).await }
-            });
-            return asked.await.ok()?;
-        }
-        let open = opened(id)?;
-        let read = blocking(move || {
-            *open.frame_rate.get_or_init(|| Index::of_file(open.file.as_ref()?)?.frame_rate)
-        });
-        read.await.ok()?
+        contents_of(id, Duration::MAX).await?.frame_rate
     }
 
     /// A picture of the video near `time`, for the seek bar: its path. While

@@ -404,7 +404,7 @@ async fn goes_to_the_keyframe_where_the_rest_would_take_long() {
     let streams = Streams::start(None, 0).await.unwrap();
     let ready = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());
     let id = ready.await.unwrap().id;
-    assert_eq!(streams.frame_rate(id).await, Some(10.0));
+    assert_eq!(streams.contents(id).await.unwrap().frame_rate, Some(10.0));
     // Nothing is known about the line yet: as exact as can be.
     assert_eq!(streams.landing(id, 78.0, 10.0), 78.0);
 

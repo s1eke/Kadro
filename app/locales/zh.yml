@@ -195,6 +195,8 @@ error:
   unavailable: 这个系统上不能这样做。
   unplayable: 系统的解码器放不了这个视频。
   unreachable: 连不上服务器。检查地址和网络。
+  plugins: 装上 GStreamer 的 libav 插件就能播放。
+  undecoded: "这台设备解不了 %{format}。"
 
 settings:
   about: 关于
@@ -347,6 +349,8 @@ player:
   volume: "音量 %{percent}%"
   volumeLabel: 音量
   whole: 完整画面
+  unheard: "这台设备解不了 %{format}，没有声音。"
+  unseen: "这台设备解不了 %{format}，只有声音。"
 
 facts:
   ahead: "已缓冲 %{time}"
@@ -364,3 +368,4 @@ facts:
   processor: 软件
   sound: 声音
   stereo: 立体声
+  undecoded: 这台设备解不了

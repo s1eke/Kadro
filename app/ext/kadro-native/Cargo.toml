@@ -18,7 +18,7 @@ kadro-subtitle = { path = "../../../crates/kadro-subtitle" }
 log = "0.4"
 nsh-core = "0.11.1"
 percent-encoding = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 url = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
