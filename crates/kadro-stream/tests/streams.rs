@@ -199,6 +199,21 @@ async fn leaves_playlists_to_the_player_and_refuses_pages() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn shows_how_a_small_file_begins() {
+    let folder = Folder::new("small");
+    folder.write("a.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHi\n");
+    let origin = Origin::start(Files::Folder(folder.0.clone()), Conditions::default()).await;
+    for no_ranges in [false, true] {
+        origin.change(|conditions| conditions.no_ranges = no_ranges);
+        let there = url_file(&origin, "/a.srt");
+        assert_eq!(there.beginning(4).await.unwrap(), b"1\n00");
+        assert_eq!(there.beginning(4000).await.unwrap(), there.read(4000).await.unwrap());
+        assert!(there.read(4).await.is_err());
+        assert_eq!(url_file(&origin, "/b.srt").beginning(4).await, Err(Error::NotFound));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_look_fetches_little_more_than_it_reads() {
     let origin = Origin::start(Files::one("/a.mkv", 100 * MIB), Conditions::default()).await;
     let streams = Streams::start(None, 0).await.unwrap();

@@ -7,10 +7,11 @@ use std::{
 };
 
 use kadro_files::is_video;
-use kadro_stream::{Http, parse_address};
+use kadro_stream::{HttpFile, parse_address};
 use kadro_subtitle::{Hints, is_forced, is_subtitle, language_of, matching};
 use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
+use url::Url;
 
 use crate::{
     browser::parent,
@@ -231,7 +232,11 @@ struct Near {
 
 async fn find(place: Place, locale: String) -> Result<Vec<SubtitleFile>, Failure> {
     let (video, near) = match (place.kind, place.source) {
-        (PlaceKind::Url, _) => return Ok(guesses(&place.path)),
+        (PlaceKind::Url, _) => {
+            let address = parse_address(&place.path)?;
+            let video = file_name(&address);
+            (video, near_web(address, &locale).await?)
+        }
         (PlaceKind::File, _) => {
             let video = name_in(&place.path);
             (video, joined(blocking(move || near_file(&place)).await)?)
@@ -335,32 +340,67 @@ async fn near_remote(source: i64, place: &Place) -> Result<Vec<Near>, Failure> {
     Ok(near.collect())
 }
 
+/// The name of the file at an address.
+fn file_name(address: &Url) -> String {
+    let name = name_in(address.path());
+    percent_decode_str(&name).decode_utf8_lossy().into_owned()
+}
+
 /// A web server lists nothing. What people put next to a video is named like
-/// it, and whether it is there shows when it is read.
-fn guesses(address: &str) -> Vec<SubtitleFile> {
-    let Ok(url) = parse_address(address) else {
+/// it, so it is asked for files with such names.
+async fn near_web(address: Url, locale: &str) -> Result<Vec<Near>, Failure> {
+    let guesses = guesses(&address, locale);
+    if guesses.is_empty() {
+        return Ok(Vec::new());
+    }
+    let core = core()?;
+    let access = {
+        let core = core.clone();
+        joined(blocking(move || core.access_to(&address)).await)?
+    };
+    let mut asked = Vec::new();
+    for guess in guesses {
+        let file = HttpFile::new(core.http.clone(), guess.clone(), access.clone())?;
+        asked.push(core.runtime.spawn(async move {
+            let there = file.beginning(64).await.is_ok_and(|text| !is_page(&text));
+            there.then_some(guess)
+        }));
+    }
+    let mut near = Vec::new();
+    for asked in asked {
+        near.extend(asked.await.ok().flatten().map(|address| Near {
+            name: file_name(&address),
+            id: format!("url:{address}"),
+        }));
+    }
+    Ok(near)
+}
+
+/// The addresses where subtitles for the video at `address` would be.
+fn guesses(address: &Url, locale: &str) -> Vec<Url> {
+    let Some((stem, _)) = address.path().rsplit_once('.') else {
         return Vec::new();
     };
-    let Some((stem, _)) = url.path().rsplit_once('.') else {
-        return Vec::new();
-    };
-    if !matches!(url.scheme(), "http" | "https") {
+    if !matches!(address.scheme(), "http" | "https") {
         return Vec::new();
     }
-    let guesses = ["srt", "ass", "vtt"].into_iter().map(|kind| {
-        let mut guess = url.clone();
-        guess.set_path(&format!("{stem}.{kind}"));
-        let name = percent_decode_str(&name_in(guess.path()))
-            .decode_utf8_lossy()
-            .into_owned();
-        SubtitleFile {
-            id: format!("url:{guess}"),
-            name,
-            matching: true,
-            ..SubtitleFile::default()
-        }
+    let language = locale.split(['-', '_']).next().unwrap_or_default();
+    let own = ["srt", "ass"].map(|kind| format!("{stem}.{language}.{kind}"));
+    let plain = ["srt", "ass", "vtt"].map(|kind| format!("{stem}.{kind}"));
+    let paths = own.into_iter().filter(|_| !language.is_empty()).chain(plain);
+    let guesses = paths.map(|path| {
+        let mut guess = address.clone();
+        guess.set_path(&path);
+        guess
     });
     guesses.collect()
+}
+
+/// Whether a file that begins like this is none, but what a server says
+/// instead of that: a page, or an answer for programs.
+fn is_page(text: &[u8]) -> bool {
+    let first = text.iter().find(|byte| !byte.is_ascii_whitespace());
+    matches!(first, None | Some(b'<' | b'{'))
 }
 
 async fn read(
@@ -398,10 +438,8 @@ async fn read(
                 let (core, url) = (core.clone(), url.clone());
                 joined(blocking(move || core.access_to(&url)).await)?
             };
-            let http: Http = core.http.clone();
-            let reading = core
-                .runtime
-                .spawn(async move { http.read(&access, &url, LARGEST).await });
+            let file = HttpFile::new(core.http.clone(), url, access)?;
+            let reading = core.runtime.spawn(async move { file.read(LARGEST).await });
             reading.await.map_err(|error| Failure::new("closed", error))??
         }
         _ => return Err(unknown()),
@@ -429,10 +467,22 @@ mod tests {
 
     #[test]
     fn guesses_what_is_next_to_an_address() {
-        let guesses = guesses("https://host/a/%E7%AC%AC1%E9%9B%86.mkv?key=1");
-        assert_eq!(guesses[0].id, "url:https://host/a/%E7%AC%AC1%E9%9B%86.srt?key=1");
-        assert_eq!(guesses[0].name, "第1集.srt");
-        assert!(super::guesses("https://host/live").is_empty());
-        assert!(super::guesses("rtsp://host/a.mkv").is_empty());
+        let guesses = |address| super::guesses(&Url::parse(address).unwrap(), "zh-CN");
+        let there = guesses("https://host/a/%E7%AC%AC1%E9%9B%86.mkv?key=1");
+        assert_eq!(there[0].as_str(), "https://host/a/%E7%AC%AC1%E9%9B%86.zh.srt?key=1");
+        let names: Vec<_> = there.iter().map(file_name).collect();
+        assert_eq!(names, ["第1集.zh.srt", "第1集.zh.ass", "第1集.srt", "第1集.ass", "第1集.vtt"]);
+        assert!(guesses("https://host/live").is_empty());
+        assert!(guesses("rtsp://host/a.mkv").is_empty());
+    }
+
+    #[test]
+    fn tells_a_page_from_subtitles() {
+        for page in [&b"\r\n<!DOCTYPE html>"[..], b"<html>", b"{\"error\":404}", b"", b" \n"] {
+            assert!(is_page(page));
+        }
+        for text in [&b"1\n00:00:01,000"[..], b"\xef\xbb\xbf[Script Info]", b"\xff\xfe1\0", b"WEBVTT"] {
+            assert!(!is_page(text));
+        }
     }
 }

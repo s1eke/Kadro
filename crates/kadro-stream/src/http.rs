@@ -231,8 +231,8 @@ impl Http {
 }
 
 impl Http {
-    /// Reads a whole file of at most `most` bytes, a subtitle for one.
-    pub async fn read(&self, access: &Access, url: &Url, most: usize) -> Result<Vec<u8>> {
+    /// Reads a whole file of at most `most` bytes.
+    pub(crate) async fn read(&self, access: &Access, url: &Url, most: usize) -> Result<Vec<u8>> {
         let mut response = self.send(access, Method::GET, url, &[], None).await?;
         if !response.status().is_success() {
             return Err(Error::of_status(response.status().as_u16()));
@@ -318,6 +318,24 @@ impl HttpFile {
     /// Its address, without a login.
     pub fn url(&self) -> &Url {
         &self.url
+    }
+
+    /// Its first bytes, `most` at most: whether it is there, and what it is.
+    pub async fn beginning(&self, most: usize) -> Result<Vec<u8>> {
+        let mut opened = self.open(0..most as u64).await?;
+        let mut data = Vec::with_capacity(most);
+        while data.len() < most
+            && let Some(part) = opened.body.next().await
+        {
+            data.extend_from_slice(&part?);
+        }
+        data.truncate(most);
+        Ok(data)
+    }
+
+    /// The whole file, which has at most `most` bytes: a subtitle for one.
+    pub async fn read(&self, most: usize) -> Result<Vec<u8>> {
+        self.http.read(&self.access, &self.url, most).await
     }
 
     /// What `access` allows sending to `url`: a login and cookies stay with

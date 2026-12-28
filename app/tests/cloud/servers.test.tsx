@@ -80,6 +80,19 @@ describe("a server", () => {
     await app.waitUntil(() => app.texts().some((text) => text.endsWith("B/s")), { timeout: 20_000 });
   });
 
+  test("is asked which subtitles lie beside the address of a film", async () => {
+    const app = await start();
+    await app.keyboard.press("mod+u");
+    await app.type("label:Address", `${FREE}/Lighthouse/Lighthouse%20E01.mkv`);
+    await app.press("role:button[Play]");
+    await app.waitFor("id:player");
+    await app.press("id:subtitles-open");
+    // Only what is there, not every name it could have.
+    await app.waitFor("role:radio[English]", { timeout: 20_000 });
+    expect(app.accessibility("role:radio[English]")?.checked).toBe("true");
+    expect(app.texts().filter((text) => /\.(srt|ass|vtt)$/.test(text))).toEqual(["Lighthouse E01.en.srt"]);
+  });
+
   test("can be changed, and removed after a question", async () => {
     const app = await added(FREE, "Attic");
     const edit = async () => {
