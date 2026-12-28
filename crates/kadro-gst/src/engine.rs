@@ -135,7 +135,7 @@ impl Engine {
         }
         set_up_source(&playbin);
         let choice = Choice::default();
-        streams::pick(&playbin, &choice);
+        streams::pick(&playbin, Some(&choice));
         let decoder = Arc::new(glib::WeakRef::new());
         watch_decoder(&playbin, &decoder);
         keep_fields_in_memory(video_sink, &decoder);
@@ -661,3 +661,5 @@ mod sounds;
 mod sparse;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod texts;

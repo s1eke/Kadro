@@ -12,7 +12,7 @@ use gst::prelude::*;
 
 use crate::{
     decoders::{self, Software},
-    engine,
+    engine, streams,
     tone::Tone,
 };
 
@@ -94,6 +94,7 @@ impl Stills {
             .map_err(StillError::Pipeline)?;
         playbin.set_property_from_str("flags", "video+deinterlace");
         engine::set_up_source(&playbin);
+        streams::pick(&playbin, None);
         let bus = playbin.bus().expect("a playbin has a bus");
         OPEN.fetch_add(1, Ordering::Relaxed);
         Ok(Stills { playbin, sink, bus })

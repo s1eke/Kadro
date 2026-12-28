@@ -47,12 +47,16 @@ impl Choice {
     }
 }
 
-/// Has `playbin` take the sound of `choice`, and otherwise streams that can be
-/// decoded here.
+/// Has `playbin` take a picture and a sound, and nothing else: the sound of
+/// `choice`, and otherwise the first of each that can be decoded here. Without
+/// a `choice` only the picture is wanted.
 ///
-/// By itself it takes the first of each kind: a film whose first sound has a
-/// format nothing here knows plays in silence, whatever other sound it has.
-pub(crate) fn pick(playbin: &gst::Element, choice: &Choice) {
+/// By itself it takes the first of each kind, whether or not anything here
+/// knows its format, and a text among them. Kadro reads texts itself, and a
+/// film can wait for ever for one: nothing plays before each stream has begun,
+/// a text may begin after half a minute, and until then the sound and the
+/// picture fill the queues that come before it.
+pub(crate) fn pick(playbin: &gst::Element, choice: Option<&Choice>) {
     // The element that asks is in there from the start.
     let source = decoders::find(playbin, |element| {
         element.factory().is_some_and(|factory| factory.name() == "uridecodebin3")
@@ -61,38 +65,34 @@ pub(crate) fn pick(playbin: &gst::Element, choice: &Choice) {
         log::warn!("the first streams play, whatever they are");
         return;
     };
-    let choice = choice.clone();
+    let choice = choice.cloned();
+    // It goes by the answers only when there is one for every stream.
     source.connect("select-stream", false, move |args| {
         let collection = args.get(1)?.get::<gst::StreamCollection>().ok()?;
         let stream = args.get(2)?.get::<gst::Stream>().ok()?;
         let all: Vec<_> = collection.iter().collect();
-        let answer = match wanted(&all, &stream, choice.get()) {
-            Some(true) => 1,
-            Some(false) => 0,
-            None => -1,
-        };
-        Some(answer.to_value())
+        Some(i32::from(is_wanted(&all, &stream, choice.as_ref())).to_value())
     });
 }
 
-/// Whether `stream` is one to play of `all`, when the user wants to hear
-/// `sound`. `None` leaves it to GStreamer.
-fn wanted(all: &[gst::Stream], stream: &gst::Stream, sound: Option<usize>) -> Option<bool> {
+/// Whether `stream` is one to play of `all`.
+fn is_wanted(all: &[gst::Stream], stream: &gst::Stream, choice: Option<&Choice>) -> bool {
     let kind = stream.stream_type();
+    if kind.contains(gst::StreamType::AUDIO) {
+        let Some(choice) = choice else {
+            return false;
+        };
+        let chosen = choice.get().and_then(|sound| in_file_order(all).into_iter().nth(sound));
+        if let Some(chosen) = chosen {
+            return &chosen == stream;
+        }
+    } else if !kind.contains(gst::StreamType::VIDEO) {
+        return false;
+    }
     let same = || all.iter().filter(|other| other.stream_type() == kind);
-    let first = same().next()?;
-    same().nth(1)?;
-    if kind.contains(gst::StreamType::AUDIO)
-        && let Some(chosen) = sound.and_then(|sound| in_file_order(all).into_iter().nth(sound))
-    {
-        return Some(&chosen == stream);
-    }
-    if can_decode(first) {
-        return None;
-    }
-    // Nothing plays any of them: the first is the one to complain about.
-    let best = same().find(|stream| can_decode(stream))?;
-    Some(best == stream)
+    // Where nothing plays any of them, the first is the one to complain about.
+    let best = same().find(|stream| can_decode(stream)).or_else(|| same().next());
+    best == Some(stream)
 }
 
 /// The sounds among `all` as the file has them. GStreamer puts those first
