@@ -95,9 +95,9 @@ mod tests {
 
     #[test]
     fn finds_the_card_the_desktop_is_drawn_with() {
-        let folder = std::env::temp_dir().join(format!("kadro-cards-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        assert_eq!(driver_among(&folder), None);
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        assert_eq!(driver_among(folder), None);
 
         let add = |card: &str, driver: &str, first: Option<&str>| {
             let device = folder.join(card).join("device");
@@ -111,14 +111,13 @@ mod tests {
         // Outputs and render nodes stand next to the cards.
         add("card0-DP-1", "output", Some("1"));
         add("renderD128", "render", Some("1"));
-        assert_eq!(driver_among(&folder), None);
+        assert_eq!(driver_among(folder), None);
         // A board with one card and no firmware to speak of.
         add("card1", "nvidia", None);
-        assert_eq!(driver_among(&folder).as_deref(), Some("nvidia"));
+        assert_eq!(driver_among(folder).as_deref(), Some("nvidia"));
         // A laptop with two.
         fs::write(folder.join("card1/device/boot_vga"), "0\n").unwrap();
         add("card0", "i915", Some("1"));
-        assert_eq!(driver_among(&folder).as_deref(), Some("i915"));
-        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(driver_among(folder).as_deref(), Some("i915"));
     }
 }

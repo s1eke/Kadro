@@ -525,13 +525,14 @@ fn is_playlist(name: &str, kind: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use kadro_origin::{Conditions, Files, Origin};
+    use tempfile::tempdir;
 
     use super::*;
-    use crate::{Access, Http, index::texts::tests::film, test_dir::TestDir};
+    use crate::{Access, Http, index::texts::tests::film};
 
     #[tokio::test(flavor = "multi_thread")]
     async fn gives_the_subtitles_inside_a_stream() {
-        let dir = TestDir::new();
+        let dir = tempdir().unwrap();
         std::fs::write(dir.path().join("film.mkv"), film(true)).unwrap();
         let folder = Files::Folder(dir.path().to_owned());
         let origin = Origin::start(folder, Conditions::default()).await;

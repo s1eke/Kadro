@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use tempfile::TempPath;
+
 use super::{missing::film, tests::with_clip, *};
 
 const PICTURE: &str = "videotestsrc num-buffers=600 ! video/x-raw,width=160,height=90,framerate=30/1 \
@@ -17,11 +19,11 @@ fn tone(pitch: u32, format: &str) -> String {
 
 const PITCHES: [f64; 3] = [440.0, 660.0, 880.0];
 
-fn film_with_tones(name: &str) -> std::path::PathBuf {
+fn film_with_tones() -> TempPath {
     let mono = tone(440, "flacenc");
     let surround = tone(660, "audio/x-raw,channels=6,channel-mask=(bitmask)0x3f ! flacenc");
     let stereo = tone(880, "audioresample ! audio/x-raw,channels=2,rate=44100 ! lamemp3enc");
-    film(name, &[PICTURE, &mono, &surround, &stereo])
+    film(&[PICTURE, &mono, &surround, &stereo])
 }
 
 fn on(engine: &Engine) -> Vec<bool> {
@@ -30,7 +32,7 @@ fn on(engine: &Engine) -> Vec<bool> {
 
 #[test]
 fn another_sound_is_heard_at_once_and_from_where_it_is() {
-    let film = film_with_tones("tones");
+    let film = film_with_tones();
     with_clip(&film, 1.0, |rig| {
         let sounds = rig.engine.sounds();
         let told: Vec<_> = sounds.iter().map(|sound| (sound.codec.as_str(), sound.channels)).collect();
@@ -51,12 +53,11 @@ fn another_sound_is_heard_at_once_and_from_where_it_is() {
             assert!(on(&rig.engine)[sound]);
         }
     });
-    std::fs::remove_file(film).unwrap();
 }
 
 #[test]
 fn of_sounds_chosen_in_a_row_the_last_is_heard() {
-    let film = film_with_tones("row");
+    let film = film_with_tones();
     with_clip(&film, 2.0, |rig| {
         // While it opens, while it plays, and back to the one that still plays.
         rig.engine.choose_sound(1);
@@ -84,12 +85,11 @@ fn of_sounds_chosen_in_a_row_the_last_is_heard() {
         let heard = rig.listen();
         assert!((heard.pitch - 880.0).abs() < 3.0, "{heard:?}");
     });
-    std::fs::remove_file(film).unwrap();
 }
 
 #[test]
 fn a_sound_chosen_stays_when_the_decoder_changes() {
-    let film = film_with_tones("stays");
+    let film = film_with_tones();
     with_clip(&film, 1.0, |rig| {
         rig.engine.choose_sound(2);
         // One there is not changes nothing.
@@ -104,5 +104,4 @@ fn a_sound_chosen_stays_when_the_decoder_changes() {
         let heard = rig.listen();
         assert!((heard.pitch - 660.0).abs() < 3.0, "{heard:?}");
     });
-    std::fs::remove_file(film).unwrap();
 }

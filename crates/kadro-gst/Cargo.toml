@@ -42,4 +42,5 @@ gstdav1d = { package = "gst-plugin-dav1d", version = "0.15", default-features = 
 # The comparison in `src/engine/smooth.rs`.
 kadro-origin = { path = "../kadro-origin" }
 kadro-stream = { path = "../kadro-stream" }
+tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread"] }

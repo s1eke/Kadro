@@ -343,8 +343,9 @@ impl<'a> Cursor<'a> {
 
 #[cfg(test)]
 mod tests {
+    use tempfile::tempdir;
+
     use super::*;
-    use crate::test_dir::TestDir;
 
     fn index() -> Index {
         let point = |time, pos| Point { time, pos };
@@ -433,7 +434,7 @@ mod tests {
 
     #[test]
     fn tells_how_long_a_file_plays() {
-        let dir = TestDir::new();
+        let dir = tempdir().unwrap();
         let length = |name: &str, data: &[u8]| {
             let path = dir.path().join(name);
             std::fs::write(&path, data).unwrap();

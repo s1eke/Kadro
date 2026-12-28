@@ -1,12 +1,12 @@
 //! Films of which nothing here decodes the picture, the sound, or either.
 
 use std::{
-    path::PathBuf,
     sync::Once,
     time::{Duration, Instant},
 };
 
 use gst::glib;
+use tempfile::TempPath;
 
 use super::{tests::with_clip, *};
 
@@ -17,10 +17,10 @@ const LOST_PICTURE: &str = "videotestsrc num-buffers=150 ! video/x-raw,width=160
 const LOST_SOUND: &str = "audiotestsrc num-buffers=250 ! audioconvert ! vorbisenc";
 
 /// A few seconds of a film with these streams.
-pub(super) fn film(name: &str, streams: &[&str]) -> PathBuf {
+pub(super) fn film(streams: &[&str]) -> TempPath {
     gst::init().unwrap();
     static FORGET: Once = Once::new();
-    let path = std::env::temp_dir().join(format!("kadro-gst-{name}-{}.mkv", std::process::id()));
+    let path = tempfile::NamedTempFile::with_suffix(".mkv").unwrap().into_temp_path();
     let streams = streams.iter().map(|stream| format!("{stream} ! queue ! mux. "));
     let pipeline = gst::parse::launch(&format!(
         "matroskamux name=mux ! filesink location={} {}",
@@ -52,7 +52,7 @@ pub(super) fn film(name: &str, streams: &[&str]) -> PathBuf {
 
 #[test]
 fn a_film_without_its_picture_is_heard() {
-    let film = film("unseen", &[LOST_PICTURE, SOUND]);
+    let film = film(&[LOST_PICTURE, SOUND]);
     with_clip(&film, 1.0, |rig| {
         let prepared = rig.events.borrow()[0].clone();
         assert!(prepared.contains("has_audio: true, has_video: false"), "{prepared}");
@@ -63,23 +63,21 @@ fn a_film_without_its_picture_is_heard() {
         assert_eq!((facts.unseen.as_deref(), facts.unheard), (Some("Theora"), None));
         assert_eq!((facts.video, facts.audio.unwrap().codec), (None, "FLAC".to_owned()));
     });
-    std::fs::remove_file(film).unwrap();
 }
 
 #[test]
 fn a_film_without_its_sound_is_seen() {
-    let film = film("unheard", &[PICTURE, LOST_SOUND]);
+    let film = film(&[PICTURE, LOST_SOUND]);
     with_clip(&film, 1.0, |rig| {
         let facts = rig.engine.facts();
         assert_eq!((facts.unseen, facts.unheard.as_deref()), (None, Some("Vorbis")));
         assert_eq!((facts.video.unwrap().codec, facts.audio), ("VP8".to_owned(), None));
     });
-    std::fs::remove_file(film).unwrap();
 }
 
 #[test]
 fn the_first_sound_that_can_be_heard_is() {
-    let film = film("sounds", &[PICTURE, LOST_SOUND, LOST_SOUND, SOUND, SOUND]);
+    let film = film(&[PICTURE, LOST_SOUND, LOST_SOUND, SOUND, SOUND]);
     with_clip(&film, 1.0, |rig| {
         let facts = rig.engine.facts();
         assert_eq!((facts.unseen, facts.unheard), (None, None));
@@ -91,12 +89,11 @@ fn the_first_sound_that_can_be_heard_is() {
         rig.settle();
         assert_eq!(rig.engine.facts().audio.unwrap().codec, "FLAC");
     });
-    std::fs::remove_file(film).unwrap();
 }
 
 #[test]
 fn a_film_with_neither_fails_and_says_why() {
-    let film = film("neither", &[LOST_PICTURE, LOST_SOUND]);
+    let film = film(&[LOST_PICTURE, LOST_SOUND]);
     let context = glib::MainContext::new();
     context
         .with_thread_default(|| {
@@ -121,5 +118,4 @@ fn a_film_with_neither_fails_and_says_why() {
             assert_eq!(facts.unheard.as_deref(), Some("Vorbis"));
         })
         .unwrap();
-    std::fs::remove_file(film).unwrap();
 }

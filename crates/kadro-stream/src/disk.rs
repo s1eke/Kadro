@@ -246,12 +246,13 @@ impl Disk {
 
 #[cfg(test)]
 mod tests {
+    use tempfile::tempdir;
+
     use super::*;
-    use crate::test_dir::TestDir;
 
     #[test]
     fn keeps_parts_from_one_run_to_the_next() {
-        let dir = TestDir::new();
+        let dir = tempdir().unwrap();
         let key = FileKey::new("http:host/a.mkv", 3000, Some("v1"));
         let disk = Disk::open(dir.path(), 1 << 20).unwrap();
         disk.write(key, 0, &[1; 1000]).unwrap();
@@ -275,7 +276,7 @@ mod tests {
 
     #[test]
     fn drops_what_was_used_longest_ago() {
-        let dir = TestDir::new();
+        let dir = tempdir().unwrap();
         let key = FileKey::new("a", 1, None);
         let disk = Disk::open(dir.path(), 10_000).unwrap();
         for number in 0..10 {
@@ -295,7 +296,7 @@ mod tests {
 
     #[test]
     fn copes_with_parts_the_system_deleted() {
-        let dir = TestDir::new();
+        let dir = tempdir().unwrap();
         let key = FileKey::new("a", 1, None);
         let disk = Disk::open(dir.path(), 1 << 20).unwrap();
         disk.write(key, 4, &[9; 500]).unwrap();
@@ -311,7 +312,7 @@ mod tests {
 
     #[test]
     fn refuses_what_can_never_fit() {
-        let dir = TestDir::new();
+        let dir = tempdir().unwrap();
         let disk = Disk::open(dir.path(), 100).unwrap();
         assert!(disk.write(FileKey::new("a", 1, None), 0, &[0; 101]).is_err());
         assert_eq!(disk.used(), 0);

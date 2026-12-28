@@ -67,9 +67,8 @@ async fn watch(name: &str, line: Conditions, disk: bool, seed: u64) -> Seen {
     let origin = Origin::start(Files::one("/film.mkv", SIZE), line).await;
     let url = origin.url("/film.mkv").parse().unwrap();
     let file = HttpFile::new(Http::new().unwrap(), url, Access::default()).unwrap();
-    let folder = std::env::temp_dir().join(format!("kadro-soak-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    let kept = disk.then(|| Arc::new(Disk::open(&folder, 8000 * MIB).unwrap()));
+    let folder = tempfile::tempdir().unwrap();
+    let kept = disk.then(|| Arc::new(Disk::open(folder.path(), 8000 * MIB).unwrap()));
     let config = Config {
         memory: 48 * MIB,
         ..Config::default()
@@ -143,7 +142,6 @@ async fn watch(name: &str, line: Conditions, disk: bool, seed: u64) -> Seen {
     seen.sent = origin.sent();
     seen.kept = session.status().buffered.iter().map(|here| here.end - here.start).sum();
     session.close();
-    let _ = std::fs::remove_dir_all(&folder);
     let (mut after, stalls) = (seen.after_seeks.clone(), seen.stalls.iter().sum::<Duration>());
     after.sort();
     eprintln!(

@@ -151,27 +151,18 @@ pub fn usual_folders() -> Vec<(Usual, PathBuf)> {
 
 #[cfg(test)]
 mod tests {
+    use tempfile::{TempDir, tempdir};
+
     use super::*;
 
-    struct Folder(PathBuf);
-
-    impl Folder {
-        fn new(name: &str, files: &[&str]) -> Self {
-            let path = std::env::temp_dir().join(format!("kadro-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&path);
-            for file in files {
-                let file = path.join(file);
-                fs::create_dir_all(file.parent().unwrap()).unwrap();
-                fs::write(file, b"x").unwrap();
-            }
-            Folder(path)
+    fn folder(files: &[&str]) -> TempDir {
+        let folder = tempdir().unwrap();
+        for file in files {
+            let file = folder.path().join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, b"x").unwrap();
         }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
+        folder
     }
 
     fn names(entries: &[Entry]) -> Vec<&str> {
@@ -191,29 +182,29 @@ mod tests {
     #[test]
     fn lists_a_folder() {
         let files = ["ep10.mkv", "ep2.mkv", "ep2.srt", ".hidden.mkv", "Season 2/a.mkv", "b/c"];
-        let folder = Folder::new("browse", &files);
-        let entries = browse(&folder.0).unwrap();
+        let folder = folder(&files);
+        let entries = browse(folder.path()).unwrap();
         assert_eq!(names(&entries), ["b", "Season 2", "ep2.mkv", "ep2.srt", "ep10.mkv"]);
         assert!(entries[0].folder && entries[0].size.is_none());
         assert_eq!(entries[2].size, Some(1));
         assert!(entries[2].modified.unwrap() > 1_700_000_000_000);
-        assert!(browse(&folder.0.join("nothing")).is_err());
+        assert!(browse(&folder.path().join("nothing")).is_err());
     }
 
     #[test]
     fn finds_the_videos_in_what_was_dropped() {
         let files = ["2.mkv", "1.mkv", "readme.txt", "extras/x.mp4", "film.mov"];
-        let folder = Folder::new("dropped", &files);
-        let at = |name: &str| folder.0.join(name);
-        let dropped = [at("film.mov"), at("readme.txt"), folder.0.clone(), at("gone.mkv")];
+        let folder = folder(&files);
+        let at = |name: &str| folder.path().join(name);
+        let dropped = [at("film.mov"), at("readme.txt"), folder.path().to_owned(), at("gone.mkv")];
         assert_eq!(names(&videos_in(&dropped)), ["film.mov", "1.mkv", "2.mkv", "x.mp4"]);
     }
 
     #[cfg(unix)]
     #[test]
     fn does_not_go_round_in_circles() {
-        let folder = Folder::new("circle", &["a/1.mkv"]);
-        std::os::unix::fs::symlink(&folder.0, folder.0.join("a/up")).unwrap();
-        assert_eq!(names(&videos_in(std::slice::from_ref(&folder.0))), ["1.mkv"]);
+        let folder = folder(&["a/1.mkv"]);
+        std::os::unix::fs::symlink(folder.path(), folder.path().join("a/up")).unwrap();
+        assert_eq!(names(&videos_in(&[folder.path().to_owned()])), ["1.mkv"]);
     }
 }

@@ -4,7 +4,7 @@
 mod android;
 
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -12,6 +12,7 @@ use std::{
 use android::{Film, Played, Player};
 use kadro_origin::{Conditions, Files, LoginKind, Origin, PASSWORD, USER, made};
 use kadro_stream::{Access, Config, Dav, Descriptor, Error, Http, HttpFile, Playing, Role, Streams};
+use tempfile::{TempDir, tempdir};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -20,27 +21,10 @@ use tokio::{
 
 const MIB: u64 = 1024 * 1024;
 
-struct Folder(PathBuf);
-
-impl Folder {
-    fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("kadro-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).unwrap();
-        Folder(path)
-    }
-
-    fn write(&self, path: impl AsRef<Path>, data: &[u8]) {
-        let path = self.0.join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, data).unwrap();
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+fn write(folder: &TempDir, path: impl AsRef<Path>, data: &[u8]) {
+    let path = folder.path().join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, data).unwrap();
 }
 
 /// Reads `len` bytes at `start` as a player would: status and body.
@@ -72,17 +56,17 @@ fn url_file(origin: &Origin, path: &str) -> HttpFile {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn browses_and_plays_from_a_webdav_server() {
-    let folder = Folder::new("dav");
+    let folder = tempdir().unwrap();
     let film: Vec<u8> = (0..3 * MIB).map(|i| (i % 251) as u8).collect();
-    folder.write("电影/第 1 季/Tom & Jerry [1080p] #1.mkv", &film);
-    folder.write("电影/第 1 季/Tom & Jerry [1080p] #1.zh.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHi\n");
-    folder.write("100% real?.mp4", b"x");
+    write(&folder, "电影/第 1 季/Tom & Jerry [1080p] #1.mkv", &film);
+    write(&folder, "电影/第 1 季/Tom & Jerry [1080p] #1.zh.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHi\n");
+    write(&folder, "100% real?.mp4", b"x");
     for login in [LoginKind::Basic, LoginKind::Digest] {
         let conditions = Conditions {
             login: Some(login),
             ..Conditions::default()
         };
-        let origin = Origin::start(Files::Folder(folder.0.clone()), conditions).await;
+        let origin = Origin::start(Files::Folder(folder.path().to_owned()), conditions).await;
         let http = Http::new().unwrap();
         let address = origin.url("/");
 
@@ -175,11 +159,11 @@ async fn tells_progress_on_the_clock_of_the_player() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn leaves_playlists_to_the_player_and_refuses_pages() {
-    let folder = Folder::new("kinds");
-    folder.write("live.m3u8", b"#EXTM3U\n#EXTINF:4,\na.ts\n");
-    folder.write("page.html", b"<!doctype html><title>Log in</title>");
-    folder.write("a.mp4", &[7; 5000]);
-    let origin = Origin::start(Files::Folder(folder.0.clone()), Conditions::default()).await;
+    let folder = tempdir().unwrap();
+    write(&folder, "live.m3u8", b"#EXTM3U\n#EXTINF:4,\na.ts\n");
+    write(&folder, "page.html", b"<!doctype html><title>Log in</title>");
+    write(&folder, "a.mp4", &[7; 5000]);
+    let origin = Origin::start(Files::Folder(folder.path().to_owned()), Conditions::default()).await;
     let streams = Streams::start(None, 0).await.unwrap();
     let live = streams.open(url_file(&origin, "/live.m3u8"), None, Config::default());
     let live = live.await.unwrap();
@@ -200,9 +184,9 @@ async fn leaves_playlists_to_the_player_and_refuses_pages() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn shows_how_a_small_file_begins() {
-    let folder = Folder::new("small");
-    folder.write("a.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHi\n");
-    let origin = Origin::start(Files::Folder(folder.0.clone()), Conditions::default()).await;
+    let folder = tempdir().unwrap();
+    write(&folder, "a.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHi\n");
+    let origin = Origin::start(Files::Folder(folder.path().to_owned()), Conditions::default()).await;
     for no_ranges in [false, true] {
         origin.change(|conditions| conditions.no_ranges = no_ranges);
         let there = url_file(&origin, "/a.srt");
@@ -276,16 +260,16 @@ fn film_with(more: usize, seconds: u32, gop: u32, frame: u32) -> Vec<u8> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn goes_on_at_the_keyframe_before_where_a_film_was_left() {
-    let folder = Folder::new("resume");
+    let folder = tempdir().unwrap();
     // 200 KB a second, a keyframe every ten, or every forty.
-    folder.write("a.mp4", &film(120, 10, 20_000));
-    folder.write("b.mp4", &film(120, 40, 20_000));
+    write(&folder, "a.mp4", &film(120, 10, 20_000));
+    write(&folder, "b.mp4", &film(120, 40, 20_000));
     let slow = Conditions {
         delay: Duration::from_millis(50),
         total: Some(1_000_000),
         ..Conditions::default()
     };
-    let origin = Origin::start(Files::Folder(folder.0.clone()), slow).await;
+    let origin = Origin::start(Files::Folder(folder.path().to_owned()), slow).await;
     let streams = Streams::start(None, 0).await.unwrap();
     let open = async |name: &str| {
         let ready = streams.open(url_file(&origin, name), None, Config::default());
@@ -314,14 +298,14 @@ async fn goes_on_at_the_keyframe_before_where_a_film_was_left() {
 #[tokio::test(flavor = "multi_thread")]
 async fn brings_the_beginning_then_the_place_and_nothing_else() {
     // A megabyte a second, a keyframe every ten.
-    let folder = Folder::new("opening");
-    folder.write("a.mp4", &film(100, 10, 100_000));
+    let folder = tempdir().unwrap();
+    write(&folder, "a.mp4", &film(100, 10, 100_000));
     let slow = Conditions {
         delay: Duration::from_millis(50),
         total: Some(3_300_000),
         ..Conditions::default()
     };
-    let origin = Origin::start(Files::Folder(folder.0.clone()), slow).await;
+    let origin = Origin::start(Files::Folder(folder.path().to_owned()), slow).await;
     let streams = Streams::start(None, 0).await.unwrap();
     let ready = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());
     let id = ready.await.unwrap().id;
@@ -351,17 +335,17 @@ async fn brings_the_beginning_then_the_place_and_nothing_else() {
 }
 
 /// Opens a film on a line some way off, and has it played for a while.
-async fn opens(name: &str, bitrate: u32, rate: f64, line: Conditions) -> Played {
-    let folder = Folder::new(name);
+async fn opens(bitrate: u32, rate: f64, line: Conditions) -> Played {
+    let folder = tempdir().unwrap();
     // That of a film of two hours.
     let index = 500_000;
-    folder.write("a.mp4", &film_with(index, 30, 5, bitrate / 10));
+    write(&folder, "a.mp4", &film_with(index, 30, 5, bitrate / 10));
     let line = Conditions {
         handshake: Duration::from_millis(100),
         delay: Duration::from_millis(100),
         ..line
     };
-    let origin = Origin::start(Files::Folder(folder.0.clone()), line).await;
+    let origin = Origin::start(Files::Folder(folder.path().to_owned()), line).await;
     let streams = Arc::new(Streams::start(None, 0).await.unwrap());
     let ready = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());
     let id = ready.await.unwrap().id;
@@ -395,7 +379,7 @@ async fn plays_on_once_it_has_begun() {
         ("both", 3_000_000, 1.0, each(1_500_000), 3700),
     ];
     let films = films.map(|(name, bitrate, rate, line, most)| {
-        (name, tokio::spawn(opens(name, bitrate, rate, line)), most)
+        (name, tokio::spawn(opens(bitrate, rate, line)), most)
     });
     for (name, played, most) in films {
         let played = played.await.unwrap();
@@ -409,13 +393,13 @@ async fn plays_on_once_it_has_begun() {
 #[tokio::test(flavor = "multi_thread")]
 async fn goes_to_the_keyframe_where_the_rest_would_take_long() {
     // 200 KB a second, a keyframe every ten.
-    let folder = Folder::new("landing");
-    folder.write("a.mp4", &film(120, 10, 20_000));
+    let folder = tempdir().unwrap();
+    write(&folder, "a.mp4", &film(120, 10, 20_000));
     let slow = Conditions {
         total: Some(1_000_000),
         ..Conditions::default()
     };
-    let origin = Origin::start(Files::Folder(folder.0.clone()), slow).await;
+    let origin = Origin::start(Files::Folder(folder.path().to_owned()), slow).await;
     let streams = Streams::start(None, 0).await.unwrap();
     let ready = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());
     let id = ready.await.unwrap().id;

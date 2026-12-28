@@ -12,6 +12,7 @@ use kadro_stream::{
     Access, Config, Disk, Error, Http, HttpFile, Login, Opening, Pace, Role, Session,
     plan::BLOCK,
 };
+use tempfile::tempdir;
 
 const MIB: u64 = 1024 * 1024;
 
@@ -60,22 +61,6 @@ impl Dice {
     }
 }
 
-struct Folder(std::path::PathBuf);
-
-impl Folder {
-    fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("kadro-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        Folder(path)
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn reads_a_file_from_end_to_end_and_only_once() {
     let size = 40 * MIB + 12_345;
@@ -107,8 +92,8 @@ async fn gives_the_right_bytes_whatever_happens() {
     )
     .await;
     // Little memory and a small disk: blocks come and go all the time.
-    let folder = Folder::new("whatever");
-    let disk = Arc::new(Disk::open(&folder.0, 12 * MIB).unwrap());
+    let folder = tempdir().unwrap();
+    let disk = Arc::new(Disk::open(folder.path(), 12 * MIB).unwrap());
     let config = Config {
         memory: 6 * MIB,
         ahead_bytes: 4 * MIB..6 * MIB,
@@ -150,10 +135,10 @@ async fn gives_the_right_bytes_whatever_happens() {
 async fn plays_from_disk_what_was_seen_before() {
     let size = 12 * MIB + 5;
     let origin = origin(size, Conditions::default()).await;
-    let folder = Folder::new("again");
+    let folder = tempdir().unwrap();
     let config = Config::default;
     {
-        let disk = Arc::new(Disk::open(&folder.0, 100 * MIB).unwrap());
+        let disk = Arc::new(Disk::open(folder.path(), 100 * MIB).unwrap());
         let session = open_with(&origin, Some(disk.clone()), config()).await;
         read(&session, 0..size).await.unwrap();
         session.close();
@@ -164,7 +149,7 @@ async fn plays_from_disk_what_was_seen_before() {
         assert_eq!(disk.used(), size);
     }
     let before = origin.sent();
-    let disk = Arc::new(Disk::open(&folder.0, 100 * MIB).unwrap());
+    let disk = Arc::new(Disk::open(folder.path(), 100 * MIB).unwrap());
     let session = open_with(&origin, Some(disk), config()).await;
     assert_eq!(session.status().buffered, vec![0..size]);
     read(&session, 0..size).await.unwrap();
@@ -175,10 +160,15 @@ async fn plays_from_disk_what_was_seen_before() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn gives_what_is_at_hand_and_fetches_nothing_for_it() {
-    let size = 12 * MIB + 5;
-    let origin = origin(size, Conditions::default()).await;
-    let folder = Folder::new("hand");
-    let disk = || Arc::new(Disk::open(&folder.0, 100 * MIB).unwrap());
+    // No reading ahead gets to the end of this one.
+    let size = 500 * MIB + 5;
+    let line = Conditions {
+        total: Some(40 * MIB),
+        ..Conditions::default()
+    };
+    let origin = origin(size, line).await;
+    let folder = tempdir().unwrap();
+    let disk = || Arc::new(Disk::open(folder.path(), 100 * MIB).unwrap());
     let right = |at: u64, len: u64, data: &[u8]| data.len() as u64 == len && is_made(at, data);
     {
         let disk = disk();
@@ -586,8 +576,8 @@ async fn reads_far_ahead_only_once() {
     };
     let origin = origin(size, line).await;
     // Much more is read ahead than memory holds: the rest is on the disk.
-    let folder = Folder::new("far-ahead");
-    let disk = Arc::new(Disk::open(&folder.0, 1024 * MIB).unwrap());
+    let folder = tempdir().unwrap();
+    let disk = Arc::new(Disk::open(folder.path(), 1024 * MIB).unwrap());
     let config = Config {
         memory: 8 * MIB,
         ahead_bytes: 64 * MIB..64 * MIB,
@@ -641,11 +631,11 @@ async fn reads_less_far_ahead_when_the_disk_is_full() {
         ..Conditions::default()
     };
     let origin = origin(size, line).await;
-    let folder = Folder::new("full-disk");
-    let disk = Arc::new(Disk::open(&folder.0, 1024 * MIB).unwrap());
+    let folder = tempdir().unwrap();
+    let disk = Arc::new(Disk::open(folder.path(), 1024 * MIB).unwrap());
     // Nothing can be written below a file.
-    std::fs::remove_dir_all(&folder.0).unwrap();
-    std::fs::write(&folder.0, "").unwrap();
+    std::fs::remove_dir_all(folder.path()).unwrap();
+    std::fs::write(folder.path(), "").unwrap();
     let config = Config {
         memory: 16 * MIB,
         ahead_bytes: 64 * MIB..64 * MIB,
@@ -659,7 +649,7 @@ async fn reads_less_far_ahead_when_the_disk_is_full() {
     tokio::time::sleep(Duration::from_millis(1500)).await;
     let sent = origin.sent();
     let buffered = session.status().buffered;
-    let _ = std::fs::remove_file(&folder.0);
+    let _ = std::fs::remove_file(folder.path());
     // Half of the memory is for what comes next.
     assert!(sent <= 32 * MIB, "{} MiB sent for 28", sent / MIB);
     // The last two MiB of them may not be worth a request yet.

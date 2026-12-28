@@ -62,7 +62,8 @@ fn gtk_plays_through_the_backend() {
     kadro_gst::install().unwrap();
     kadro_gst::install().expect("installing twice does nothing");
 
-    let clip = std::env::temp_dir().join(format!("kadro gtk ü {}.webm", std::process::id()));
+    let folder = tempfile::tempdir().unwrap();
+    let clip = folder.path().join("a film ü.webm");
     make_clip(&clip);
     let source = clip.to_str().unwrap();
 
@@ -144,6 +145,4 @@ fn gtk_plays_through_the_backend() {
     // A file that is not there is an error, not a hang.
     let missing = gtk::MediaFile::for_filename("/nowhere/at-all.mp4");
     until("the error", || missing.error().is_some());
-
-    let _ = std::fs::remove_file(&clip);
 }

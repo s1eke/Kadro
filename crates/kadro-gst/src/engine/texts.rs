@@ -1,16 +1,16 @@
 //! Films with subtitles inside. Kadro reads and draws those itself: the
 //! pipeline is to leave them alone, and not to wait for the first of them.
 
-use std::path::PathBuf;
+use tempfile::TempPath;
 
 use super::{tests::with_clip, *};
 use crate::Stills;
 
 /// Half a minute of a film whose first text is said after twelve seconds.
 /// Until then it has an empty one, as `ffmpeg` writes them.
-fn film(name: &str) -> PathBuf {
+fn film() -> TempPath {
     gst::init().unwrap();
-    let path = std::env::temp_dir().join(format!("kadro-gst-{name}-{}.mp4", std::process::id()));
+    let path = tempfile::NamedTempFile::with_suffix(".mp4").unwrap().into_temp_path();
     let sound = "audio/x-raw,rate=48000 ! audioconvert ! opusenc ! queue ! mux.";
     let pipeline = gst::parse::launch(&format!(
         "mp4mux name=mux ! filesink location={} \
@@ -47,7 +47,7 @@ fn film(name: &str) -> PathBuf {
 
 #[test]
 fn a_film_does_not_wait_for_its_texts() {
-    let film = film("texts");
+    let film = film();
     // Whether GStreamer would is a matter of which of its threads is first.
     for _ in 0..12 {
         with_clip(&film, 1.0, |rig| {
@@ -58,16 +58,14 @@ fn a_film_does_not_wait_for_its_texts() {
             assert_eq!((playing.len(), texts.count()), (2, 0));
         });
     }
-    std::fs::remove_file(film).unwrap();
 }
 
 #[test]
 fn a_still_takes_nothing_but_the_picture() {
-    let film = film("still-texts");
+    let film = film();
     let uri = glib::filename_to_uri(&film, None).unwrap();
     for _ in 0..12 {
         let stills = Stills::open(&uri, Some(160)).unwrap();
         assert!(stills.at(20.0, false).unwrap().len() > 500);
     }
-    std::fs::remove_file(film).unwrap();
 }

@@ -2265,6 +2265,7 @@ name = "kadro-files"
 version = "0.1.0"
 dependencies = [
  "dirs",
+ "tempfile",
 ]
 
 [[package]]
@@ -2283,6 +2284,7 @@ dependencies = [
  "kadro-stream",
  "libc",
  "log",
+ "tempfile",
  "tokio",
 ]
 
@@ -2295,6 +2297,7 @@ dependencies = [
  "keyring-core",
  "log",
  "rusqlite",
+ "tempfile",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
 ]
@@ -2356,6 +2359,7 @@ dependencies = [
  "rustls-platform-verifier",
  "sha2",
  "socket2",
+ "tempfile",
  "tokio",
  "url",
  "webpki-roots",

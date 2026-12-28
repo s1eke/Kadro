@@ -33,8 +33,6 @@ pub mod server;
 pub mod session;
 pub mod source;
 pub mod streams;
-#[cfg(test)]
-mod test_dir;
 pub mod webdav;
 
 pub use auth::Login;

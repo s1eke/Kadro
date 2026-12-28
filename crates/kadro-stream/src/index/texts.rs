@@ -325,8 +325,9 @@ impl Reading {
 pub(crate) mod tests {
     use std::fs::{self, File};
 
+    use tempfile::tempdir;
+
     use super::*;
-    use crate::test_dir::TestDir;
 
     fn element(id: u32, data: &[u8]) -> Vec<u8> {
         let id: Vec<u8> = id.to_be_bytes().into_iter().skip_while(|b| *b == 0).collect();
@@ -436,7 +437,7 @@ pub(crate) mod tests {
 
     #[test]
     fn takes_texts_from_where_the_file_says_they_are() {
-        let dir = TestDir::new();
+        let dir = tempdir().unwrap();
         let path = dir.path().join("film.mkv");
         fs::write(&path, film(true)).unwrap();
         let contents = Contents::of_file(&path).unwrap();
@@ -460,7 +461,7 @@ pub(crate) mod tests {
 
     #[test]
     fn goes_through_the_file_for_texts() {
-        let dir = TestDir::new();
+        let dir = tempdir().unwrap();
         let path = dir.path().join("film.mkv");
         fs::write(&path, film(false)).unwrap();
         let contents = Contents::of_file(&path).unwrap();
@@ -482,7 +483,7 @@ pub(crate) mod tests {
 
     #[test]
     fn goes_through_a_film_without_an_index() {
-        let dir = TestDir::new();
+        let dir = tempdir().unwrap();
         let path = dir.path().join("film.mkv");
         let mut film = film(false);
         let cues = film.windows(4).rposition(|id| id == 0x1c53_bb6b_u32.to_be_bytes()).unwrap();
@@ -500,7 +501,7 @@ pub(crate) mod tests {
     #[test]
     fn goes_on_as_more_comes_in() {
         for named in [true, false] {
-            let dir = TestDir::new();
+            let dir = tempdir().unwrap();
             let (whole, begun) = (dir.path().join("whole.mkv"), dir.path().join("begun.mkv"));
             let film = film(named);
             fs::write(&whole, &film).unwrap();
@@ -575,7 +576,7 @@ pub(crate) mod tests {
 
     #[test]
     fn begins_with_the_picture_that_is_there() {
-        let dir = TestDir::new();
+        let dir = tempdir().unwrap();
         let path = dir.path().join("disc.mkv");
         let told = |reading: &mut Reading, time: f64| {
             let said = reading.around_in_file(time, &path).unwrap();
@@ -610,7 +611,7 @@ pub(crate) mod tests {
 
     #[test]
     fn does_not_trip_over_damage() {
-        let dir = TestDir::new();
+        let dir = tempdir().unwrap();
         let path = dir.path().join("film.mkv");
         let whole = film(true);
         let mut dice = 1u64;

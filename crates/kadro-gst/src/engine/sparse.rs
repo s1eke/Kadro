@@ -33,13 +33,12 @@ fn make_clip(path: &Path, seconds: u32) {
 #[test]
 fn a_picture_a_second_plays_in_time() {
     gst::init().unwrap();
-    let folder = std::env::temp_dir().join(format!("kadro-gst-sparse-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = tempfile::tempdir().unwrap();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     for seconds in [1, 2] {
-        make_clip(&folder.join(format!("{seconds}.mkv")), seconds);
+        make_clip(&folder.path().join(format!("{seconds}.mkv")), seconds);
     }
-    let files = Files::Folder(folder.clone());
+    let files = Files::Folder(folder.path().to_owned());
     let origin = runtime.block_on(Origin::start(files, Conditions::default()));
     for (seconds, rate) in [(1, 1.0), (2, 1.0), (1, 3.0)] {
         let context = glib::MainContext::new();
@@ -71,5 +70,4 @@ fn a_picture_a_second_plays_in_time() {
             })
             .unwrap();
     }
-    std::fs::remove_dir_all(&folder).unwrap();
 }

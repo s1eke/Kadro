@@ -288,17 +288,15 @@ fn give_back() {
 mod tests {
     use super::*;
 
-    /// Ten seconds of a test picture, black for the first `black` of them.
-    fn film(name: &str, size: (u32, u32), black: u32) -> String {
+    /// Ten seconds of a test picture, black for the first `black` of them, and
+    /// where they are.
+    fn film(black: u32) -> (tempfile::TempPath, String) {
         gst::init().unwrap();
-        let folder = std::env::temp_dir().join(format!("kadro-still-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let path = folder.join(name);
-        let (width, height) = size;
+        let path = tempfile::NamedTempFile::with_suffix(".mkv").unwrap().into_temp_path();
         let picture = |pattern: &str, frames: u32| {
             format!(
                 "videotestsrc pattern={pattern} num-buffers={frames} \
-                 ! video/x-raw,width={width},height={height},framerate=10/1 ! joined. "
+                 ! video/x-raw,width=640,height=360,framerate=10/1 ! joined. "
             )
         };
         let mut description = format!(
@@ -318,7 +316,8 @@ mod tests {
         );
         assert!(matches!(end.unwrap().view(), gst::MessageView::Eos(_)));
         pipeline.set_state(gst::State::Null).unwrap();
-        gst::glib::filename_to_uri(&path, None).unwrap().into()
+        let uri = gst::glib::filename_to_uri(&path, None).unwrap().into();
+        (path, uri)
     }
 
     /// The size in a JPEG's frame header.
@@ -337,21 +336,21 @@ mod tests {
 
     #[test]
     fn takes_pictures_of_the_size_asked_for() {
-        let film = film("size.mkv", (640, 360), 0);
-        let stills = Stills::open(&film, Some(320)).unwrap();
+        let (_film, uri) = film(0);
+        let stills = Stills::open(&uri, Some(320)).unwrap();
         assert!((stills.duration().unwrap() - 10.0).abs() < 0.2);
         let first = stills.at(1.0, false).unwrap();
         let second = stills.at(8.0, true).unwrap();
         assert_eq!(size_of(&first), (320, 180));
         assert_ne!(first, second);
-        let whole = Stills::open(&film, None).unwrap();
+        let whole = Stills::open(&uri, None).unwrap();
         assert_eq!(size_of(&whole.at(2.0, true).unwrap()), (640, 360));
     }
 
     #[test]
     fn skips_the_black_a_film_begins_with() {
-        let film = film("black.mkv", (640, 360), 2);
-        let stills = Stills::open(&film, Some(320)).unwrap();
+        let (_film, uri) = film(2);
+        let stills = Stills::open(&uri, Some(320)).unwrap();
         let black = stills.at(0.5, false).unwrap();
         assert!(stills.is_empty(&black), "{} bytes", black.len());
         let telling = stills.telling().unwrap();

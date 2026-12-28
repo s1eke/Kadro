@@ -137,9 +137,8 @@ mod tests {
 
     #[test]
     fn is_there_the_next_time() {
-        let folder = std::env::temp_dir().join(format!("kadro-library-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let path = folder.join("library.db");
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("library.db");
         let place = Place::File("/films/a.mkv".into());
         {
             let library = Library::open(&path).unwrap();
@@ -151,8 +150,6 @@ mod tests {
         let media = library.media_at(&place, &Details::default()).unwrap();
         assert_eq!(media.position, 61.5);
         assert_eq!(library.setting("theme").unwrap().as_deref(), Some("\"dark\""));
-        drop(library);
-        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
