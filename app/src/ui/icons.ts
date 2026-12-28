@@ -4,6 +4,7 @@ import arrowDownIcon from "../../assets/icons/arrow-down.svg";
 import arrowLeftIcon from "../../assets/icons/arrow-left.svg";
 import arrowUpIcon from "../../assets/icons/arrow-up.svg";
 import arrowUpDownIcon from "../../assets/icons/arrow-up-down.svg";
+import audioLinesIcon from "../../assets/icons/audio-lines.svg";
 import cameraIcon from "../../assets/icons/camera.svg";
 import captionsIcon from "../../assets/icons/captions.svg";
 import captionsOffIcon from "../../assets/icons/captions-off.svg";
@@ -89,6 +90,7 @@ export const icons = {
   "arrow-left": arrowLeftIcon,
   "arrow-up": arrowUpIcon,
   "arrow-up-down": arrowUpDownIcon,
+  "audio-lines": audioLinesIcon,
   "camera": cameraIcon,
   "captions": captionsIcon,
   "captions-off": captionsOffIcon,

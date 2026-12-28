@@ -232,7 +232,7 @@ settings:
   skip: Segundos por salto
   skipNote: As teclas ← → e os botões ao lado de reproduzir.
   subtitles: Legendas
-  subtitlesNote: Procura ao lado do vídeo um arquivo de legenda com o mesmo nome.
+  subtitlesNote: "Procura ao lado do vídeo um arquivo de legenda com o mesmo nome; se não houver, no próprio vídeo."
   subtitlesOn: Carregar legendas automaticamente
   system: Sistema
 
@@ -308,6 +308,7 @@ command:
   restart: Voltar ao início
   slower: "0,1× mais lento"
   softer: Diminuir o volume
+  sound: Próxima faixa de áudio
   subtitles: Mostrar ou ocultar legendas
   subtitlesEarlier: "Legendas 0,5 s antes"
   subtitlesInTime: Legendas no tempo certo
@@ -321,7 +322,9 @@ player:
   coming: "Carregando, %{speed}"
   earlier: "%{seconds} s antes"
   fill: Preencher a tela
+  forced: Só letreiros e falas em outro idioma
   inTime: No tempo certo
+  inside: No vídeo
   later: "%{seconds} s depois"
   light: "Brilho %{percent}%"
   loop: Repetir um trecho
@@ -340,11 +343,15 @@ player:
   rotate: Paisagem
   smooth: "Fluido até %{speed} nesta conexão"
   smoothAll: Fluido em qualquer velocidade nesta conexão
+  soundNumber: "Áudio %{number}"
+  sounds: Áudio
   stay: Ficar aqui
+  subtitleNumber: "Legendas %{number}"
   subtitlesOff: Legendas ocultas
   subtitlesOn: Legendas visíveis
   takeOut: Remover da fila
   timing: Ajuste de tempo
+  tracks: Legendas e áudio
   upNext: "A seguir: %{title}"
   volume: "Volume %{percent}%"
   volumeLabel: Volume

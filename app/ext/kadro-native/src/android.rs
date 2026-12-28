@@ -7,6 +7,7 @@
 
 pub mod facts;
 pub mod films;
+pub mod sounds;
 
 use std::{
     fmt,
@@ -122,6 +123,21 @@ fn text(env: &mut JNIEnv, value: JObject) -> Jni<Option<String>> {
     }
     let value = JString::from(value);
     Ok(Some(env.get_string(&value)?.into()))
+}
+
+/// Java's `String[]`. `None` for `null`.
+fn list(env: &mut JNIEnv, array: JObject) -> Jni<Option<Vec<Option<String>>>> {
+    if array.is_null() {
+        return Ok(None);
+    }
+    let array = JObjectArray::from(array);
+    let count = env.get_array_length(&array)?;
+    let mut texts = Vec::with_capacity(count as usize);
+    for at in 0..count {
+        let value = env.get_object_array_element(&array, at)?;
+        texts.push(text(env, value)?);
+    }
+    Ok(Some(texts))
 }
 
 /// What `toString` says. `None` for `null`.

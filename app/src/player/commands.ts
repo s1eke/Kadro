@@ -14,8 +14,10 @@ import { say } from "../ui/toast";
 import { type Command, keyFor } from "./keys";
 import { at, following, jump, queue } from "./queue";
 import type { Session } from "./session";
+import type { SoundState } from "./sounds";
 import type { Stage } from "./stage";
-import { calledOf, type SubtitleState } from "./subtitles";
+import type { SubtitleState } from "./subtitles";
+import { soundName } from "./tracks";
 
 export type Commands = ReturnType<typeof createCommands>;
 
@@ -25,7 +27,7 @@ export const inPlayer = signal<Commands | null>(null);
 /** The speeds with a button of their own. */
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
-export function createCommands(session: Session, stage: Stage, subtitles: SubtitleState) {
+export function createCommands(session: Session, stage: Stage, sounds: SoundState, subtitles: SubtitleState) {
   const { tell } = stage;
 
   const move = (seconds: number) => () => {
@@ -88,6 +90,10 @@ export function createCommands(session: Session, stage: Stage, subtitles: Subtit
       if (settings.muted()) tell(t("command.mute"), "volume-x");
       else tell(t("player.volume", { percent: Math.round(settings.volume() * 100) }), "volume-2");
     },
+    sound: () => {
+      const next = sounds.following();
+      if (next) void chooseSound(next.number);
+    },
     fullScreen: () => stage.setFull(!stage.full()),
     capture: () => void capture(),
     facts: () => stage.facts.set(!stage.facts()),
@@ -116,6 +122,12 @@ export function createCommands(session: Session, stage: Stage, subtitles: Subtit
     subtitlesLater: later(0.5),
     subtitlesInTime: later(0),
   };
+
+  async function chooseSound(number: number) {
+    if (!(await sounds.choose(number))) return;
+    const now = sounds.tracks().find((track) => track.on);
+    if (now) tell(soundName(now), "audio-lines");
+  }
 
   async function capture() {
     const now = session.opened();
@@ -157,11 +169,13 @@ export function createCommands(session: Session, stage: Stage, subtitles: Subtit
         return queue().length > 1;
       case "capture":
         return !!session.opened()?.stills;
+      case "sound":
+        return !!sounds.following();
       case "loopEnd":
       case "loopOff":
         return !!session.loop();
       case "subtitles":
-        return subtitles.files().length > 0;
+        return subtitles.files().some((file) => file.readable);
       case "subtitlesEarlier":
       case "subtitlesLater":
       case "subtitlesInTime":
@@ -174,12 +188,22 @@ export function createCommands(session: Session, stage: Stage, subtitles: Subtit
   const speeds = (): Entry[] =>
     SPEEDS.map((rate) => ({ label: speed(rate), checked: rate === session.rate(), run: () => setRate(rate) }));
 
+  /** The sounds there are to choose from. */
+  const voices = (): Entry[] =>
+    sounds.tracks().map((track) => ({
+      label: soundName(track),
+      checked: track.on,
+      disabled: !track.playable,
+      run: () => void chooseSound(track.number),
+    }));
+
   /** The subtitles there are to choose from. */
   const tracks = (): Entry[] => [
     { label: t("player.noSubtitles"), checked: !subtitles.track(), run: () => void subtitles.choose("") },
     ...subtitles.files().slice(0, 12).map((file) => ({
-      label: calledOf(file),
+      label: subtitles.nameOf(file),
       checked: subtitles.track()?.id === file.id,
+      disabled: !file.readable,
       run: () => void subtitles.choose(file.id),
     })),
   ];
@@ -218,13 +242,14 @@ export function createCommands(session: Session, stage: Stage, subtitles: Subtit
       more: speeds,
     },
     { label: t("settings.subtitles"), icon: "captions", more: tracks },
+    can("sound") && { label: t("player.sounds"), icon: "audio-lines", more: voices },
     "-",
     ...more(),
     can("queue") && action("queue", "list-video"),
     !touch && action("fullScreen", stage.full() ? "minimize" : "maximize"),
   ];
 
-  return { run, can, more, menu, speeds, tracks, toggles, setRate, setVolume, fill };
+  return { run, can, more, menu, speeds, voices, tracks, toggles, setRate, setVolume, fill, chooseSound };
 }
 
 /** `推后 0.5 秒`, `提前 1 秒`, `原时间`. */

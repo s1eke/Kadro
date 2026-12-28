@@ -45,6 +45,20 @@ pub struct Subtitle {
     pub(super) blocks: Option<Blocks>,
 }
 
+impl Subtitle {
+    /// One without any texts.
+    pub fn new(number: u32, coding: Coding) -> Self {
+        Subtitle {
+            number,
+            coding,
+            setup: [].into(),
+            forced: false,
+            listed: [].into(),
+            blocks: None,
+        }
+    }
+}
+
 /// How the texts of a track are written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Coding {

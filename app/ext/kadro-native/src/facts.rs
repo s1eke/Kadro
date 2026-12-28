@@ -280,7 +280,7 @@ fn bits_of(mime: &str, profile: u32) -> u32 {
 
 /// What people call a MIME type.
 #[cfg(any(target_os = "android", test))]
-fn name_of(mime: &str) -> String {
+pub fn name_of(mime: &str) -> String {
     let name = match mime {
         "video/avc" => "H.264",
         "video/hevc" => "H.265",
@@ -296,6 +296,7 @@ fn name_of(mime: &str) -> String {
         "audio/eac3" | "audio/eac3-joc" => "E-AC-3",
         "audio/ac4" => "AC-4",
         "audio/mpeg" => "MP3",
+        "audio/mpeg-l2" | "audio/mpeg-L2" => "MP2",
         "audio/opus" => "Opus",
         "audio/vorbis" => "Vorbis",
         "audio/flac" => "FLAC",

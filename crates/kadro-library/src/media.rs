@@ -90,6 +90,8 @@ pub struct Choices {
     pub subtitle: Option<String>,
     /// Seconds the subtitles come later.
     pub subtitle_delay: f64,
+    /// The number of its sound, when it is not to be the usual one.
+    pub sound: Option<u32>,
 }
 
 /// How long the credits take, about.
@@ -112,7 +114,8 @@ pub fn resume_at(position: f64, duration: Option<f64>) -> Option<f64> {
 
 const COLUMNS: &str = "media.id, media.kind, media.source, media.path, media.title, \
     media.duration, media.width, media.height, media.position, media.finished, \
-    media.played, media.still, media.rate, media.subtitle, media.subtitle_delay";
+    media.played, media.still, media.rate, media.subtitle, media.subtitle_delay, \
+    media.sound";
 
 fn read(row: &Row) -> Result<Media> {
     let path: String = row.get(3)?;
@@ -136,6 +139,7 @@ fn read(row: &Row) -> Result<Media> {
             rate: row.get(12)?,
             subtitle: row.get(13)?,
             subtitle_delay: row.get(14)?,
+            sound: row.get(15)?,
         },
     })
 }
@@ -248,8 +252,9 @@ impl Library {
 
     pub fn save_choices(&self, id: i64, choices: &Choices) -> Result<()> {
         self.db().execute(
-            "UPDATE media SET rate = ?2, subtitle = ?3, subtitle_delay = ?4 WHERE id = ?1",
-            params![id, choices.rate, choices.subtitle, choices.subtitle_delay],
+            "UPDATE media SET rate = ?2, subtitle = ?3, subtitle_delay = ?4, sound = ?5
+             WHERE id = ?1",
+            params![id, choices.rate, choices.subtitle, choices.subtitle_delay, choices.sound],
         )?;
         Ok(())
     }
@@ -478,6 +483,7 @@ mod tests {
             rate: Some(1.5),
             subtitle: Some("/a.zh.srt".into()),
             subtitle_delay: -0.5,
+            sound: Some(1),
         };
         library.save_choices(media.id, &choices).unwrap();
         assert_eq!(file(&library, "/a.mkv").choices, choices);

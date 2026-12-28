@@ -232,7 +232,7 @@ settings:
   skip: スキップする秒数
   skipNote: ← → キーと、再生ボタンの両側のボタン。
   subtitles: 字幕
-  subtitlesNote: 動画と同じ名前の字幕ファイルを隣から探します。
+  subtitlesNote: 動画と同じ名前の字幕ファイルを隣から探し、なければ動画内の字幕を使います。
   subtitlesOn: 字幕を自動で読み込む
   system: システムに合わせる
 
@@ -308,6 +308,7 @@ command:
   restart: 最初に戻る
   slower: "0.1× 遅く"
   softer: 音量を下げる
+  sound: 次の音声
   subtitles: 字幕の表示／非表示
   subtitlesEarlier: 字幕を 0.5 秒早める
   subtitlesInTime: 字幕のずれを元に戻す
@@ -321,7 +322,9 @@ player:
   coming: "バッファ中 %{speed}"
   earlier: "%{seconds} 秒早く"
   fill: 画面いっぱいに表示
+  forced: 画面の文字と外国語のセリフのみ
   inTime: ずれなし
+  inside: 動画内
   later: "%{seconds} 秒遅く"
   light: "明るさ %{percent}%"
   loop: 区間リピート
@@ -340,11 +343,15 @@ player:
   rotate: 横向き
   smooth: "今の回線なら %{speed} まで滑らかに再生できます"
   smoothAll: 今の回線ならどの速度でも滑らかです
+  soundNumber: "音声 %{number}"
+  sounds: 音声
   stay: このまま
+  subtitleNumber: "字幕 %{number}"
   subtitlesOff: 字幕オフ
   subtitlesOn: 字幕オン
   takeOut: キューから外す
   timing: タイミング
+  tracks: 字幕と音声
   upNext: "次：%{title}"
   volume: "音量 %{percent}%"
   volumeLabel: 音量

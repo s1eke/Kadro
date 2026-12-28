@@ -73,7 +73,7 @@ export function Choice<T extends string | number>(props: {
           <Radio
             checked={props.value === choice().value}
             onChange={() => props.onChange(choice().value)}
-            class={`group h-[calc(var(--control)-4px)] grow items-center justify-center rounded-[5px] px-3 transition-colors duration-100 hover:bg-hover checked:bg-card checked:shadow-xs ${RING}`}
+            class={`group h-[calc(var(--control)-4px)] grow items-center justify-center rounded-[5px] px-3 transition-colors duration-100 hover:bg-hover checked:bg-chosen checked:shadow-xs ${RING}`}
           >
             <Text class="line-clamp-1 text-body text-muted-foreground group-checked:font-medium group-checked:text-foreground">
               {choice().text}

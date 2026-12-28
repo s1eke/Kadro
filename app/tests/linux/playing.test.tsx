@@ -132,6 +132,48 @@ describe("a film", () => {
     await playing(app);
   }, 60_000);
 
+  test("has its own sounds and subtitles to choose from, and the next one goes on with them", async () => {
+    const checked = (row: string) => app.accessibility(`role:radio[${row}]`)?.checked === "true";
+    const panel = async (part: string) => {
+      await controls(app);
+      await app.press("id:subtitles-open");
+      await app.waitFor(`role:radio[${part}]`);
+      await app.press(`role:radio[${part}]`);
+    };
+    const app = await plays("../films-tracks/Regatta E01.mkv");
+    // They speak Japanese in it: the English subtitles come by themselves.
+    await app.waitFor("On your marks.", { timeout: 20_000 });
+    await panel("Audio");
+    expect(checked("Japanese")).toBe(true);
+    const before = clock(app).now;
+    await app.press("role:radio[English · Commentary]");
+    await app.waitUntil(() => checked("English · Commentary"));
+    expect(clock(app).now - before).toBeLessThanOrEqual(1);
+    await app.press("role:radio[Subtitles]");
+    expect(checked("English")).toBe(true);
+    await app.press("role:radio[German]");
+    await app.waitFor("Auf die Plätze.");
+    await app.keyboard.press("escape");
+
+    // Nothing is said in this one for long, and it does not wait for that. It has no German subtitles.
+    await app.keyboard.press("pagedown");
+    await app.waitFor("2/2", { timeout: 20_000 });
+    await playing(app);
+    await panel("Audio");
+    expect(checked("English")).toBe(true);
+    await app.keyboard.press("escape");
+    await app.waitFor("Around the last buoy.", { timeout: 30_000 });
+
+    // The first is as it was left.
+    await app.keyboard.press("pageup");
+    await app.waitFor("1/2", { timeout: 20_000 });
+    await playing(app);
+    await panel("Audio");
+    expect(checked("English · Commentary")).toBe(true);
+    await app.press("role:radio[Subtitles]");
+    expect(checked("German")).toBe(true);
+  }, 90_000);
+
   test("that is none says so, and leaves a way back", async () => {
     const app = await start();
     await app.keyboard.press("mod+u");

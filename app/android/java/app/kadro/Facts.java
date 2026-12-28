@@ -48,9 +48,7 @@ public final class Facts {
                     facts[6] = type;
                     facts[7] = number(format, MediaFormat.KEY_CHANNEL_COUNT);
                     facts[8] = number(format, MediaFormat.KEY_SAMPLE_RATE);
-                    // For any sound of the type: the player tries them whatever they say of channels.
-                    MediaFormat usual = MediaFormat.createAudioFormat(type, 48000, 2);
-                    facts[11] = new MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(usual);
+                    facts[11] = decoder(type);
                 }
             }
         } finally {
@@ -64,8 +62,8 @@ public final class Facts {
      * many frames there were and how many it left out, then the sound's decoder. {@code null} when it does not say. On
      * the interface's thread.
      */
-    public static String[] player(Activity front, String source) {
-        MediaPlayer player = front == null ? null : find(front.getWindow().getDecorView(), source);
+    public static String[] work(Activity front, String source) {
+        MediaPlayer player = player(front, source);
         if (player == null) return null;
         PersistableBundle told;
         try {
@@ -84,7 +82,14 @@ public final class Facts {
         };
     }
 
-    /** NSH's {@code Video} keeps its player to itself. Without this the panel says less, and nothing else changes. */
+    /**
+     * The player that shows {@code source}, if one does. NSH's {@code Video} keeps it to itself: without this there is
+     * less to tell and no choice of sounds, and nothing else changes.
+     */
+    static MediaPlayer player(Activity front, String source) {
+        return front == null ? null : find(front.getWindow().getDecorView(), source);
+    }
+
     private static MediaPlayer find(View view, String source) {
         if (view.getClass().getName().equals("com.longbridge.nsh.VideoBox")) {
             try {
@@ -109,6 +114,12 @@ public final class Facts {
         return field.get(view);
     }
 
+    /** The decoder for any sound of a type: the player tries them whatever they say of channels. */
+    static String decoder(String type) {
+        MediaFormat usual = MediaFormat.createAudioFormat(type, 48000, 2);
+        return new MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(usual);
+    }
+
     /** Whether a decoder is hardware: {@code "true"}, {@code "false"}, or {@code null} for one that is not known. */
     private static String hardware(String decoder) {
         if (decoder == null) return null;
@@ -124,7 +135,7 @@ public final class Facts {
     }
 
     /** Some extractors tell a number as a {@code float}, others as an {@code int}. */
-    private static String number(MediaFormat format, String key) {
+    static String number(MediaFormat format, String key) {
         if (!format.containsKey(key)) return null;
         try {
             return String.valueOf(format.getInteger(key));

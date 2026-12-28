@@ -8,13 +8,14 @@ use std::{
 
 use kadro_files::is_video;
 use kadro_stream::{Http, parse_address};
-use kadro_subtitle::{Hints, is_subtitle, language_of, matching};
+use kadro_subtitle::{Hints, is_forced, is_subtitle, language_of, matching};
 use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
 
 use crate::{
     browser::parent,
     core::core,
+    inside::{self, Around},
     system::joined,
     values::{Failure, Place, PlaceKind},
 };
@@ -36,8 +37,31 @@ pub struct SubtitleFile {
     /// A BCP 47 tag, when the name tells.
     #[prop(nullable)]
     pub language: Option<String>,
-    /// It belongs to the video, by its name. The best comes first.
+    /// It belongs to the video, and is for the user to read. The best comes
+    /// first.
     pub matching: bool,
+    /// It is no file of its own, but one of the tracks of the video. `label`
+    /// is its title then, and `name` its format.
+    pub inside: bool,
+    /// It has only signs, and what is said in a foreign language.
+    pub forced: bool,
+    /// Kadro can show it.
+    pub readable: bool,
+}
+
+impl Default for SubtitleFile {
+    fn default() -> Self {
+        SubtitleFile {
+            id: String::new(),
+            name: String::new(),
+            label: String::new(),
+            language: None,
+            matching: false,
+            inside: false,
+            forced: false,
+            readable: true,
+        }
+    }
 }
 
 /// One language or version of the subtitles in a file.
@@ -111,7 +135,8 @@ impl From<kadro_subtitle::Cue> for Cue {
     }
 }
 
-/// Subtitle files, in any encoding and of any common format.
+/// Subtitles beside a video, in any encoding and of any common format, and
+/// those inside it.
 #[module]
 pub struct Subtitles;
 
@@ -135,6 +160,19 @@ impl Subtitles {
         Ok(read(place, id, frame_rate, locale).await?)
     }
 
+    /// The subtitles inside a video that is open (`Opened.id`), the user's
+    /// language before others. It waits until the video told which it has.
+    pub async fn inside(video: u32, locale: String) -> Vec<SubtitleFile> {
+        inside::list(video, &locale).await
+    }
+
+    /// What subtitles inside a video have on the screen some time before and
+    /// after `time`, as far as that is here. Ask again when playback comes
+    /// near `until`. Rejects with `pictures` for those that are no text.
+    pub async fn around(video: u32, id: String, time: f64) -> Result<Around, JsError> {
+        Ok(inside::around(video, &id, time).await?)
+    }
+
     /// A file on this device as one to choose, by its id: `file:` and its
     /// path, or one that `keep` gave. `null` when it is no subtitle file.
     pub fn by_id(id: String) -> Option<SubtitleFile> {
@@ -147,6 +185,7 @@ impl Subtitles {
             name: name.to_owned(),
             matching: true,
             id: id.clone(),
+            ..SubtitleFile::default()
         })
     }
 
@@ -215,9 +254,11 @@ async fn find(place: Place, locale: String) -> Result<Vec<SubtitleFile>, Failure
         .map(|found| SubtitleFile {
             id: files[found.index].id.clone(),
             name: files[found.index].name.clone(),
+            forced: is_forced(&found.label),
             label: found.label,
             language: found.language.map(str::to_owned),
             matching: true,
+            ..SubtitleFile::default()
         })
         .collect();
     let others = files.into_iter().filter(|file| found.iter().all(|found| found.id != file.id));
@@ -229,6 +270,7 @@ async fn find(place: Place, locale: String) -> Result<Vec<SubtitleFile>, Failure
             name: file.name,
             // With one film in the folder, all of them are for it.
             matching: videos == 1,
+            ..SubtitleFile::default()
         })
         .collect();
     found.extend(others);
@@ -314,9 +356,8 @@ fn guesses(address: &str) -> Vec<SubtitleFile> {
         SubtitleFile {
             id: format!("url:{guess}"),
             name,
-            label: String::new(),
-            language: None,
             matching: true,
+            ..SubtitleFile::default()
         }
     });
     guesses.collect()

@@ -7,13 +7,13 @@ import { known } from "../store/actions";
 import { isLocal, samePlace } from "../store/library";
 import { settings } from "../store/settings";
 import { codeOf } from "../store/words";
-import { at, beginning, current, following, type Item, jump, turn } from "./queue";
+import { at, beginning, current, following, type Item, jump, taste, turn } from "./queue";
 
 export const SLOWEST = 0.25;
 export const FASTEST = 4;
 
-/** On Linux the speed is up to Kadro's media backend, elsewhere to `Video`. */
-export const speedIsOurs = platform.os === "linux";
+/** On Linux `Video` plays through Kadro's own media backend, which is told what `Video` cannot be: the speed. */
+export const playerIsOurs = platform.os === "linux";
 
 /** A part that plays over and over. Without an end it is not chosen yet. */
 export interface Loop {
@@ -71,6 +71,10 @@ export function createSession(shown: () => boolean) {
   const subtitle = signal<string | null>(null);
   /** Seconds they come later. */
   const delay = signal(0);
+  /** The number of the sound the user chose, as `Media.sound`. */
+  const sound = signal<number | null>(null);
+  /** Which of its sounds it is to begin with is being settled. */
+  const tuning = signal(false);
   /** Seconds until the next video begins. */
   const countdown = signal<number | null>(null);
   /** Where it went on by itself, and not from the start. */
@@ -81,7 +85,7 @@ export function createSession(shown: () => boolean) {
   /** The picture follows the seek bar while it is held: only where that costs nothing. */
   const follows = () => scrub() !== null && !remote();
   const dry = computed(() => !!opened() && short()().videos.includes(opened()!.id));
-  const paused = () => !playing() || follows() || dry();
+  const paused = () => !playing() || follows() || dry() || tuning();
   /** It should play, and does not yet. Data may be late for the player and not for the viewer: it has some in hand. */
   const starved = () => dry() || buffering() || (still() && !!net()?.waiting);
   const waiting = computed(
@@ -160,6 +164,8 @@ export function createSession(shown: () => boolean) {
       resumed.set(null);
       subtitle.set(next.media?.subtitle ?? null);
       delay.set(next.media?.subtitleDelay ?? 0);
+      sound.set(next.media?.sound ?? null);
+      tuning.set(false);
       rate.set(settings.keepSpeed() ? (next.media?.rate ?? 1) : 1);
       duration.set(next.media?.duration ?? next.duration ?? 0);
       size.set(sizeOf(next.media));
@@ -178,10 +184,16 @@ export function createSession(shown: () => boolean) {
       start = place;
       const usual = settings.keepSpeed() ? (media.rate ?? 1) : 1;
       if (ready.cached) Player.go(ready.id, start, usual);
-      if (speedIsOurs) Player.setRate(ready.src, usual);
+      if (playerIsOurs) Player.setRate(ready.src, usual);
+      // Kadro's own backend can be told before it opens it, and takes no sound that nothing decodes. Android's
+      // player tries the first, whatever it is, and has none at all if that fails.
+      const told = playerIsOurs && media.sound !== null;
+      if (told) void Player.chooseSound(ready.id, ready.src, media.sound!);
       batch(() => {
         subtitle.set(media.subtitle);
         delay.set(media.subtitleDelay);
+        sound.set(media.sound);
+        tuning.set(!told && (platform.os === "android" || media.sound !== null || !!taste.sound));
         rate.set(usual);
         if (media.duration) duration.set(media.duration);
         size.set(sizeOf(media) ?? size());
@@ -204,7 +216,7 @@ export function createSession(shown: () => boolean) {
     const left = now();
     choose.flush();
     void Player.close(before.id, left, loaded() ? duration() : 0).catch(() => {});
-    if (speedIsOurs) Player.release(before.src);
+    if (playerIsOurs) Player.release(before.src);
     video = undefined;
     sent = null;
     opened.set(null);
@@ -243,7 +255,7 @@ export function createSession(shown: () => boolean) {
     }
     tellCore();
     // Kadro's own backend knows as soon as it has opened it.
-    if (speedIsOurs) void look(now);
+    if (playerIsOurs) void look(now);
   }
 
   /** What this device cannot play of it: the system's players leave that out without a word. */
@@ -386,7 +398,7 @@ export function createSession(shown: () => boolean) {
     const now_ = opened();
     const wanted = speed();
     if (!now_) return;
-    if (speedIsOurs) Player.setRate(now_.src, wanted);
+    if (playerIsOurs) Player.setRate(now_.src, wanted);
     untracked(tellCore);
   });
   effect(() => System.keepAwake(playing() && !ended() && !failure()));
@@ -409,7 +421,7 @@ export function createSession(shown: () => boolean) {
       const now_ = opened();
       if (!now_) return;
       const speed = settings.keepSpeed() ? (rate() === 1 ? null : rate()) : now_.media.rate;
-      const choices = { rate: speed, subtitle: subtitle(), subtitleDelay: delay() };
+      const choices = { rate: speed, subtitle: subtitle(), subtitleDelay: delay(), sound: sound() };
       void Library.saveChoices(now_.media.id, choices).catch(() => {});
     };
     return Object.assign(
@@ -554,7 +566,7 @@ export function createSession(shown: () => boolean) {
         const place = scrub();
         if (place !== null) Player.aim(now_.id, landing(place, slack));
       }, 100);
-    } else if (!now_.remote) calmly(speedIsOurs ? 40 : 100, () => scrub() !== null && video?.seek(target));
+    } else if (!now_.remote) calmly(playerIsOurs ? 40 : 100, () => scrub() !== null && video?.seek(target));
   }
 
   /** Lets go of the seek bar: there, or not after all. */
@@ -587,6 +599,10 @@ export function createSession(shown: () => boolean) {
     delay.set(Math.round(seconds * 10) / 10);
     choose();
   }
+  function setSound(number: number) {
+    sound.set(number);
+    choose();
+  }
 
   /** Opens it again where it stopped. */
   function retry() {
@@ -602,10 +618,10 @@ export function createSession(shown: () => boolean) {
   return {
     item, opened, playing, loaded, rolling, ended, time, duration, size, rate, held, speed, failure, lacking, pictured,
     net, loop,
-    scrub, subtitle, delay, countdown, resumed, remote, paused, waiting, running, now,
+    scrub, subtitle, delay, sound, countdown, resumed, remote, paused, waiting, running, now,
     attach, onLoad, onProgress, onEnd, onError, onBuffer: (on: boolean) => buffering.set(on),
     seek, seekBy, play, pause, toggle, setRate, hold, step, scrubTo, scrubEnd, landing, loopFrom, loopTo, setSubtitle, setDelay,
-    retry, stay,
+    setSound, tuned: () => tuning.set(false), retry, stay,
   };
 }
 

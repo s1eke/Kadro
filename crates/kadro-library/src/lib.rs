@@ -76,6 +76,8 @@ const MIGRATIONS: &[&str] = &["
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
     ) WITHOUT ROWID;
+", "
+    ALTER TABLE media ADD COLUMN sound INTEGER;
 "];
 
 /// The library. It may be used from any thread.
@@ -151,5 +153,19 @@ mod tests {
         assert_eq!(library.setting("theme").unwrap().as_deref(), Some("\"dark\""));
         drop(library);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn takes_over_what_the_first_version_kept() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(MIGRATIONS[0]).unwrap();
+        db.pragma_update(None, "user_version", 1).unwrap();
+        let film = "INSERT INTO media (kind, path, title, rate, added)
+            VALUES ('file', '/a.mkv', 'a', 1.5, 0)";
+        db.execute(film, []).unwrap();
+        let library = Library::with(db).unwrap();
+        let place = Place::File("/a.mkv".into());
+        let media = library.media_at(&place, &Details::default()).unwrap();
+        assert_eq!((media.choices.rate, media.choices.sound), (Some(1.5), None));
     }
 }

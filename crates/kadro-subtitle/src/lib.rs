@@ -15,7 +15,7 @@ mod formats;
 mod inside;
 mod text;
 
-pub use find::{Match, is_subtitle, language_of, matching, preference};
+pub use find::{Match, is_forced, is_subtitle, language_by, language_of, matching, preference};
 pub use inside::{Coding, Inside, Text};
 pub use text::decode;
 

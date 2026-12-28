@@ -232,7 +232,7 @@ settings:
   skip: Seconds to skip
   skipNote: The ← → keys and the buttons beside play.
   subtitles: Subtitles
-  subtitlesNote: Looks next to the video for a subtitle file of the same name.
+  subtitlesNote: "Looks next to the video for a subtitle file of the same name, then inside the video."
   subtitlesOn: Load subtitles automatically
   system: System
 
@@ -308,6 +308,7 @@ command:
   restart: Back to the start
   slower: Slower by 0.1×
   softer: Softer
+  sound: Next audio track
   subtitles: Show or hide subtitles
   subtitlesEarlier: Subtitles 0.5 s earlier
   subtitlesInTime: Subtitles back in sync
@@ -321,7 +322,9 @@ player:
   coming: "Buffering %{speed}"
   earlier: "%{seconds} s earlier"
   fill: Fill the screen
+  forced: Signs and foreign speech only
   inTime: In sync
+  inside: In the video
   later: "%{seconds} s later"
   light: "Brightness %{percent}%"
   loop: Loop a part
@@ -340,11 +343,15 @@ player:
   rotate: Landscape
   smooth: "Smooth up to %{speed} on this connection"
   smoothAll: Smooth at any speed on this connection
+  soundNumber: "Audio %{number}"
+  sounds: Audio
   stay: Stay here
+  subtitleNumber: "Subtitles %{number}"
   subtitlesOff: Subtitles off
   subtitlesOn: Subtitles on
   takeOut: Remove from the queue
   timing: Timing
+  tracks: Subtitles and audio
   upNext: "Next: %{title}"
   volume: "Volume %{percent}%"
   volumeLabel: Volume

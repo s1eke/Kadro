@@ -1,12 +1,13 @@
 // The player's keys: PotPlayer's, which many hands know. The settings list
 // them, the player binds them.
+import { platform } from "nsh";
 import type { TranslationKey } from "nsh/i18n";
 
 export type Command =
   | "toggle" | "restart" | "previous" | "next"
   | "back" | "ahead" | "backMore" | "aheadMore" | "backMost" | "aheadMost" | "frameBack" | "frameAhead"
   | "slower" | "faster" | "usualSpeed"
-  | "louder" | "softer" | "mute"
+  | "louder" | "softer" | "mute" | "sound"
   | "fullScreen" | "capture" | "facts" | "queue"
   | "loopStart" | "loopEnd" | "loopOff"
   | "subtitles" | "subtitlesEarlier" | "subtitlesLater" | "subtitlesInTime";
@@ -17,6 +18,9 @@ export interface Key {
   /** Held down, it goes on. */
   repeat?: boolean;
 }
+
+/** Whether the user can choose between the sounds of a video. Elsewhere the system's player keeps them to itself. */
+export const SOUNDS = platform.os === "linux" || platform.os === "android";
 
 export const KEYS: { title: TranslationKey; of: Key[] }[] = [
   {
@@ -57,6 +61,7 @@ export const KEYS: { title: TranslationKey; of: Key[] }[] = [
       { command: "louder", keys: ["up"], repeat: true },
       { command: "softer", keys: ["down"], repeat: true },
       { command: "mute", keys: ["m"] },
+      ...(SOUNDS ? [{ command: "sound" as const, keys: ["a"] }] : []),
       { command: "capture", keys: ["mod+e"] },
       { command: "facts", keys: ["i"] },
       { command: "loopStart", keys: ["["] },

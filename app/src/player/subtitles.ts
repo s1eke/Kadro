@@ -1,11 +1,13 @@
-// The subtitles of what plays: which files there are, and what is on the
-// screen now.
-import { type Cue, Player, type SubtitleFile, Subtitles } from "kadro-native";
-import { cleanup, effect, locale, signal, untracked } from "nsh";
-import { t, type TranslationKey } from "nsh/i18n";
+// The subtitles of what plays: which there are, beside it and inside it, and
+// what of them is on the screen now.
+import { type Cue, type Opened, Player, type SubtitleFile, Subtitles } from "kadro-native";
+import { cleanup, computed, effect, locale, signal, untracked } from "nsh";
+import { t } from "nsh/i18n";
 import { settings } from "../store/settings";
 import { codeOf } from "../store/words";
+import { taste } from "./queue";
 import type { Session } from "./session";
+import { languageName, like, trackName } from "./tracks";
 
 interface Track {
   /** The `SubtitleFile` it is from. */
@@ -16,93 +18,174 @@ interface Track {
   reach: number[];
 }
 
-export type SubtitleState = ReturnType<typeof createSubtitles>;
-
-const LANGUAGES = ["zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "de", "es", "pt", "it", "ru", "th", "vi", "ar"];
-
-/** What tells a file from the others beside the video: `简体中文`, `director's cut`, or its whole name. */
-export function calledOf(file: SubtitleFile): string {
-  const { label, language } = file;
-  if (!label) return file.name;
-  // A mark that means a language and nothing else is that language's name.
-  if (!language || !LANGUAGES.includes(language) || !/^[a-z]{2,3}([-_][a-z]{2,4})?$/i.test(label)) return label;
-  const which = /^(zh|chi|zho|cn)$/i.test(label) ? "zh" : language.replace("-", "");
-  return t(`language.${which}` as TranslationKey);
+/** From when to when no cue is missing: those inside a video are read as it plays. */
+interface Known {
+  from: number;
+  until: number;
 }
 
+/** How many seconds before the end of what is known more is read, at the usual speed. */
+const MARGIN = 5;
+/** Milliseconds until it is asked again for what had not arrived. */
+const PATIENCE = 700;
+
+export type SubtitleState = ReturnType<typeof createSubtitles>;
+
 export function createSubtitles(session: Session) {
-  /** What the user can choose from. */
-  const files = signal<readonly SubtitleFile[]>([]);
+  const beside = signal<readonly SubtitleFile[]>([]);
+  const inside = signal<readonly SubtitleFile[]>([]);
+  /** Those of this video: files that are named like it, and what is inside it. */
+  const own = () => [...beside().filter((file) => file.matching), ...inside()];
+  /** What the user can choose from. The other files there may be for another video, or named by nobody. */
+  const files = computed<readonly SubtitleFile[]>(() => [...own(), ...beside().filter((file) => !file.matching)]);
   const track = signal<Track | null>(null);
   /** On the screen now, the first to appear first. */
   const shown = signal<readonly Cue[]>([]);
   /** The code of why the last one chosen was not read. */
   const failure = signal<string | null>(null);
 
+  let known: Known | null = null;
+  /** What `toggle` hid. */
+  let last: string | null = null;
+
   effect(() => {
     const now = session.opened();
     queueMicrotask(() => {
-      files.set([]);
+      beside.set([]);
+      inside.set([]);
       failure.set(null);
       track.set(null);
-      if (now) void begin();
+      last = null;
+      if (now) void begin(now);
     });
   });
 
-  /** Looks for files, and takes the one chosen the last time, or the best. */
-  async function begin() {
-    const now = session.opened()!;
-    const { place, subtitle: chosen } = now.media;
-    const found = await Subtitles.find(place, locale()).catch(() => []);
-    if (session.opened() !== now) return;
-    const earlier = chosen && !found.some((file) => file.id === chosen) ? byId(chosen) : null;
-    files.set(earlier ? [earlier, ...found] : found);
-    if (session.subtitle() === "") return;
-    if (chosen && (await read(chosen))) return;
+  /** Looks for subtitles, and takes those chosen the last time, those like the ones before, or the best. */
+  async function begin(now: Opened) {
+    const chosen = session.subtitle();
+    const { place } = now.media;
+    const here = () => session.opened() === now;
+    // The user may be faster.
+    const waited = () => here() && session.subtitle() === chosen && !track();
+
+    const found = Subtitles.find(place, locale()).catch(() => []).then((found) => {
+      if (!here()) return;
+      const elsewhere = chosen && !found.some((file) => file.id === chosen) ? Subtitles.byId(chosen) : null;
+      // One the user took in the meantime is there already.
+      const others = beside().filter((file) => !found.some((known) => known.id === file.id));
+      beside.set([...others, ...(elsewhere ? [elsewhere] : []), ...found]);
+    });
+    const within = Subtitles.inside(now.id, locale()).catch(() => []).then((found) => {
+      if (here()) inside.set(found);
+    });
+
+    if (chosen === "" || (chosen && (await read(chosen)))) return;
+    const wish = taste.subtitle;
+    if (wish === null) return;
+    if (wish) {
+      await Promise.all([found, within]);
+      const next = like(own(), wish, (file) => file.id, (file) => `${file.inside} ${file.label}`, (file) => file.inside);
+      if (next?.readable && waited() && (await read(next.id))) return;
+    }
     if (!settings.subtitles()) return;
-    for (const file of found) {
-      // The user may have been faster.
-      if (session.opened() !== now || session.subtitle() !== chosen) return;
-      if (file.matching && (await read(file.id))) return;
+    for (const [there, list] of [[found, beside], [within, inside]] as const) {
+      await there;
+      for (const file of list()) {
+        if (!waited()) return;
+        if (file.matching && (await read(file.id))) return;
+      }
     }
   }
 
-  /** One from elsewhere, chosen or dropped before. */
-  const byId = (id: string) => Subtitles.byId(id);
-
-  async function read(id: string): Promise<string | null> {
+  /** Shows subtitles, if they can be read. */
+  async function read(id: string): Promise<boolean> {
     const now = session.opened();
-    if (!now) return null;
-    let tracks;
+    if (!now) return false;
+    const time = place();
+    let cues: readonly Cue[] | undefined;
+    let until = Infinity;
     try {
-      // These may count frames in place of seconds.
-      const frames = /\.(sub|txt)$/i.test(id) ? await Player.frameRate(now.id) : null;
-      tracks = await Subtitles.read(now.media.place, id, frames, locale());
+      if (id.startsWith("inside:")) {
+        const said = await Subtitles.around(now.id, id, time);
+        cues = said.cues;
+        until = said.until ?? Infinity;
+      } else {
+        // These may count frames in place of seconds.
+        const frames = /\.(sub|txt)$/i.test(id) ? await Player.frameRate(now.id) : null;
+        cues = (await Subtitles.read(now.media.place, id, frames, locale()))[0]?.cues;
+      }
     } catch (error) {
       if (session.opened() === now) lost = codeOf(error) ?? "other";
-      return null;
+      return false;
     }
-    const cues = tracks[0]?.cues;
-    if (session.opened() !== now || !cues) return null;
-    const sorted = [...cues].sort((a, b) => a.start - b.start);
-    let latest = 0;
-    const reach = sorted.map((cue) => (latest = Math.max(latest, cue.end)));
-    track.set({ id, cues: sorted, reach });
-    return id;
+    if (session.opened() !== now || !cues) return false;
+    known = id.startsWith("inside:") ? { from: time, until } : null;
+    track.set(made(id, cues));
+    return true;
   }
   let lost: string | null = null;
 
-  /** Shows the subtitles of a file, or none for `""`. */
-  async function choose(id: string) {
+  function made(id: string, cues: readonly Cue[]): Track {
+    const sorted = [...cues].sort((a, b) => a.start - b.start);
+    let latest = 0;
+    return { id, cues: sorted, reach: sorted.map((cue) => (latest = Math.max(latest, cue.end))) };
+  }
+
+  /** The moment whose subtitles are on the screen. */
+  const place = () => (session.scrub() ?? session.now()) - session.delay();
+
+  let asking = false;
+  /** When to ask again for what had not arrived, and what does it if nothing else happens. */
+  let again = 0;
+  let patient: ReturnType<typeof setTimeout> | undefined;
+  /** Reads on in those inside the video, when playback comes near the end of what is known, or is elsewhere. */
+  async function follow({ id }: Track, time: number) {
+    const now = session.opened();
+    if (!now || !known || asking) return;
+    const margin = MARGIN * Math.max(1, session.speed());
+    const after = time - known.from;
+    const enough = time < known.until - margin;
+    const justAsked = after < margin && performance.now() < again;
+    if (after > -0.05 && (enough || justAsked)) return;
+    asking = true;
+    const said = await Subtitles.around(now.id, id, time).catch(() => null);
+    asking = false;
+    const before = track();
+    if (session.opened() !== now || before?.id !== id) return;
+    known = { from: time, until: said ? (said.until ?? Infinity) : time };
+    clearTimeout(patient);
+    if (known.until < time + margin) {
+      again = performance.now() + PATIENCE;
+      patient = setTimeout(look, PATIENCE + 10);
+    }
+    if (said) track.set(made(id, kept(before.cues, said.cues)));
+  }
+
+  /** The cues of `next`, but the very ones of `before` where they say the same: what is on the screen stays there. */
+  function kept(before: readonly Cue[], next: readonly Cue[]): Cue[] {
+    const mark = (cue: Cue) => `${cue.start} ${cue.end} ${cue.align} ${cue.spans.map((span) => span.text).join("")}`;
+    const there = new Map(before.map((cue) => [mark(cue), cue]));
+    return next.map((cue) => {
+      const same = there.get(mark(cue));
+      // A text may be there twice, one over the other.
+      there.delete(mark(cue));
+      return same ?? cue;
+    });
+  }
+
+  /** Shows subtitles, or none for `""`, and those like them in the videos that follow. */
+  async function choose(id: string): Promise<boolean> {
     failure.set(null);
     session.setSubtitle(id);
     if (id === "") {
+      taste.subtitle = null;
       track.set(null);
       return true;
     }
+    taste.subtitle = files().find((file) => file.id === id);
     const taken = await read(id);
     if (!taken && session.subtitle() === id) failure.set(lost);
-    return taken !== null;
+    return taken;
   }
 
   /** Takes a file from anywhere on this device. */
@@ -111,12 +194,11 @@ export function createSubtitles(session: Session) {
   /** Shows a file of the user's choice. Not when it is no subtitle file. */
   async function take(file: SubtitleFile | null): Promise<boolean> {
     if (!file) return false;
-    if (!files().some((known) => known.id === file.id)) files.set([file, ...files()]);
+    if (!beside().some((known) => known.id === file.id)) beside.set([file, ...beside()]);
     return choose(file.id);
   }
 
   /** Off, or on again with the ones that were there. */
-  let last: string | null = null;
   function toggle(): boolean {
     const now = track();
     if (now) {
@@ -124,9 +206,24 @@ export function createSubtitles(session: Session) {
       void choose("");
       return false;
     }
-    const back = last ?? files()[0]?.id;
+    const able = files().filter((file) => file.readable);
+    const back = last ?? (able.find((file) => file.matching) ?? able[0])?.id;
     if (back) void choose(back);
     return !!back;
+  }
+
+  /** `简体中文`, `日语 · Director's cut`, or the whole name of a file that says nothing more than the video's. */
+  function nameOf(file: SubtitleFile): string {
+    const { label, language } = file;
+    if (file.inside) {
+      const number = (id: string) => Number(id.split(":")[1]);
+      const before = inside().filter((other) => number(other.id) < number(file.id));
+      return trackName(language, label || null, t("player.subtitleNumber", { number: before.length + 1 }));
+    }
+    if (!label) return file.name;
+    // A mark that means a language and nothing else is that language's name.
+    if (!language || !/^[a-z]{2,3}([-_][a-z]{2,4})?$/i.test(label)) return label;
+    return languageName(/^(zh|chi|zho|cn)$/i.test(label) ? "zh" : language);
   }
 
   // What is on the screen: looked up at every report of the player, and in
@@ -139,7 +236,8 @@ export function createSubtitles(session: Session) {
       if (shown().length > 0) shown.set([]);
       return;
     }
-    const time = (session.scrub() ?? session.now()) - session.delay();
+    const time = place();
+    void follow(now, time);
     const { cues, reach } = now;
     let low = 0;
     let high = cues.length;
@@ -172,7 +270,10 @@ export function createSubtitles(session: Session) {
     session.running();
     untracked(() => queueMicrotask(look));
   });
-  cleanup(() => clearTimeout(timer));
+  cleanup(() => {
+    clearTimeout(timer);
+    clearTimeout(patient);
+  });
 
-  return { files, track, shown, failure, choose, add, take, toggle };
+  return { files, track, shown, failure, choose, add, take, toggle, nameOf };
 }

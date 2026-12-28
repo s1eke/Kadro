@@ -1,15 +1,12 @@
 //! What a film is and what decodes it: `Facts.java` asks the system.
 
 use nsh::{
-    jni::{
-        JNIEnv,
-        objects::{JObject, JObjectArray},
-    },
+    jni::{JNIEnv, objects::JObject},
     with_env,
 };
 use nsh_core::prelude::*;
 
-use super::{Jni, class, context, text};
+use super::{Jni, class, context, list};
 use crate::facts::{Film, Work};
 
 /// What the film at an address says of itself. It reads the film's beginning
@@ -27,17 +24,21 @@ fn read(address: &str) -> Option<Film> {
     told.ok()?
 }
 
+/// The activity in front, or `null`.
+pub fn front<'a>(env: &mut JNIEnv<'a>) -> Jni<JObject<'a>> {
+    let activity = class(env, "com.longbridge.nsh.Permissions")?;
+    env.call_static_method(activity, "front", "()Landroid/app/Activity;", &[])?.l()
+}
+
 /// What the player that shows `src` says. On the interface's thread.
 fn ask(src: &str) -> Option<Work> {
     let told = with_env(|env| {
-        let activity = class(env, "com.longbridge.nsh.Permissions")?;
-        let what = "()Landroid/app/Activity;";
-        let front = env.call_static_method(activity, "front", what, &[])?.l()?;
+        let front = front(env)?;
         let facts = class(env, "app.kadro.Facts")?;
         let src = env.new_string(src)?;
         let what = "(Landroid/app/Activity;Ljava/lang/String;)[Ljava/lang/String;";
         let args = [(&front).into(), (&src).into()];
-        let told = env.call_static_method(facts, "player", what, &args)?.l()?;
+        let told = env.call_static_method(facts, "work", what, &args)?.l()?;
         texts(env, told)
     });
     told.ok()?
@@ -48,16 +49,7 @@ fn texts<const N: usize>(
     env: &mut JNIEnv,
     array: JObject,
 ) -> Jni<Option<[Option<String>; N]>> {
-    if array.is_null() {
-        return Ok(None);
-    }
-    let array = JObjectArray::from(array);
-    let mut texts = [const { None }; N];
-    for (at, slot) in texts.iter_mut().enumerate() {
-        let value = env.get_object_array_element(&array, at as i32)?;
-        *slot = text(env, value)?;
-    }
-    Ok(Some(texts))
+    Ok(list(env, array)?.and_then(|texts| texts.try_into().ok()))
 }
 
 /// Where what a film said is kept.

@@ -17,15 +17,17 @@ import { QueueStrip } from "./QueuePanel";
 import { at, following, queue } from "./queue";
 import { SeekBar } from "./SeekBar";
 import type { Session } from "./session";
+import type { SoundState } from "./sounds";
 import { SpeedPanel } from "./SpeedPanel";
 import type { Stage } from "./stage";
-import { SubtitlePanel } from "./SubtitlePanel";
 import type { SubtitleState } from "./subtitles";
+import { TracksPanel } from "./TracksPanel";
 
 export interface PlayerParts {
   session: Session;
   stage: Stage;
   commands: Commands;
+  sounds: SoundState;
   subtitles: SubtitleState;
 }
 
@@ -99,8 +101,10 @@ function CloudState(props: { session: Session }) {
 }
 
 export function LowerBand(props: PlayerParts) {
-  const { session, stage, commands, subtitles } = props;
+  const { session, stage, commands, sounds, subtitles } = props;
   const wide = () => windowSize().width;
+  /** What its panel is for. */
+  const tracks = () => t(sounds.tracks().length > 1 ? "player.tracks" : "settings.subtitles");
   const Tool = (tool: { command: Command; icon: Parameters<typeof Icon>[0]["name"]; disabled?: boolean; on?: boolean }) => (
     <Button
       kind="ghost"
@@ -178,18 +182,18 @@ export function LowerBand(props: PlayerParts) {
         <Panel
           open={stage.panel() === "subtitles"}
           onChange={(open) => stage.panel.set(open ? "subtitles" : null)}
-          title={t("settings.subtitles")}
+          title={tracks()}
           placement="top"
           trigger={
             <Trigger
               testID="subtitles-open"
               kind="ghost"
               icon={subtitles.track() ? "captions" : "captions-off"}
-              label={t("settings.subtitles")}
+              label={tracks()}
             />
           }
         >
-          <SubtitlePanel session={session} subtitles={subtitles} />
+          <TracksPanel {...props} />
         </Panel>
         <If when={queue().length > 1}>
           <If when={!roomy()} else={<Tool command="queue" icon="list-video" on={stage.panel() === "queue"} />}>

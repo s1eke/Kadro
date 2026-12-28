@@ -215,6 +215,18 @@ test("subtitles beside a film are found, moved in time and hidden", async () => 
   expect(app.accessibility("role:radio[None]")?.checked).toBe("true");
 });
 
+test("subtitles inside a film are listed too, those the user can read first", async () => {
+  const app = await start();
+  await app.dropFiles("id:library", [film("../films-tracks/Regatta E01.mkv")]);
+  await app.waitFor("1/2");
+  await app.press("id:subtitles-open");
+  await app.waitFor("In the video · ASS");
+  const rows = ["None", "English", "German", "Simplified Chinese"];
+  expect(app.texts().filter((text) => rows.includes(text))).toEqual(rows);
+  // Japanese is spoken in it.
+  expect(app.accessibility("role:radio[English]")?.checked).toBe("true");
+});
+
 describe("on a phone", () => {
   const phone = () => start({ platform: "android", width: 412, height: 915 });
 

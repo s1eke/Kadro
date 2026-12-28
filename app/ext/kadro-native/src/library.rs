@@ -45,6 +45,9 @@ pub struct MediaChoices {
     pub subtitle: Option<String>,
     /// Seconds the subtitles come later.
     pub subtitle_delay: f64,
+    /// The number of its sound in `Player.sounds`. `null`: the usual one.
+    #[prop(nullable)]
+    pub sound: Option<u32>,
 }
 
 /// A video to put on a playlist or to remember.
@@ -114,6 +117,7 @@ impl Library {
             rate: choices.rate,
             subtitle: choices.subtitle,
             subtitle_delay: choices.subtitle_delay,
+            sound: choices.sound,
         };
         with(move |core| Ok(core.library.save_choices(id, &choices)?)).await
     }

@@ -10,6 +10,7 @@ import { say } from "../ui/toast";
 import { fade, type PlayerParts, TOP } from "./Controls";
 import { keyFor } from "./keys";
 import { FASTEST } from "./session";
+import { channelsName } from "./tracks";
 
 interface Fact {
   name: TranslationKey;
@@ -23,14 +24,6 @@ const count = (number: number, digits = 0) => number.toLocaleString(locale(), { 
 /** Lines break between the parts, never between a number and its unit. */
 const joined = (...parts: (string | false | null | undefined)[]) =>
   parts.flatMap((part) => (part ? [part.replaceAll(" ", "\u00a0")] : [])).join(" · ");
-
-function channels(count: number): string {
-  if (count === 1) return t("facts.mono");
-  if (count === 2) return t("facts.stereo");
-  if (count === 6) return "5.1";
-  if (count === 8) return "7.1";
-  return t("facts.channels", { count });
-}
 
 export function FilmFacts(props: PlayerParts) {
   const { session, stage } = props;
@@ -91,7 +84,7 @@ export function FilmFacts(props: PlayerParts) {
       (!!sound || !!lacks?.sound) && {
         name: "facts.sound",
         text: sound
-          ? joined(sound.codec, channels(sound.channels), `${count(sound.sampleRate / 1000, 1)} kHz`)
+          ? joined(sound.codec, channelsName(sound.channels), `${count(sound.sampleRate / 1000, 1)} kHz`)
           : lacks!.sound!,
         note: lacks?.sound && t("facts.undecoded"),
       },

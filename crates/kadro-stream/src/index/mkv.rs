@@ -381,17 +381,16 @@ fn subtitle(entry: &[u8], codec: &str, setup: &[u8]) -> Option<Subtitle> {
         true => Packing::Zlib.open(setup).unwrap_or_default().into(),
         false => setup.into(),
     };
+    let track = number(find(entry, TRACK_NUMBER)?).try_into().ok()?;
     Some(Subtitle {
-        number: number(find(entry, TRACK_NUMBER)?).try_into().ok()?,
-        coding,
         setup,
         forced: find(entry, FORCED).is_some_and(|forced| number(forced) == 1),
-        listed: [].into(),
         blocks: Some(Blocks {
             packing,
             tick: 0.0,
             first: 0,
         }),
+        ..Subtitle::new(track, coding)
     })
 }
 
@@ -627,19 +626,17 @@ mod tests {
         };
         let sound = |channels, sample_rate| Kind::Sound(Sound { channels, sample_rate });
         let texts = Subtitle {
-            number: 6,
-            coding: Coding::Ass,
             setup: b"[Script Info]"[..].into(),
             forced: true,
-            listed: [].into(),
             blocks: Some(Blocks { packing: Packing::None, tick: 0.0, first: 0 }),
+            ..Subtitle::new(6, Coding::Ass)
         };
         assert_eq!(
             info.tracks,
             [
                 track("H.265", None, None, picture(3840, 2160, Some(10), Some(16))),
                 track("Xvid", None, None, picture(256, 200, None, None)),
-                track("DTS", Some("jpn"), None, sound(6, 48_000)),
+                track("DTS", Some("ja"), None, sound(6, 48_000)),
                 track("AAC", Some("zh-Hant"), Some("评论音轨"), sound(2, 44_100)),
                 track("ASS", None, None, Kind::Subtitle(texts)),
             ]

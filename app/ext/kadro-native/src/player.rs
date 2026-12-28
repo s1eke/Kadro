@@ -12,6 +12,8 @@ use std::{
 };
 
 use kadro_library::title_of;
+#[cfg(target_os = "linux")]
+use kadro_stream::index::tracks;
 use kadro_stream::{Config, Contents, HttpFile, Playing, Ready, parse_address};
 use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
@@ -22,7 +24,9 @@ use crate::android::facts as android;
 use crate::{
     core::{Core, core},
     facts::{Facts, Lacks},
+    inside::Readers,
     library::{Known, changed, known},
+    sounds::{self, SoundTrack, Told},
     stills::{self, Stills},
     system::joined,
     values::{Failure, Media, Place, PlaceKind},
@@ -48,9 +52,13 @@ pub struct Open {
     /// What the system said of it, once asked.
     #[cfg(target_os = "android")]
     film: crate::android::facts::OnceFilm,
+    #[cfg(target_os = "android")]
+    sounds: crate::android::sounds::OnceSounds,
     /// The path of a file here, and what that said of itself, once asked.
-    file: Option<PathBuf>,
+    pub file: Option<PathBuf>,
     contents: OnceLock<Option<Contents>>,
+    /// The subtitles inside it that were asked for.
+    pub readers: Readers,
     previews: Option<PathBuf>,
 }
 
@@ -115,11 +123,11 @@ pub struct Player;
 /// The number for the next video opened.
 static NEXT: AtomicU32 = AtomicU32::new(1);
 
-fn opened(id: u32) -> Option<Arc<Open>> {
+pub fn opened(id: u32) -> Option<Arc<Open>> {
     core().ok()?.open.lock().unwrap().get(&id).cloned()
 }
 
-fn stream_of(id: u32) -> Option<(Arc<Core>, u32)> {
+pub fn stream_of(id: u32) -> Option<(Arc<Core>, u32)> {
     let core = core().ok()?;
     let stream = core.open.lock().unwrap().get(&id)?.stream?;
     Some((core, stream))
@@ -127,7 +135,7 @@ fn stream_of(id: u32) -> Option<(Arc<Core>, u32)> {
 
 /// What a video says of itself. One from the network has to be read first:
 /// after `patience` it is `None`.
-async fn contents_of(id: u32, patience: Duration) -> Option<Contents> {
+pub async fn contents_of(id: u32, patience: Duration) -> Option<Contents> {
     if let Some((core, stream)) = stream_of(id) {
         let asked = core.runtime.spawn({
             let core = core.clone();
@@ -136,11 +144,45 @@ async fn contents_of(id: u32, patience: Duration) -> Option<Contents> {
         return asked.await.ok()?.ok()?;
     }
     let open = opened(id)?;
-    let read = blocking(move || {
-        let read = || Contents::of_file(open.file.as_ref()?).ok();
-        open.contents.get_or_init(read).clone()
-    });
-    read.await.ok()?
+    blocking(move || open.contents().cloned()).await.ok()?
+}
+
+/// The sounds of a video, and where each is among those the system tells of.
+/// `src` is what its `Video` has. There are none where there is no choice.
+async fn sounds_of(id: u32, src: String) -> Vec<(SoundTrack, Option<usize>)> {
+    let Some(open) = opened(id) else {
+        return Vec::new();
+    };
+    let contents = contents_of(id, SHORTLY).await.unwrap_or_default();
+    if sounds::count(&contents) == 1 {
+        // Asking the system takes a moment.
+        return Vec::new();
+    }
+    #[cfg(target_os = "linux")]
+    let told: Vec<Told> = {
+        let _ = &open;
+        let told = run_on_main_thread(move || kadro_gst::sounds(&src)).await;
+        let sound = |sound: kadro_gst::Sound| Told {
+            codec: sound.codec,
+            channels: sound.channels,
+            language: sound.language.as_deref().and_then(tracks::language),
+            title: sound.title,
+            playable: sound.playable,
+            on: sound.on,
+            ..Told::default()
+        };
+        told.unwrap_or_default().into_iter().map(sound).collect()
+    };
+    #[cfg(target_os = "android")]
+    let told: Vec<Told> =
+        crate::android::sounds::of(open.look.first().cloned(), src, &open.sounds).await;
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    let told: Vec<Told> = {
+        let _ = (&open, src);
+        Vec::new()
+    };
+    let sounds = sounds::sounds(&contents, told);
+    if sounds.len() > 1 { sounds } else { Vec::new() }
 }
 
 #[module]
@@ -212,8 +254,11 @@ impl Player {
                 size,
                 #[cfg(target_os = "android")]
                 film: OnceLock::new(),
+                #[cfg(target_os = "android")]
+                sounds: OnceLock::new(),
                 file,
                 contents: OnceLock::new(),
+                readers: Readers::default(),
                 previews: core.pictures.previews(id).filter(|_| stills),
             };
             core.open.lock().unwrap().insert(id, Arc::new(open));
@@ -280,7 +325,13 @@ impl Player {
         #[cfg(target_os = "android")]
         let mut told = {
             let film = android::film(open.look.first().cloned(), &open.film).await;
-            Facts::on_android(film.unwrap_or_default(), android::work(src).await)
+            let work = android::work(src.clone()).await;
+            let mut told = Facts::on_android(film.unwrap_or_default(), work);
+            // That is about the first sound: another may be the one that plays.
+            if let Some(sound) = crate::android::sounds::heard(src, &open.sounds).await {
+                told.sound = Some(sound.into());
+            }
+            told
         };
         #[cfg(not(any(target_os = "linux", target_os = "android")))]
         let mut told = {
@@ -323,6 +374,41 @@ impl Player {
         {
             let _ = (id, src);
             Lacks::default()
+        }
+    }
+
+    /// The sounds of a video to choose from, once its `Video` has loaded: `src`
+    /// is what that has. There are none with only one, and where the choice is
+    /// not Kadro's to give (Apple's systems, Windows).
+    pub async fn sounds(id: u32, src: String) -> Vec<SoundTrack> {
+        let sounds = sounds_of(id, src).await;
+        sounds.into_iter().map(|(sound, _)| sound).collect()
+    }
+
+    /// Plays the sound with this number in `sounds`, from where it is. Whether
+    /// it does. On Linux it may come before the `Video`.
+    pub async fn choose_sound(id: u32, src: String, number: u32) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            // GStreamer tells of all of them.
+            let _ = id;
+            let chosen = run_on_main_thread(move || kadro_gst::choose_sound(&src, number as usize));
+            chosen.await.is_ok()
+        }
+        #[cfg(target_os = "android")]
+        {
+            let sounds = sounds_of(id, src.clone()).await;
+            match sounds.get(number as usize) {
+                Some((SoundTrack { playable: true, .. }, Some(place))) => {
+                    crate::android::sounds::choose(src, *place).await
+                }
+                _ => false,
+            }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        {
+            let _ = (id, src, number);
+            false
         }
     }
 
@@ -521,6 +607,12 @@ impl Player {
 }
 
 impl Open {
+    /// What a file here says of itself. It is read once.
+    pub fn contents(&self) -> Option<&Contents> {
+        let read = || Contents::of_file(self.file.as_ref()?).ok();
+        self.contents.get_or_init(read).as_ref()
+    }
+
     /// Opens it for taking pictures.
     fn stills(&self, width: Option<u32>) -> Result<Stills, String> {
         let mut failed = "it cannot be read twice".to_owned();

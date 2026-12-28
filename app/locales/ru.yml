@@ -232,7 +232,7 @@ settings:
   skip: Шаг перемотки в секундах
   skipNote: Клавиши ← → и кнопки рядом с воспроизведением.
   subtitles: Субтитры
-  subtitlesNote: Ищет рядом с видео файл субтитров с тем же именем.
+  subtitlesNote: "Ищет рядом с видео файл субтитров с тем же именем, а если его нет — в самом видео."
   subtitlesOn: Загружать субтитры автоматически
   system: Как в системе
 
@@ -308,6 +308,7 @@ command:
   restart: В начало
   slower: "Медленнее на 0,1×"
   softer: Тише
+  sound: Следующая звуковая дорожка
   subtitles: Показать или скрыть субтитры
   subtitlesEarlier: "Субтитры на 0,5 с раньше"
   subtitlesInTime: Субтитры без сдвига
@@ -321,7 +322,9 @@ player:
   coming: "Буферизация, %{speed}"
   earlier: "На %{seconds} с раньше"
   fill: На весь экран
+  forced: Только надписи и реплики на другом языке
   inTime: Без сдвига
+  inside: В видео
   later: "На %{seconds} с позже"
   light: "Яркость %{percent} %"
   loop: Повторять отрывок
@@ -340,11 +343,15 @@ player:
   rotate: Горизонтально
   smooth: "При такой сети плавно до %{speed}"
   smoothAll: При такой сети плавно на любой скорости
+  soundNumber: "Звук %{number}"
+  sounds: Звук
   stay: Остаться здесь
+  subtitleNumber: "Субтитры %{number}"
   subtitlesOff: Субтитры скрыты
   subtitlesOn: Субтитры показаны
   takeOut: Убрать из очереди
   timing: Сдвиг
+  tracks: Субтитры и звук
   upNext: "Далее: %{title}"
   volume: "Громкость %{percent} %"
   volumeLabel: Громкость

@@ -232,7 +232,7 @@ settings:
   skip: Sekunden je Sprung
   skipNote: Die Tasten ← → und die Knöpfe neben Abspielen.
   subtitles: Untertitel
-  subtitlesNote: Sucht neben dem Video nach einer Untertiteldatei mit gleichem Namen.
+  subtitlesNote: "Sucht neben dem Video nach einer Untertiteldatei mit gleichem Namen, sonst im Video selbst."
   subtitlesOn: Untertitel automatisch laden
   system: Wie das System
 
@@ -308,6 +308,7 @@ command:
   restart: Zurück zum Anfang
   slower: "0,1× langsamer"
   softer: Leiser
+  sound: Nächste Tonspur
   subtitles: Untertitel zeigen oder verbergen
   subtitlesEarlier: "Untertitel 0,5 s früher"
   subtitlesInTime: Untertitel wieder synchron
@@ -321,7 +322,9 @@ player:
   coming: "Wird gepuffert, %{speed}"
   earlier: "%{seconds} s früher"
   fill: Bildschirm füllen
+  forced: Nur Schrift im Bild und Fremdsprachiges
   inTime: Synchron
+  inside: Im Video
   later: "%{seconds} s später"
   light: "Helligkeit %{percent} %"
   loop: Abschnitt wiederholen
@@ -340,11 +343,15 @@ player:
   rotate: Querformat
   smooth: "Mit dieser Verbindung flüssig bis %{speed}"
   smoothAll: Mit dieser Verbindung bei jedem Tempo flüssig
+  soundNumber: "Tonspur %{number}"
+  sounds: Tonspur
   stay: Hier bleiben
+  subtitleNumber: "Untertitel %{number}"
   subtitlesOff: Untertitel aus
   subtitlesOn: Untertitel an
   takeOut: Aus der Warteschlange entfernen
   timing: Zeitversatz
+  tracks: Untertitel und Tonspur
   upNext: "Als Nächstes: %{title}"
   volume: "Lautstärke %{percent} %"
   volumeLabel: Lautstärke

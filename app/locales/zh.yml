@@ -232,7 +232,7 @@ settings:
   skip: 快进快退的秒数
   skipNote: ← → 键和播放键两旁的按钮。
   subtitles: 字幕
-  subtitlesNote: 找影片旁边名字相同的字幕文件。
+  subtitlesNote: 找影片旁边名字相同的字幕文件，没有就用影片自带的。
   subtitlesOn: 自动加载字幕
   system: 跟随系统
 
@@ -308,6 +308,7 @@ command:
   restart: 回到开头
   slower: 减速 0.1×
   softer: 音量减
+  sound: 下一条音轨
   subtitles: 显示或隐藏字幕
   subtitlesEarlier: 字幕提前 0.5 秒
   subtitlesInTime: 字幕恢复原时间
@@ -321,7 +322,9 @@ player:
   coming: "正在缓冲 %{speed}"
   earlier: "提前 %{seconds} 秒"
   fill: 铺满画面
+  forced: 只有画面文字和外语对白
   inTime: 原时间
+  inside: 影片自带
   later: "推后 %{seconds} 秒"
   light: "亮度 %{percent}%"
   loop: 循环一段
@@ -340,11 +343,15 @@ player:
   rotate: 横屏
   smooth: "当前网速可以流畅播放到 %{speed}"
   smoothAll: 当前网速下任何速度都流畅
+  soundNumber: "音轨 %{number}"
+  sounds: 音轨
   stay: 留在这里
+  subtitleNumber: "字幕 %{number}"
   subtitlesOff: 字幕已隐藏
   subtitlesOn: 字幕已显示
   takeOut: 从队列中移除
   timing: 时间
+  tracks: 字幕和音轨
   upNext: "下一部：%{title}"
   volume: "音量 %{percent}%"
   volumeLabel: 音量

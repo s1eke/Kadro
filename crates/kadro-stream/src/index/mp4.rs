@@ -204,18 +204,19 @@ fn describe(trak: &[u8], scale: f64) -> Option<tracks::Track> {
                 },
             })
         }
-        b"sbtl" | b"subt" | b"text" => Kind::Subtitle(Subtitle {
-            number: number_of(trak)?,
-            coding: match &code {
+        b"sbtl" | b"subt" | b"text" => {
+            let coding = match &code {
                 b"tx3g" | b"text" => Coding::Timed,
                 b"wvtt" => Coding::Mp4Vtt,
                 _ => Coding::Other,
-            },
-            setup: [].into(),
-            forced: &code == b"tx3g" && entry.get(8).is_some_and(|flags| flags & 0x80 != 0),
-            listed: Track::read(trak).map_or_else(Vec::new, |track| track.texts(shift(trak, scale))).into(),
-            blocks: None,
-        }),
+            };
+            let texts = Track::read(trak).map(|track| track.texts(shift(trak, scale)));
+            Kind::Subtitle(Subtitle {
+                forced: &code == b"tx3g" && entry.get(8).is_some_and(|flags| flags & 0x80 != 0),
+                listed: texts.unwrap_or_default().into(),
+                ..Subtitle::new(number_of(trak)?, coding)
+            })
+        }
         _ => return None,
     };
     Some(tracks::Track {
@@ -679,12 +680,8 @@ mod tests {
         let picture = Picture { width: 3840, height: 2160, bits: Some(10), transfer: Some(16) };
         let sound = |channels, sample_rate| Kind::Sound(Sound { channels, sample_rate });
         let texts = Subtitle {
-            number: 6,
-            coding: Coding::Timed,
-            setup: [].into(),
             forced: true,
-            listed: [].into(),
-            blocks: None,
+            ..Subtitle::new(6, Coding::Timed)
         };
         assert_eq!(
             told,
@@ -693,11 +690,11 @@ mod tests {
                 ("MP3", &sound(2, 48_000)),
                 ("DTS", &sound(6, 48_000)),
                 ("PCM", &sound(8, 96_000)),
-                ("Text", &Kind::Subtitle(texts)),
+                ("Timed Text", &Kind::Subtitle(texts)),
             ]
         );
         assert_eq!(tracks[1].title.as_deref(), Some("导演评论"));
-        assert!(tracks.iter().all(|track| track.language.as_deref() == Some("jpn")));
+        assert!(tracks.iter().all(|track| track.language.as_deref() == Some("ja")));
     }
 
     /// Subtitles of which each lies in a chunk of its own, with gaps between.

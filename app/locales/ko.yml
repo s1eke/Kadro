@@ -232,7 +232,7 @@ settings:
   skip: 건너뛰는 시간(초)
   skipNote: ← → 키와 재생 버튼 양옆의 버튼.
   subtitles: 자막
-  subtitlesNote: 동영상 옆에서 이름이 같은 자막 파일을 찾습니다.
+  subtitlesNote: "동영상 옆에서 이름이 같은 자막 파일을 찾고, 없으면 동영상에 포함된 자막을 씁니다."
   subtitlesOn: 자막 자동 불러오기
   system: 시스템 설정 따르기
 
@@ -308,6 +308,7 @@ command:
   restart: 처음으로
   slower: "0.1× 느리게"
   softer: 소리 작게
+  sound: 다음 오디오 트랙
   subtitles: 자막 표시 또는 숨기기
   subtitlesEarlier: 자막 0.5초 빠르게
   subtitlesInTime: 자막 싱크 원래대로
@@ -321,7 +322,9 @@ player:
   coming: "버퍼링 중 %{speed}"
   earlier: "%{seconds}초 빠르게"
   fill: 화면 채우기
+  forced: 화면 속 글자와 외국어 대사만
   inTime: 원래 싱크
+  inside: 동영상에 포함
   later: "%{seconds}초 느리게"
   light: "밝기 %{percent}%"
   loop: 구간 반복
@@ -340,11 +343,15 @@ player:
   rotate: 가로 화면
   smooth: "지금 네트워크에서는 %{speed}까지 끊김 없이 재생됩니다"
   smoothAll: 지금 네트워크에서는 어떤 속도든 끊기지 않습니다
+  soundNumber: "오디오 %{number}"
+  sounds: 오디오
   stay: 여기 있기
+  subtitleNumber: "자막 %{number}"
   subtitlesOff: 자막 끔
   subtitlesOn: 자막 켬
   takeOut: 대기열에서 제거
   timing: 싱크
+  tracks: 자막 및 오디오
   upNext: "다음: %{title}"
   volume: "음량 %{percent}%"
   volumeLabel: 음량

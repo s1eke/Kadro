@@ -40,10 +40,12 @@ pub fn matching(video: &str, names: &[impl AsRef<str>], locale: &str) -> Vec<Mat
             Some((closeness, found))
         })
         .collect();
-    // The user's language, then the closest name, then a stable order.
+    // The user's language, then all that is said before signs alone, then the
+    // closest name, then a stable order.
     found.sort_by_key(|(closeness, found)| {
         (
             Reverse(preference(found.language, locale)),
+            is_forced(&found.label),
             Reverse(*closeness),
             found.index,
         )
@@ -174,6 +176,32 @@ pub fn language_of(label: &str) -> Option<&'static str> {
         })
 }
 
+/// Whether subtitles are only for what everybody has to read, signs and
+/// speech in a foreign language, by what they are called.
+pub fn is_forced(label: &str) -> bool {
+    let lower = label.to_lowercase();
+    lower.split(|c: char| !c.is_alphanumeric()).any(|word| matches!(word, "forced" | "signs"))
+}
+
+/// The language of subtitles inside a video, by what that says and by their
+/// title: which way of writing Chinese it is only that says, as a rule.
+pub fn language_by(told: Option<&str>, title: &str) -> Option<String> {
+    let Some(told) = told else {
+        return language_of(title).map(str::to_owned);
+    };
+    let title = title.to_lowercase();
+    let says = |parts: &[&str], words: &[&str]| {
+        let mut all = title.split(|c: char| !c.is_alphanumeric());
+        parts.iter().any(|part| title.contains(part)) || all.any(|word| words.contains(&word))
+    };
+    let told = match told {
+        "zh" if says(&["简", "簡", "simplified"], &["chs", "hans", "sc", "gb"]) => "zh-Hans",
+        "zh" if says(&["繁", "正體", "traditional"], &["cht", "hant", "tc", "big5"]) => "zh-Hant",
+        told => told,
+    };
+    Some(told.to_owned())
+}
+
 /// How well subtitles in `language` suit a user of `locale`: 2 when it is
 /// theirs, 1 when it is another way to write it, or not known, 0 when it is
 /// another.
@@ -262,6 +290,31 @@ mod tests {
         assert_eq!(language_of("forced"), None);
         assert_eq!(language_of(""), None);
         assert_eq!(language_of("scene"), None, "words only, not parts of them");
+    }
+
+    #[test]
+    fn puts_signs_behind_all_that_is_said() {
+        let names = ["Movie.en.forced.srt", "Movie.en.srt", "Movie.ja.srt"];
+        let order = ["Movie.en.srt", "Movie.en.forced.srt", "Movie.ja.srt"];
+        assert_eq!(found("Movie.mkv", &names, "en-US"), order);
+        assert!(is_forced("Signs & Songs"));
+        assert!(!is_forced("Enforced designs"));
+    }
+
+    #[test]
+    fn knows_the_ways_to_write_chinese_by_titles() {
+        for (told, title, language) in [
+            (Some("zh"), "简体中文", "zh-Hans"),
+            (Some("zh"), "Chinese (Traditional)", "zh-Hant"),
+            (Some("zh"), "CHT&JPN", "zh-Hant"),
+            (Some("zh"), "中文", "zh"),
+            (Some("zh"), "", "zh"),
+            (Some("ja"), "繁體", "ja"),
+            (None, "English [SDH]", "en"),
+        ] {
+            assert_eq!(language_by(told, title).as_deref(), Some(language), "{title}");
+        }
+        assert_eq!(language_by(None, "Director's cut"), None);
     }
 
     #[test]

@@ -1,20 +1,21 @@
-import { Subtitles } from "kadro-native";
-import { type Bounds, Picker, Scroll, type ScrollRef, Text, View } from "nsh";
+import { type SubtitleFile, Subtitles } from "kadro-native";
+import { Picker, Text, View } from "nsh";
 import { FileDialog } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { touch } from "../nav";
 import { attempt } from "../store/actions";
 import { change, settings } from "../store/settings";
 import { say as explain } from "../store/words";
-import { Button, RING } from "../ui/button";
+import { Button } from "../ui/button";
 import { Line, Slider } from "../ui/control";
-import { Icon } from "../ui/icon";
 import { say } from "../ui/toast";
 import { delayText } from "./commands";
 import type { Session } from "./session";
-import { calledOf, type SubtitleState } from "./subtitles";
+import type { SubtitleState } from "./subtitles";
+import { TrackList, type TrackRow } from "./TrackList";
 
-const FORMATS = ["srt", "ass", "ssa", "vtt", "sub", "smi", "sami", "lrc", "ttml", "dfxp", "xml", "txt"];
+/** Those `Subtitles.byId` takes. */
+const FORMATS = ["srt", "ass", "ssa", "vtt", "smi", "sami", "sub", "lrc"];
 
 /** Asks for a subtitle file on this device. */
 export async function pickSubtitle(subtitles: SubtitleState) {
@@ -34,48 +35,29 @@ export async function pickSubtitle(subtitles: SubtitleState) {
   if (path && !(await subtitles.add(path))) say(t("player.notSubtitles"), { bad: true });
 }
 
+/** Where they are, and what they are. */
+function noteOf(file: SubtitleFile): string | undefined {
+  if (!file.inside) return file.label ? file.name : undefined;
+  if (!file.readable) return `${file.name} · ${t("player.noPictures")}`;
+  return `${t(file.forced ? "player.forced" : "player.inside")} · ${file.name}`;
+}
+
 export function SubtitlePanel(props: { session: Session; subtitles: SubtitleState }) {
   const { session, subtitles } = props;
-  let list: ScrollRef | undefined;
-  /** How high the list is, and where in it the chosen one is. */
-  let room = 0;
-  let chosen: Bounds | undefined;
-  let brought = false;
-  /** When the panel opens the chosen one is in view. After that the list stays where it is. */
-  const bring = () => {
-    if (brought || !chosen || room === 0) return;
-    brought = true;
-    const { origin, size } = chosen;
-    if (origin.y + size.height > room) list?.scrollTo({ y: origin.y - (room - size.height) / 2, animated: false });
-  };
+  const rows = (): TrackRow[] => [
+    { key: "", text: t("player.noSubtitles"), on: !subtitles.track(), run: () => void subtitles.choose("") },
+    ...subtitles.files().map((file) => ({
+      key: file.id,
+      text: subtitles.nameOf(file),
+      note: noteOf(file),
+      on: subtitles.track()?.id === file.id,
+      disabled: !file.readable,
+      run: () => void subtitles.choose(file.id),
+    })),
+  ];
   return (
     <View class="min-h-0 shrink gap-3">
-      <Scroll
-        ref={(node) => (list = node)}
-        class="max-h-52 min-h-20 shrink grow-0"
-        onLayout={({ bounds }) => {
-          room = bounds.size.height;
-          bring();
-        }}
-      >
-        <View role="radiogroup" accessibilityLabel={t("settings.subtitles")} class="gap-0.5">
-          <Choice text={t("player.noSubtitles")} on={!subtitles.track()} onPress={() => void subtitles.choose("")} />
-          <Each of={subtitles.files()} key={(file) => file.id}>
-            {(file) => (
-              <Choice
-                text={calledOf(file())}
-                note={file().label ? file().name : undefined}
-                on={subtitles.track()?.id === file().id}
-                onPlace={(bounds) => {
-                  chosen = bounds;
-                  bring();
-                }}
-                onPress={() => void subtitles.choose(file().id)}
-              />
-            )}
-          </Each>
-        </View>
-      </Scroll>
+      <TrackList label={t("settings.subtitles")} rows={rows()} />
       <If when={subtitles.failure()}>
         {(code) => (
           <Text role="alert" class="text-label text-destructive">
@@ -121,40 +103,6 @@ export function SubtitlePanel(props: { session: Session; subtitles: SubtitleStat
             onChange={(value) => change("subtitleSize", value)}
           />
         </Line>
-      </View>
-    </View>
-  );
-}
-
-function Choice(props: {
-  text: string;
-  note?: string;
-  on: boolean;
-  /** It is the chosen one, and laid out. */
-  onPlace?: (bounds: Bounds) => void;
-  onPress: () => void;
-}) {
-  return (
-    <View
-      onLayout={({ bounds }) => {
-        if (props.on) props.onPlace?.(bounds);
-      }}
-      role="radio"
-      accessibilityLabel={props.text}
-      accessibilityState={{ checked: props.on }}
-      class={`min-h-(--control) flex-row items-center gap-2 rounded-control px-2 py-1 hover:bg-hover active:bg-press ${RING}`}
-      onPress={() => props.onPress()}
-    >
-      <View class="w-4">
-        <If when={props.on}>
-          <Icon name="check" class="size-4" />
-        </If>
-      </View>
-      <View class="min-w-0 flex-1">
-        <Text class={`line-clamp-1 text-body text-popover-foreground ${props.on ? "font-medium" : ""}`}>{props.text}</Text>
-        <If when={props.note}>
-          <Text class="line-clamp-1 text-label text-muted-foreground">{props.note}</Text>
-        </If>
       </View>
     </View>
   );

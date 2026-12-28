@@ -232,7 +232,7 @@ settings:
   skip: Secondes par saut
   skipNote: Les touches ← → et les boutons à côté de Lire.
   subtitles: Sous-titres
-  subtitlesNote: Cherche à côté de la vidéo un fichier de sous-titres du même nom.
+  subtitlesNote: "Cherche à côté de la vidéo un fichier de sous-titres du même nom, sinon dans la vidéo."
   subtitlesOn: Charger les sous-titres automatiquement
   system: Système
 
@@ -308,6 +308,7 @@ command:
   restart: Revenir au début
   slower: "0,1× moins vite"
   softer: Moins fort
+  sound: Piste audio suivante
   subtitles: Afficher ou masquer les sous-titres
   subtitlesEarlier: "Sous-titres 0,5 s plus tôt"
   subtitlesInTime: Sous-titres resynchronisés
@@ -321,7 +322,9 @@ player:
   coming: "Mise en mémoire, %{speed}"
   earlier: "%{seconds} s plus tôt"
   fill: Remplir l’écran
+  forced: Textes à l’image et dialogues étrangers seulement
   inTime: Synchronisés
+  inside: Dans la vidéo
   later: "%{seconds} s plus tard"
   light: "Luminosité %{percent} %"
   loop: Répéter un passage
@@ -340,11 +343,15 @@ player:
   rotate: Paysage
   smooth: "Fluide jusqu’à %{speed} avec cette connexion"
   smoothAll: Fluide à toute vitesse avec cette connexion
+  soundNumber: "Audio %{number}"
+  sounds: Audio
   stay: Rester ici
+  subtitleNumber: "Sous-titres %{number}"
   subtitlesOff: Sous-titres masqués
   subtitlesOn: Sous-titres affichés
   takeOut: Retirer de la file d’attente
   timing: Décalage
+  tracks: Sous-titres et audio
   upNext: "Ensuite : %{title}"
   volume: "Volume %{percent} %"
   volumeLabel: Volume

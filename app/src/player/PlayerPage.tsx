@@ -40,7 +40,8 @@ import { KEYS } from "./keys";
 import { fitted } from "./picture";
 import { QueueStrip } from "./QueuePanel";
 import { at, following, jump, playerShown, queue } from "./queue";
-import { createSession, type Session, speedIsOurs } from "./session";
+import { createSession, playerIsOurs, type Session } from "./session";
+import { createSounds } from "./sounds";
 import { createStage } from "./stage";
 import { createSubtitles } from "./subtitles";
 import { Surface } from "./Surface";
@@ -48,9 +49,10 @@ import { Surface } from "./Surface";
 export function PlayerPage() {
   const session = createSession(playerShown);
   const stage = createStage(session);
+  const sounds = createSounds(session);
   const subtitles = createSubtitles(session);
-  const commands = createCommands(session, stage, subtitles);
-  const parts: PlayerParts = { session, stage, commands, subtitles };
+  const commands = createCommands(session, stage, sounds, subtitles);
+  const parts: PlayerParts = { session, stage, commands, sounds, subtitles };
 
   for (const { of } of KEYS) {
     for (const { command, keys, repeat } of of) {
@@ -186,7 +188,7 @@ function Picture(props: { session: Session }) {
             paused={session.paused()}
             muted={settings.muted()}
             volume={settings.volume()}
-            rate={speedIsOurs ? undefined : session.speed()}
+            rate={playerIsOurs ? undefined : session.speed()}
             progressUpdateInterval={interval(session.duration())}
             audioSession="playback"
             onLoad={session.onLoad}

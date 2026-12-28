@@ -1,5 +1,5 @@
 // What plays, and what comes after it.
-import { Browser, type Entry, type Media, type Place } from "kadro-native";
+import { Browser, type Entry, type Media, type Place, type SoundTrack, type SubtitleFile } from "kadro-native";
 import { batch, computed, signal } from "nsh";
 import { root } from "../nav";
 import { nameAt } from "../store/address";
@@ -53,6 +53,13 @@ export const beginning = signal<number | null>(null);
 export const current = computed(() => queue()[at()] ?? null);
 export const following = computed(() => queue()[at() + 1] ?? null);
 
+/** What the user chose of a video's sounds and subtitles. The others of the queue are played like it. */
+export const taste: {
+  sound?: SoundTrack;
+  /** `null`: none. */
+  subtitle?: SubtitleFile | null;
+} = {};
+
 export const playerShown = () => root.routes().length > 1;
 
 export interface How {
@@ -63,6 +70,8 @@ export interface How {
 /** Plays `items`, from the one at `index` on. */
 export function play(items: readonly Item[], index = 0, how: How = {}) {
   if (!items[index]) return;
+  taste.sound = undefined;
+  taste.subtitle = undefined;
   batch(() => {
     queue.set(items);
     at.set(index);

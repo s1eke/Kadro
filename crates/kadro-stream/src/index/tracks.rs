@@ -11,7 +11,7 @@ pub use super::texts::{Coding, Subtitle};
 pub struct Track {
     /// What to call its format, as people do: `H.264`, `DTS`.
     pub format: String,
-    /// As the file has it: `jpn`, `zh-Hant`.
+    /// A BCP 47 tag.
     pub language: Option<String>,
     /// What its maker called it.
     pub title: Option<String>,
@@ -62,11 +62,64 @@ pub fn sound(tracks: &[Track]) -> Option<(&Track, Sound)> {
     })
 }
 
-/// A language as files write it. "Undetermined" is none.
-pub(super) fn language(text: &str) -> Option<String> {
+/// The languages that ISO 639-1 has two letters for, behind the three that
+/// ISO 639-2 has.
+const TWO_LETTERS: &str = "\
+    aaraa abkab afraf akaak albsq amham araar argan armhy asmas avaav aveae aymay azeaz \
+    bakba bambm baqeu belbe benbn bisbi bodbo bosbs brebr bulbg burmy catca cescs chach \
+    chece chizh chucu chvcv corkw cosco crecr cymcy czecs danda deude divdv dutnl dzodz \
+    ellel engen epoeo estet euseu eweee faofo fasfa fijfj finfi frafr frefr fryfy fulff \
+    geoka gerde glagd glega glggl glvgv greel grngn gujgu hatht hauha hebhe herhz hinhi \
+    hmoho hrvhr hunhu hyehy iboig iceis idoio iiiii ikuiu ileie inaia indid ipkik islis \
+    itait javjv jpnja kalkl kankn kasks katka kaukr kazkk khmkm kikki kinrw kirky komkv \
+    konkg korko kuakj kurku laolo latla lavlv limli linln litlt ltzlb lublu luglg macmk \
+    mahmh malml maomi marmr mayms mkdmk mlgmg mltmt monmn mrimi msams myamy nauna navnv \
+    nblnr ndend ndong nepne nldnl nnonn nobnb norno nyany ocioc ojioj orior ormom ossos \
+    panpa perfa plipi polpl porpt pusps quequ rohrm ronro rumro runrn rusru sagsg sansa \
+    sinsi slksk slosk slvsl smese smosm snasn sndsd somso sotst spaes sqisq srdsc srpsr \
+    sswss sunsu swasw swesv tahty tamta tattt telte tgktg tgltl thath tibbo tirti tonto \
+    tsntn tsots tuktk turtr twitw uigug ukruk urdur uzbuz venve vievi volvo welcy wlnwa \
+    wolwo xhoxh yidyi yoryo zhaza zhozh zulzu";
+
+/// A language as files write it, as a BCP 47 tag: `jpn` is `ja`. Chinese is
+/// told by its script: `zh-TW` is `zh-Hant`. "Undetermined" is none.
+pub fn language(text: &str) -> Option<String> {
     let text = text.trim_matches(['\0', ' ']);
-    let none = ["", "und", "mis", "mul", "zxx", "```"].contains(&text);
-    (!none && text.is_ascii()).then(|| text.to_owned())
+    if !text.is_ascii() {
+        return None;
+    }
+    let mut parts = text.split(['-', '_']).map(str::to_ascii_lowercase);
+    let first = parts.next()?;
+    let rest: Vec<String> = parts.collect();
+    let first = match first.as_str() {
+        "" | "und" | "mis" | "mul" | "zxx" | "```" => return None,
+        "chs" => return Some("zh-Hans".to_owned()),
+        "cht" => return Some("zh-Hant".to_owned()),
+        "chi" | "zho" | "cmn" | "zh" => {
+            let marks = [
+                ("yue", &["yue"][..]),
+                ("zh-Hant", &["hant", "tw", "hk", "mo"]),
+                ("zh-Hans", &["hans", "cn", "sg", "my"]),
+            ];
+            let says = |marks: &[&str]| rest.iter().any(|part| marks.contains(&part.as_str()));
+            let told = marks.iter().find(|(_, marks)| says(marks));
+            return Some(told.map_or("zh", |(tag, _)| tag).to_owned());
+        }
+        first => TWO_LETTERS
+            .split(' ')
+            .find_map(|codes| codes.strip_prefix(first).filter(|short| short.len() == 2))
+            .unwrap_or(first),
+    };
+    let mut tag = first.to_owned();
+    for part in &rest {
+        match part.len() {
+            // A script, a region.
+            4 => tag.extend(["-", &part[..1].to_ascii_uppercase(), &part[1..]]),
+            2 | 3 => tag.extend(["-", &part.to_ascii_uppercase()]),
+            _ => {}
+        }
+    }
+    Some(tag)
 }
 
 /// What people call the format that has this code of four letters in MP4,
@@ -105,7 +158,7 @@ pub(super) fn of_code(code: &[u8]) -> String {
         b"samr" | b"sawb" => "AMR",
         b"sowt" | b"twos" | b"lpcm" | b"ipcm" | b"fpcm" | b"in24" | b"in32" | b"fl32"
         | b"fl64" | b"raw " => "PCM",
-        b"tx3g" | b"text" => "Text",
+        b"tx3g" | b"text" => "Timed Text",
         b"wvtt" => "WebVTT",
         b"stpp" => "TTML",
         _ => {
@@ -183,10 +236,27 @@ mod tests {
     }
 
     #[test]
-    fn takes_no_language_for_none() {
-        assert_eq!(language("jpn"), Some("jpn".to_owned()));
-        assert_eq!(language("zh-Hant\0"), Some("zh-Hant".to_owned()));
-        assert_eq!(language("und"), None);
-        assert_eq!(language(""), None);
+    fn tells_languages_by_one_name() {
+        for (written, tag) in [
+            ("jpn", "ja"),
+            ("ger", "de"),
+            ("deu", "de"),
+            ("en", "en"),
+            ("ENG", "en"),
+            ("en_us", "en-US"),
+            ("es-419", "es-419"),
+            ("srp-latn-rs", "sr-Latn-RS"),
+            ("fil", "fil"),
+            ("chi", "zh"),
+            ("zh-Hant\0", "zh-Hant"),
+            ("zh-TW", "zh-Hant"),
+            ("cmn-Hans-CN", "zh-Hans"),
+            ("yue", "yue"),
+        ] {
+            assert_eq!(language(written).as_deref(), Some(tag), "{written}");
+        }
+        for none in ["und", "", "\0", "zxx", "中文"] {
+            assert_eq!(language(none), None, "{none}");
+        }
     }
 }

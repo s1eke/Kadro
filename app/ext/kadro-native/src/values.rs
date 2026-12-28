@@ -162,6 +162,10 @@ pub struct Media {
     pub subtitle: Option<String>,
     /// Seconds the subtitles come later.
     pub subtitle_delay: f64,
+    /// The number of the sound the user chose, in `Player.sounds`. `null` is
+    /// the usual one.
+    #[prop(nullable)]
+    pub sound: Option<u32>,
 }
 
 impl From<library::Media> for Media {
@@ -185,6 +189,7 @@ impl From<library::Media> for Media {
             rate: media.choices.rate,
             subtitle: media.choices.subtitle,
             subtitle_delay: media.choices.subtitle_delay,
+            sound: media.choices.sound,
         }
     }
 }
