@@ -97,8 +97,9 @@ impl Rests {
             | gst::PadProbeType::EVENT_FLUSH;
         before.add_probe(all, move |pad, info| match &info.data {
             Some(gst::PadProbeData::Event(event)) => match event.type_() {
-                // The next picture tells all there is to know.
-                gst::EventType::Gap => gst::PadProbeReturn::Drop,
+                // The next picture tells all there is to know. `Drop` would
+                // have GStreamer 1.24 let go of it a second time.
+                gst::EventType::Gap => gst::PadProbeReturn::Handled,
                 gst::EventType::FlushStop => {
                     let mut state = this.state();
                     (state.due, state.came) = (None, None);
