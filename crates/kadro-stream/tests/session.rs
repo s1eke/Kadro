@@ -501,6 +501,60 @@ async fn asks_again_when_a_connection_goes_quiet() {
     assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
 }
 
+/// A disk has to wake up, or a cloud fetches the film from elsewhere first: all
+/// of a sudden an answer takes its time.
+#[tokio::test(flavor = "multi_thread")]
+async fn waits_for_a_server_that_takes_longer_to_answer() {
+    let origin = origin(400 * MIB, Conditions::default()).await;
+    let session = open(&origin).await;
+    read(&session, 0..2 * MIB).await.unwrap();
+    origin.change(|now| now.delay = Duration::from_secs(5));
+    let start = Instant::now();
+    // All of it is waited for at once.
+    let needed = 300 * MIB..301 * MIB;
+    let goal = Goal {
+        ranges: vec![needed.clone()],
+        place: needed.start,
+        pause: false,
+    };
+    session.go(needed.clone(), Some(goal));
+    let came = tokio::time::timeout(Duration::from_secs(20), read(&session, needed)).await;
+    came.expect("it comes").unwrap();
+    assert!(start.elapsed() < Duration::from_secs(13), "{:?}", start.elapsed());
+}
+
+/// The server takes requests, and nothing comes of them.
+#[tokio::test(flavor = "multi_thread")]
+async fn tells_of_a_server_that_does_not_answer() {
+    let origin = origin(400 * MIB, Conditions::default()).await;
+    let config = Config {
+        patience: Duration::from_secs(10),
+        ..Config::default()
+    };
+    let session = open_with(&origin, None, config).await;
+    read(&session, 0..MIB).await.unwrap();
+    let silent = |silent: bool| origin.change(|now| now.go_quiet = silent.then_some((1, 0)));
+    silent(true);
+    let waiting = tokio::spawn({
+        let session = session.clone();
+        async move { read(&session, 200 * MIB..201 * MIB).await }
+    });
+    tokio::time::sleep(Duration::from_secs(7)).await;
+    let trouble = session.status().trouble;
+    assert!(matches!(trouble, Some((Error::Timeout, _))), "{trouble:?}");
+    // It is back, and so is the film.
+    silent(false);
+    let came = tokio::time::timeout(Duration::from_secs(10), waiting).await;
+    came.expect("it comes").unwrap().unwrap();
+    assert_eq!(session.status().trouble, None);
+    // This time it stays away.
+    silent(true);
+    let came = read(&session, 300 * MIB..301 * MIB);
+    let came = tokio::time::timeout(Duration::from_secs(40), came).await;
+    assert_eq!(came.expect("it ends"), Err(Error::Timeout));
+    assert_eq!(session.status().failed, Some(Error::Timeout));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn makes_do_with_fewer_connections_when_told_to() {
     let size = 24 * MIB;

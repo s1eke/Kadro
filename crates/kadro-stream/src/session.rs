@@ -1303,6 +1303,9 @@ impl Inner {
         let windows = self.windows(state, now);
         self.drop_unwanted(state, &windows);
         self.help_waiting(state, now);
+        if state.closed.is_some() {
+            return;
+        }
         self.share_out(state, &windows, now);
         if !state.trouble.as_ref().is_some_and(|t| now < t.until) {
             self.ask(state, &windows);
@@ -1390,6 +1393,11 @@ impl Inner {
             let jobs = jobs.filter(|job| job.next < goal.end && goal.start < job.end);
             waiting.extend(jobs.map(|job| job.next.max(goal.start)));
         }
+        // Where others go on, the line is not what is slow.
+        let silent = state.jobs.iter().all(|job| now - job.alive > TICK);
+        if silent && !waiting.is_empty() {
+            self.probe(state, now);
+        }
         for pos in waiting {
             let start = start_of(block_of(pos));
             let Some(index) = state
@@ -1399,13 +1407,9 @@ impl Inner {
             else {
                 continue;
             };
-            // Where others go on, the line is not what is slow.
-            let others = state.jobs.iter().enumerate().filter(|(i, _)| *i != index);
-            let alone = others.map(|(_, job)| job.alive).all(|alive| now - alive > TICK);
-            let least = Duration::from_secs(if alone { 2 } else { 1 });
-            let patience = (link.delay * 6).max(least);
+            let patience = (link.delay * 6).max(Duration::from_secs(1));
             let job = &state.jobs[index];
-            if now - job.alive > patience {
+            if !silent && now - job.alive > patience {
                 // The connection has gone quiet: another may do better.
                 log::debug!("a request gave nothing for {patience:?}: asking again");
                 state.stop(index);
@@ -1413,6 +1417,23 @@ impl Inner {
                 // It would get here, but asking for this place is faster.
                 state.cut(index, start);
             }
+        }
+    }
+
+    /// Nothing comes on any connection. They may be dead, as after a change of
+    /// networks: then a new one gets through at once. Or the server takes its
+    /// time, as one that fetches the film from elsewhere first: then whoever asks
+    /// again has to wait anew. So one request is made again, for what is needed
+    /// last, and the others stay. One that is alone gets longer every time.
+    fn probe(&self, state: &mut State, now: Instant) {
+        let most = if state.jobs.len() == 1 { 3 } else { 1 };
+        let tries = state.trouble.as_ref().map_or(0, |trouble| trouble.attempts.min(most));
+        let patience = (state.line.link.delay * 6).max(Duration::from_secs(2)) * (1 << tries);
+        let latest = state.jobs.iter().enumerate().max_by_key(|(_, job)| (job.alive, job.next));
+        if let Some((index, _)) = latest.filter(|(_, job)| now - job.alive > patience) {
+            log::debug!("nothing came for {patience:?}: asking again");
+            state.stop(index);
+            self.count(state, Error::Timeout, now);
         }
     }
 
@@ -1701,29 +1722,37 @@ impl Inner {
             link.connections = (link.connections - 1).max(1);
         }
         link.connections = link.connections.min(state.most_connections);
+        self.count(state, error, now);
+        let Some(trouble) = state.trouble.as_mut().filter(|_| state.closed.is_none()) else {
+            return;
+        };
+        let wait = Duration::from_millis(250 << (trouble.attempts - 1).min(5));
+        trouble.until = now + wait;
+        let inner = self.clone();
+        self.runtime.spawn(async move {
+            tokio::time::sleep(wait).await;
+            inner.pump(&mut inner.lock());
+        });
+    }
+
+    /// One more attempt came to nothing. After too many of them it ends.
+    fn count(&self, state: &mut State, error: Error, now: Instant) {
         let (attempts, since) = match &state.trouble {
             Some(trouble) => (trouble.attempts + 1, trouble.since),
             None => (1, now),
         };
-        let wait = Duration::from_millis(250 << (attempts - 1).min(5));
         state.trouble = Some(Trouble {
             error: error.clone(),
             attempts,
             since,
-            until: now + wait,
+            until: now,
         });
         // Whoever has something to play may see the line come back.
         let patience = self.config.patience;
         let plays = state.readers.values().any(|cursor| cursor.role == Role::Player);
         if now - since > patience && (!plays || state.is_cut_off(Role::Player, patience)) {
             self.close(state, error);
-            return;
         }
-        let inner = self.clone();
-        self.runtime.spawn(async move {
-            tokio::time::sleep(wait).await;
-            inner.pump(&mut inner.lock());
-        });
     }
 
     fn close(&self, state: &mut State, error: Error) {
