@@ -137,9 +137,6 @@ impl Wrapped {
     /// Gives the film at an address another wrapping, if the system's player
     /// does not get along with its own.
     pub fn of(address: &str) -> Option<Self> {
-        if !address.starts_with("file:") && !address.starts_with("content:") || address.starts_with(FILMS) {
-            return None;
-        }
         let core = core().ok()?;
         let film = core.streams.remux_file(open_file(address)?, suits);
         let stream = core.runtime.block_on(film)?;
@@ -156,8 +153,72 @@ impl Drop for Wrapped {
     }
 }
 
-/// Opens what is at an address on this device for reading.
+/// A film the system is given keyframes of, one at a time and each as a film of its
+/// own, to take pictures out of them: of the whole one it would read far too much
+/// for that ([`Streams::keyframe`](kadro_stream::Streams::keyframe)).
+pub struct Cut {
+    stream: u32,
+    role: Role,
+    /// It was opened for this alone.
+    ours: bool,
+    /// In seconds.
+    pub duration: f64,
+    stopper: Stopper,
+}
+
+impl Cut {
+    /// For the film at an address, if it is one of those. `stopper` has it give up.
+    pub fn of(address: &str, stopper: &Stopper) -> Option<Self> {
+        let core = core().ok()?;
+        let film = address.strip_prefix(FILMS).map(read_by);
+        let (stream, role) = match film {
+            Some(film) => film.map(|(stream, role, _)| (stream, role))?,
+            None => (core.runtime.block_on(core.streams.cut_file(open_file(address)?))?, Role::Lookup),
+        };
+        let mut cut = Cut {
+            stream,
+            role,
+            ours: film.is_none(),
+            duration: 0.0,
+            stopper: stopper.clone(),
+        };
+        cut.duration = core.runtime.block_on(core.streams.cuts(stream))?;
+        Some(cut)
+    }
+
+    /// The keyframe a player starts from to show `time`, as a film of nothing else.
+    pub fn at(&self, time: f64) -> Option<Vec<u8>> {
+        let core = core().ok()?;
+        let cut = async {
+            select! {
+                biased;
+                _ = self.stopper.0.wait() => Err(Error::Closed),
+                cut = core.streams.keyframe(self.stream, time, self.role) => cut,
+            }
+        };
+        core.runtime.block_on(cut).unwrap_or_else(|error| {
+            log::debug!("a keyframe was not read: {error}");
+            None
+        })
+    }
+}
+
+impl Drop for Cut {
+    fn drop(&mut self) {
+        if let Ok(core) = core()
+            && self.ours
+        {
+            core.streams.close(self.stream);
+        }
+    }
+}
+
+/// Opens what is at an address on this device for reading. The films from here are
+/// none of those.
 fn open_file(address: &str) -> Option<File> {
+    if !address.starts_with("file:") && !address.starts_with("content:") || address.starts_with(FILMS) {
+        return None;
+    }
     let opened = with_env(|env| {
         let (resolver, address, mode) = (resolver(env)?, parse(env, address)?, env.new_string("r")?);
         let what = "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;";
@@ -175,9 +236,9 @@ extern "system" fn open(mut env: JNIEnv, _: JClass, path: JString) -> jlong {
     film.map_or(0, |film| Box::into_raw(Box::new(film)) as jlong)
 }
 
-/// Opens a film by the path of its address: that of its stream, who reads it, and
-/// the number of what stops them.
-fn film_at(path: &str) -> Option<Film> {
+/// What the path of a film's address says: its stream, who reads it, and the number
+/// of what stops them.
+fn read_by(path: &str) -> Option<(u32, Role, Option<u32>)> {
     let mut parts = path.trim_start_matches('/').split('/');
     let stream = parts.next()?.parse().ok()?;
     let role = match parts.next() {
@@ -185,7 +246,12 @@ fn film_at(path: &str) -> Option<Film> {
         Some(NEAR) => Role::Glimpse,
         Some(_) => Role::Lookup,
     };
-    let number = parts.next().and_then(|number| number.parse().ok());
+    Some((stream, role, parts.next().and_then(|number| number.parse().ok())))
+}
+
+/// Opens a film by the path of its address.
+fn film_at(path: &str) -> Option<Film> {
+    let (stream, role, number) = read_by(path)?;
     let core = core().ok()?;
     let file = core.streams.descriptor(stream, role)?;
     Some(Film {

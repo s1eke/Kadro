@@ -115,9 +115,11 @@ export const keyOf = (place: Place) => `${place.kind}:${place.source ?? ""}:${pl
 /** Whether pictures can be taken out of the videos of this device. */
 const pictures = () => started()?.stills ?? false;
 
-const taken = new Map<string, Signal<string | null | undefined>>();
+const taken = new Map<string, { place: Place; still: Signal<string | null | undefined> }>();
 const asked: Place[] = [];
 let taking = 0;
+/** Those taken a second time. */
+const retaken = new Set<string>();
 
 function takeNext() {
   while (taking < 2) {
@@ -128,7 +130,7 @@ function takeNext() {
     Player.still(place)
       .catch(() => null)
       .then((path) => {
-        taken.get(keyOf(place))?.set(path);
+        taken.get(keyOf(place))?.still.set(path);
         taking--;
         takeNext();
       });
@@ -142,18 +144,29 @@ function takeNext() {
 export function stillOf(place: Place, media: Media | null | undefined): string | null | undefined {
   if (media?.still) return media.still;
   if (place.kind !== "file" || !pictures()) return null;
-  const key = keyOf(place);
-  let still = taken.get(key);
-  if (!still) {
-    still = signal<string | null | undefined>(undefined);
-    taken.set(key, still);
-    asked.push(place);
-    // Whoever scrolls through a thousand files wants the last screenful.
-    const passed = asked.length > 80 ? asked.shift() : undefined;
-    if (passed) taken.delete(keyOf(passed));
-    queueMicrotask(takeNext);
-  }
+  const before = taken.get(keyOf(place));
+  if (before) return before.still();
+  const still = signal<string | null | undefined>(undefined);
+  taken.set(keyOf(place), { place, still });
+  asked.push(place);
+  // Whoever scrolls through a thousand files wants the last screenful.
+  const passed = asked.length > 80 ? asked.shift() : undefined;
+  if (passed) taken.delete(keyOf(passed));
+  queueMicrotask(takeNext);
   return still();
+}
+
+/** A picture cannot be shown. It may be gone: a phone short of room empties what its apps can make again. */
+export function retake(path: string) {
+  const lost = [...taken.values()].find(({ still }) => untracked(still) === path);
+  if (!lost) return;
+  // One that is there, and no good, is not taken again and again.
+  const again = !retaken.has(path);
+  retaken.add(path);
+  lost.still.set(again ? undefined : null);
+  if (!again) return;
+  asked.push(lost.place);
+  takeNext();
 }
 
 const lengths = new Map<string, Signal<number | null>>();

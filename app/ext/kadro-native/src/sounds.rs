@@ -150,10 +150,9 @@ mod tests {
                 packet: None,
             }),
         };
-        Contents {
-            tracks: formats.iter().map(track).collect(),
-            ..Contents::default()
-        }
+        let mut contents = Contents::default();
+        contents.tracks = formats.iter().map(track).collect();
+        contents
     }
 
     fn told(formats: &[&str]) -> Vec<Told> {

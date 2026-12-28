@@ -117,8 +117,8 @@ pub(super) async fn read(source: &Source) -> Result<Option<Found>> {
     Ok(look(source).await?.map(|(tracks, film)| Found {
         duration: film.as_ref().map(|film| film.duration),
         frame_rate: film.as_ref().and_then(|film| film.rate),
-        points: Vec::new(),
         tracks,
+        ..Found::default()
     }))
 }
 

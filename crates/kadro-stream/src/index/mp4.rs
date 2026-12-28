@@ -152,6 +152,7 @@ fn movie(moov: &[u8]) -> Option<Found> {
         frame_rate: video.frame_rate(),
         points,
         tracks,
+        ..Found::default()
     })
 }
 

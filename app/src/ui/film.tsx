@@ -13,6 +13,7 @@ import {
   type ViewStyle,
 } from "nsh";
 import { labelOf } from "../store/format";
+import { retake } from "../store/library";
 import { Icon } from "./icon";
 
 /** From one perforation to the next, where nothing says otherwise. */
@@ -130,7 +131,9 @@ export function Still(props: {
         when={props.src}
         else={<Leader mark={props.mark} sweeping={props.loading} class="absolute inset-0" />}
       >
-        {(src) => <Image src={src()} class="absolute inset-0 object-cover" fadeDuration={120} />}
+        {(src) => (
+          <Image src={src()} class="absolute inset-0 object-cover" fadeDuration={120} onError={() => retake(src())} />
+        )}
       </If>
     </View>
   );

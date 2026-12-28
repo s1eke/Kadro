@@ -329,19 +329,19 @@ pub(crate) mod tests {
 
     use super::*;
 
-    fn element(id: u32, data: &[u8]) -> Vec<u8> {
+    pub(crate) fn element(id: u32, data: &[u8]) -> Vec<u8> {
         let id: Vec<u8> = id.to_be_bytes().into_iter().skip_while(|b| *b == 0).collect();
         // Its length in four bytes.
         let len = (data.len() as u32 | 1 << 28).to_be_bytes();
         [&id[..], &len, data].concat()
     }
 
-    fn number(id: u32, number: u32) -> Vec<u8> {
+    pub(crate) fn number(id: u32, number: u32) -> Vec<u8> {
         element(id, &number.to_be_bytes())
     }
 
     /// A block of `track`, so many milliseconds into its cluster.
-    fn block(track: u8, ticks: i16, data: &[u8]) -> Vec<u8> {
+    pub(crate) fn block(track: u8, ticks: i16, data: &[u8]) -> Vec<u8> {
         [&[0x80 | track][..], &ticks.to_be_bytes(), &[0], data].concat()
     }
 
@@ -373,7 +373,12 @@ pub(crate) mod tests {
         };
         let first = list(0).len() + head.len();
 
-        let frame = |ticks| element(0xa3, &block(1, ticks, &[7; 9000]));
+        let frame = |ticks| {
+            let mut frame = block(1, ticks, &[7; 9000]);
+            // A keyframe.
+            frame[3] = 0x80;
+            element(0xa3, &frame)
+        };
         let packed = |text: &[u8]| miniz_oxide::deflate::compress_to_vec_zlib(text, 6);
         // The moment of each, and what it has: with the moment of a text of the
         // first track and how long it is shown, for the cues.

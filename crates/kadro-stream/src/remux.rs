@@ -15,7 +15,7 @@
 //! room than it could need. What is left over is to be passed over. The whole
 //! would take up hundreds of terabytes, of which a player reads what it plays.
 
-mod matroska;
+pub(crate) mod matroska;
 #[cfg(test)]
 mod tests;
 
@@ -94,7 +94,7 @@ pub enum Place {
 
 impl Place {
     /// For looking around in it.
-    fn source(&self, role: Role) -> Result<Source> {
+    pub(crate) fn source(&self, role: Role) -> Result<Source> {
         match self {
             Place::Stream(session) => Ok(Source::Stream(session.clone(), role)),
             Place::File(file) => {

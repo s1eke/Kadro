@@ -10,7 +10,10 @@ use std::{
 use crate::values::Failure;
 
 #[cfg(target_os = "android")]
-pub use crate::android::{NoStill, Stills, shown::Shown};
+pub use crate::android::{
+    shown::Shown,
+    stills::{NoStill, Stills},
+};
 #[cfg(target_os = "linux")]
 pub use kadro_gst::{StillError as NoStill, Stills};
 
@@ -158,22 +161,17 @@ impl Pictures {
         let mut hasher = DefaultHasher::new();
         (path, data.len(), data.modified().ok()).hash(&mut hasher);
         let name = format!("{:016x}", hasher.finish());
-        let folder = self.files.as_ref()?;
-        let picture = folder.join(&name).with_extension("jpg");
+        let picture = self.files.as_ref()?.join(name).with_extension("jpg");
         if picture.is_file() {
             return Some(picture.to_str()?.to_owned());
         }
-        // One that could not be decoded is not tried at every look.
-        let failed = folder.join(&name).with_extension("none");
-        if failed.exists() {
-            return None;
-        }
         let uri = address_of(Path::new(path)).ok()?;
+        // One that cannot be decoded is tried again when Kadro starts anew: the
+        // decoder may have been busy, or missing.
         match Stills::open(&uri, Some(WIDTH)).and_then(|stills| stills.telling()) {
             Ok(taken) => write(picture, &taken),
             Err(error) => {
                 log::debug!("no picture of {path}: {error}");
-                let _ = fs::write(failed, []);
                 None
             }
         }
@@ -191,7 +189,9 @@ impl Pictures {
 /// Writes a file whole or not at all, and gives its path.
 pub fn write(path: PathBuf, data: &[u8]) -> Option<String> {
     let part = path.with_extension("part");
-    let written = fs::write(&part, data).and_then(|()| fs::rename(&part, &path));
+    // The folder was there when the app began. A phone short of room deletes it.
+    let folder = path.parent().map_or(Ok(()), fs::create_dir_all);
+    let written = folder.and_then(|()| fs::write(&part, data)).and_then(|()| fs::rename(&part, &path));
     if let Err(error) = written {
         log::warn!("a picture was not kept: {error}");
         return None;
@@ -232,5 +232,14 @@ mod tests {
         // What is no JPEG, or only half of one, is left to who shows it.
         assert!(!is_empty(b"RIFF"));
         assert!(!is_empty(&jpeg(0)[..12]));
+    }
+
+    #[test]
+    fn writes_though_the_system_deleted_the_folder() {
+        let folder = std::env::temp_dir().join(format!("kadro-stills-{}", std::process::id()));
+        for _ in 0..2 {
+            assert!(write(folder.join("one.jpg"), &jpeg(10)).is_some());
+            fs::remove_dir_all(&folder).unwrap();
+        }
     }
 }

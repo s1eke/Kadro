@@ -24,7 +24,10 @@ use crate::{
     Config, Contents, Descriptor, Disk, Error, Goal, HttpFile, Index, Opening, Pace, Result, Role,
     Session,
     descriptor::{BEYOND, start},
-    index::texts::{Reading, Said, Subtitle},
+    index::{
+        Source, is_matroska,
+        texts::{Reading, Said, Subtitle},
+    },
     remux::{self, Place, Remux},
     server::{Address, Server},
     source::RemoteFile,
@@ -68,6 +71,8 @@ pub struct Streams {
 struct Stream {
     address: Option<Address>,
     session: Option<Session>,
+    /// A film on this device that pictures are cut out of.
+    file: Option<Arc<File>>,
     /// The film in another wrapping, if a player that takes files gets it in
     /// one.
     film: OnceLock<Arc<Remux>>,
@@ -218,20 +223,20 @@ impl Streams {
         };
         if is_playlist(&shown, kind) {
             // Its segments have addresses of their own.
-            return Ok(ready(self.add(None, None), direct, false));
+            return Ok(ready(self.add(Stream::new(None, None)), direct, false));
         }
         Ok(match opening {
             Opening::Seekable(session) => {
                 let address = self.server.serve(session.clone(), &shown);
                 let url = address.url.clone();
-                let id = self.add(Some(address), Some(session));
+                let id = self.add(Stream::new(Some(address), Some(session)));
                 self.read_contents(id);
                 ready(id, url, true)
             }
             Opening::Sequential(info) => {
                 let address = self.server.serve_sequential(file, &info, &shown);
                 let url = address.url.clone();
-                ready(self.add(Some(address), None), url, false)
+                ready(self.add(Stream::new(Some(address), None)), url, false)
             }
         })
     }
@@ -254,31 +259,31 @@ impl Streams {
     /// file, see [`descriptor`](Self::descriptor), until it is closed.
     pub async fn remux_file(&self, file: File, suits: impl FnOnce(&Remux) -> bool) -> Option<u32> {
         let film = open_remux(Place::File(Arc::new(file)), suits).await?;
-        let id = self.add(None, None);
-        let stream = self.stream(id)?;
-        stream.film.set(film).is_ok().then_some(id)
+        let stream = Stream::new(None, None);
+        stream.film.set(film).ok()?;
+        Some(self.add(stream))
+    }
+
+    /// Opens a film on this device for [`keyframe`](Self::keyframe) alone, if
+    /// that has any use for it, until it is closed.
+    pub async fn cut_file(&self, file: File) -> Option<u32> {
+        let file = Arc::new(file);
+        let source = Source::open(file.clone()).ok()?;
+        if !is_matroska(&source).await.ok()? {
+            return None;
+        }
+        let stream = Stream::new(None, None);
+        stream.contents.set(Contents::from(&source).await.ok()?).ok()?;
+        let file = Some(file);
+        Some(self.add(Stream { file, ..stream }))
     }
 
     /// Gives a stream its number.
-    fn add(&self, address: Option<Address>, session: Option<Session>) -> u32 {
+    fn add(&self, stream: Stream) -> u32 {
         let id = {
             let mut next = self.next.lock().unwrap();
             *next += 1;
             *next - 1
-        };
-        let stream = Stream {
-            address,
-            session,
-            film: OnceLock::new(),
-            looking: Mutex::default(),
-            going: Mutex::default(),
-            turns: AtomicU32::new(0),
-            begun: AtomicBool::new(false),
-            rate: Mutex::new(1.0),
-            sound: AtomicUsize::new(0),
-            contents: SetOnce::new(),
-            even: Mutex::default(),
-            readings: Default::default(),
         };
         self.open.lock().unwrap().insert(id, Arc::new(stream));
         id
@@ -530,6 +535,26 @@ impl Streams {
         Some(StreamFile::Plain(Box::new(Descriptor::new(session, role))))
     }
 
+    /// How long a film plays, if it is one of those that pictures had better be
+    /// taken out of with [`keyframe`](Self::keyframe). It waits until that is
+    /// known.
+    pub async fn cuts(&self, id: u32) -> Option<f64> {
+        let stream = self.stream(id)?;
+        stream.place()?;
+        Some(stream.contents.wait().await.cuts()?.duration)
+    }
+
+    /// The keyframe a player starts from to show `time`, as a film of nothing
+    /// else. To take a picture out of a Matroska, Android reads much more of it
+    /// than that.
+    pub async fn keyframe(&self, id: u32, time: f64, role: Role) -> Result<Option<Vec<u8>>> {
+        let stream = self.stream(id).ok_or(Error::Closed)?;
+        let Some(place) = stream.place() else {
+            return Ok(None);
+        };
+        stream.contents.wait().await.keyframe(&place.source(role)?, time).await
+    }
+
     pub fn progress(&self, id: u32, time: f64) -> Option<Progress> {
         let stream = self.stream(id)?;
         let Some(session) = &stream.session else {
@@ -611,6 +636,30 @@ async fn open_remux(place: Place, suits: impl FnOnce(&Remux) -> bool) -> Option<
 }
 
 impl Stream {
+    fn new(address: Option<Address>, session: Option<Session>) -> Self {
+        Stream {
+            address,
+            session,
+            file: None,
+            film: OnceLock::new(),
+            looking: Mutex::default(),
+            going: Mutex::default(),
+            turns: AtomicU32::new(0),
+            begun: AtomicBool::new(false),
+            rate: Mutex::new(1.0),
+            sound: AtomicUsize::new(0),
+            contents: SetOnce::new(),
+            even: Mutex::default(),
+            readings: Default::default(),
+        }
+    }
+
+    /// Where it is, if it can be read in any order.
+    fn place(&self) -> Option<Place> {
+        let stream = self.session.clone().map(Place::Stream);
+        stream.or_else(|| self.file.clone().map(Place::File))
+    }
+
     /// The index the file itself has, or what was found out where it has none.
     fn exact(&self) -> Option<Arc<Index>> {
         match self.film.get() {
@@ -738,6 +787,31 @@ mod tests {
         assert_eq!((number, words), (2, vec!["long", "three", "four"]));
         streams.close(id);
         assert_eq!(streams.texts(id, 2, 49.0).await, None);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cuts_keyframes_out_of_a_film() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("film.mkv");
+        std::fs::write(&path, film(true)).unwrap();
+        let folder = Files::Folder(dir.path().to_owned());
+        let origin = Origin::start(folder, Conditions::default()).await;
+        let streams = Streams::start(None, 0).await.unwrap();
+        let url = origin.url("/film.mkv").parse().unwrap();
+        let file = HttpFile::new(Http::new().unwrap(), url, Access::default()).unwrap();
+        let remote = streams.open(file, None, Config::default()).await.unwrap().id;
+        let here = streams.cut_file(File::open(&path).unwrap()).await.unwrap();
+        for id in [remote, here] {
+            assert_eq!(streams.cuts(id).await, Some(60.0));
+            let still = streams.keyframe(id, 12.0, Role::Glimpse).await.unwrap().unwrap();
+            // The picture is most of it.
+            assert!((9000..9500).contains(&still.len()), "{}", still.len());
+            streams.close(id);
+            assert_eq!(streams.keyframe(id, 12.0, Role::Glimpse).await, Err(Error::Closed));
+        }
+        // Others are not for that.
+        std::fs::write(&path, b"this is no film, whatever its name says").unwrap();
+        assert_eq!(streams.cut_file(File::open(&path).unwrap()).await, None);
     }
 
     #[test]

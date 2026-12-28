@@ -12,6 +12,7 @@ const SEGMENT: u32 = 0x1853_8067;
 const SEEK_HEAD: u32 = 0x114d_9b74;
 const INFO: u32 = 0x1549_a966;
 const TRACKS: u32 = 0x1654_ae6b;
+const TRACK: u32 = 0xae;
 const CUES: u32 = 0x1c53_bb6b;
 const CLUSTER: u32 = 0x1f43_b675;
 const TIMESTAMP: u32 = 0xe7;
@@ -110,33 +111,45 @@ pub struct Entry {
     pub pos: u64,
 }
 
+/// The head of a file.
+fn ebml() -> Vec<u8> {
+    let parts = [
+        number(0x4286, 1),
+        number(0x42f7, 1),
+        number(0x42f2, 4),
+        number(0x42f3, 8),
+        text(0x4282, "matroska"),
+        number(0x4287, 4),
+        number(0x4285, 2),
+    ];
+    element(EBML, &parts.concat())
+}
+
+/// What is said of a film that plays for so many seconds.
+fn info(duration: f64) -> Vec<u8> {
+    let parts = [
+        // A tick is a millisecond.
+        number(0x2a_d7b1, 1_000_000),
+        float(0x4489, duration * 1000.0),
+        text(0x4d80, "Kadro"),
+        text(0x5741, "Kadro"),
+    ];
+    element(INFO, &parts.concat())
+}
+
+/// A film of one picture, taken from another one: what a block of that holds, and
+/// what the `entry` of its track says.
+pub fn still(entry: &[u8], block: &[u8]) -> Vec<u8> {
+    let picture = element(u32::from(SIMPLE_BLOCK), block);
+    let cluster = element(CLUSTER, &[timestamp(0), picture].concat());
+    let tracks = element(TRACKS, &element(TRACK, entry));
+    [ebml(), element(SEGMENT, &[info(1.0), tracks, cluster].concat())].concat()
+}
+
 /// What comes before the clusters, which take up `behind` bytes. It says where
 /// to find each moment.
 pub fn header(film: &Film, voices: &[Voice], entries: &[Entry], behind: u64) -> Vec<u8> {
-    let ebml = element(
-        EBML,
-        &[
-            number(0x4286, 1),
-            number(0x42f7, 1),
-            number(0x42f2, 4),
-            number(0x42f3, 8),
-            text(0x4282, "matroska"),
-            number(0x4287, 4),
-            number(0x4285, 2),
-        ]
-        .concat(),
-    );
-    let info = element(
-        INFO,
-        &[
-            // A tick is a millisecond.
-            number(0x2a_d7b1, 1_000_000),
-            float(0x4489, film.duration * 1000.0),
-            text(0x4d80, "Kadro"),
-            text(0x5741, "Kadro"),
-        ]
-        .concat(),
-    );
+    let (ebml, info) = (ebml(), info(film.duration));
     let sounds = voices.iter().zip(2..).map(|(voice, number)| sound(voice, number));
     let tracks: Vec<u8> = std::iter::once(picture(film)).chain(sounds).flatten().collect();
     let tracks = element(TRACKS, &tracks);
@@ -187,7 +200,7 @@ fn track(id: u8, kind: u64, codec: &str, setup: &[u8], more: &[Vec<u8>]) -> Vec<
         parts.push(element(0x63a2, setup));
     }
     parts.extend_from_slice(more);
-    element(0xae, &parts.concat())
+    element(TRACK, &parts.concat())
 }
 
 fn picture(film: &Film) -> Vec<u8> {

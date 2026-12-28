@@ -195,8 +195,8 @@ impl Walk {
 }
 
 /// The track a block belongs to, its moment within the cluster, and what is in
-/// it. `None` for several frames in one: no text comes like that.
-fn split(block: &[u8]) -> Option<(u64, i16, &[u8])> {
+/// it. `None` for several frames in one: no text comes like that, and no picture.
+pub fn split(block: &[u8]) -> Option<(u64, i16, &[u8])> {
     let first = *block.first()?;
     let len = first.leading_zeros() as usize + 1;
     if len > 8 {

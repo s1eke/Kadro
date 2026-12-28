@@ -6,7 +6,7 @@
 
 use nsh::{jni::objects::GlobalRef, with_env};
 
-use super::{class, facts::front, jpeg_of, strings};
+use super::{class, facts::front, stills::jpeg_of, strings};
 
 /// A picture that is being taken.
 pub struct Shown {

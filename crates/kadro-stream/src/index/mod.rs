@@ -29,7 +29,7 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-use self::ts::packets::Layout;
+use self::{mkv::keys::Keys, ts::packets::Layout};
 use crate::{Appetite, Error, Result, Role, Session, session::Reader};
 pub use tracks::Track;
 
@@ -41,6 +41,8 @@ pub struct Contents {
     /// Frames a second.
     pub frame_rate: Option<f64>,
     pub tracks: Vec<Track>,
+    /// What it takes to cut keyframes out of it, where that is of use.
+    keys: Option<Arc<Keys>>,
 }
 
 /// Moments a player can start from, and where they are in the file.
@@ -87,6 +89,7 @@ struct Found {
     frame_rate: Option<f64>,
     points: Vec<Point>,
     tracks: Vec<Track>,
+    keys: Option<Keys>,
 }
 
 /// Moments so many seconds apart tell where one between them is.
@@ -116,7 +119,7 @@ impl Contents {
         at_once(Contents::from(&Source::file(path)?)).map_err(io::Error::other)
     }
 
-    async fn from(source: &Source) -> Result<Self> {
+    pub(crate) async fn from(source: &Source) -> Result<Self> {
         let found = match Container::of(source).await? {
             Some(Container::Mp4) => mp4::read(source).await?,
             Some(Container::Mkv) => mkv::read(source).await?,
@@ -128,7 +131,25 @@ impl Contents {
             index: Index::new(found.duration, found.points, source.size()).map(Arc::new),
             frame_rate: found.frame_rate.filter(|rate| (1.0..1000.0).contains(rate)),
             tracks: found.tracks,
+            keys: found.keys.map(Arc::new),
         })
+    }
+
+    /// The index of a film out of which [`keyframe`](Self::keyframe) can cut. That is
+    /// for a Matroska: there is no need of it for others.
+    pub(crate) fn cuts(&self) -> Option<&Index> {
+        self.keys.as_ref()?;
+        self.index.as_deref()
+    }
+
+    /// The keyframe a player starts from to show `time`, out of the film that
+    /// `source` reads, as a film of nothing else.
+    pub(crate) async fn keyframe(&self, source: &Source, time: f64) -> Result<Option<Vec<u8>>> {
+        let Some((keys, index)) = self.keys.as_ref().zip(self.index.as_ref()) else {
+            return Ok(None);
+        };
+        let after = index.points.partition_point(|point| point.time <= time);
+        keys.cut(source, index.points[after.saturating_sub(1)]).await
     }
 }
 
@@ -338,6 +359,11 @@ pub fn length_of(path: &Path) -> Option<f64> {
         }
     });
     length.ok()?.filter(|length| length.is_finite() && *length > 0.0)
+}
+
+/// Whether a file is a Matroska, out of which keyframes can be cut.
+pub(crate) async fn is_matroska(source: &Source) -> Result<bool> {
+    Ok(matches!(Container::of(source).await?, Some(Container::Mkv)))
 }
 
 #[derive(Clone, Copy)]

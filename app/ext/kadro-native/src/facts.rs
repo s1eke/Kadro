@@ -347,11 +347,10 @@ mod tests {
             };
             track(format, tracks::Kind::Sound(sound))
         });
-        Contents {
-            index: None,
-            frame_rate: Some(24.0),
-            tracks: picture.into_iter().chain(sound).collect(),
-        }
+        let mut contents = Contents::default();
+        contents.frame_rate = Some(24.0);
+        contents.tracks = picture.into_iter().chain(sound).collect();
+        contents
     }
 
     #[test]

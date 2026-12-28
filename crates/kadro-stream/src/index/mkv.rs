@@ -1,10 +1,14 @@
 //! The index of Matroska and WebM files (RFC 9559).
 
 pub(super) mod blocks;
+pub(super) mod keys;
 
 use std::{collections::HashMap, time::Duration};
 
-use self::blocks::{Blocks, Packing};
+use self::{
+    blocks::{Blocks, Packing},
+    keys::Keys,
+};
 use super::{
     Cursor, Found, LARGEST, Point, Source,
     texts::{Coding, Listed, Place, Subtitle},
@@ -150,6 +154,7 @@ pub async fn read(source: &Source) -> Result<Option<Found>> {
         frame_rate: info.frame_rate,
         points,
         tracks: info.tracks,
+        keys: info.keys,
     }))
 }
 
@@ -230,7 +235,8 @@ struct Info {
     scale: Option<u64>,
     /// In ticks.
     duration: Option<f64>,
-    video: Option<u64>,
+    /// Those of the first track of pictures.
+    keys: Option<Keys>,
     frame_rate: Option<f64>,
     tracks: Vec<Track>,
 }
@@ -254,8 +260,15 @@ impl Info {
     fn read_tracks(&mut self, data: &[u8]) {
         for (_, entry) in elements(data).filter(|(id, _)| *id == TRACK) {
             let find = |wanted| find(entry, wanted).map(number);
-            if find(TRACK_TYPE) == Some(1) && self.video.is_none() {
-                self.video = find(TRACK_NUMBER);
+            if find(TRACK_TYPE) == Some(1)
+                && self.keys.is_none()
+                && let Some(track) = find(TRACK_NUMBER)
+            {
+                self.keys = Some(Keys {
+                    entry: entry.to_vec(),
+                    track,
+                    ..Keys::default()
+                });
                 self.frame_rate = find(DEFAULT_DURATION)
                     .filter(|nanoseconds| *nanoseconds > 0)
                     .map(|nanoseconds| 1e9 / nanoseconds as f64);
@@ -264,7 +277,12 @@ impl Info {
         }
     }
 
-    fn points(&self, cues: &[u8], base: u64) -> Vec<Point> {
+    fn points(&mut self, cues: &[u8], base: u64) -> Vec<Point> {
+        let tick = self.tick();
+        let mut keys = self.keys.as_mut();
+        if let Some(keys) = &mut keys {
+            keys.tick = tick;
+        }
         let mut points = Vec::new();
         for (_, cue) in elements(cues).filter(|(id, _)| *id == CUE_POINT) {
             let Some(time) = find(cue, CUE_TIME) else {
@@ -273,13 +291,17 @@ impl Info {
             for (_, place) in elements(cue).filter(|(id, _)| *id == CUE_POSITIONS) {
                 let find = |wanted| find(place, wanted).map(number);
                 // Subtitles have cues of their own.
-                if self.video.is_some() && find(CUE_TRACK) != self.video {
+                if keys.as_ref().is_some_and(|keys| find(CUE_TRACK) != Some(keys.track)) {
                     continue;
                 }
                 if let Some(cluster) = find(CUE_CLUSTER) {
+                    let pos = base.saturating_add(cluster);
+                    if let Some((keys, within)) = keys.as_mut().zip(find(CUE_WITHIN)) {
+                        keys.within.entry(pos).or_insert(within);
+                    }
                     points.push(Point {
-                        time: number(time) as f64 * self.tick(),
-                        pos: base.saturating_add(cluster),
+                        time: number(time) as f64 * tick,
+                        pos,
                     });
                     break;
                 }
@@ -555,9 +577,9 @@ mod tests {
 
     #[test]
     fn reads_times_tracks_and_cues() {
-        let info = info();
+        let mut info = info();
         assert_eq!(info.duration, Some(90_000.0));
-        assert_eq!(info.video, Some(2));
+        assert_eq!(info.keys.as_ref().map(|keys| keys.track), Some(2));
         assert_eq!(info.frame_rate, Some(25.0));
         let cues = [cue(0, 2, 500), cue(1000, 3, 600), cue(5000, 2, 9000)].concat();
         let points = info.points(&cues, 50);

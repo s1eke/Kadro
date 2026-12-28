@@ -1,5 +1,5 @@
-//! What Kadro asks of Android itself: the videos on the device, files the user
-//! chooses or opens with Kadro, and pictures out of videos.
+//! What Kadro asks of Android itself: the videos on the device, and files the
+//! user chooses or opens with Kadro.
 //!
 //! A video is known by its path where Kadro may read that, so that one opened
 //! from another app is the same as the one in its folder. Others are known by
@@ -9,9 +9,9 @@ pub mod facts;
 pub mod films;
 pub mod shown;
 pub mod sounds;
+pub mod stills;
 
 use std::{
-    fmt,
     fs::{self, File},
     io,
     path::{Path, PathBuf},
@@ -23,7 +23,7 @@ use nsh::{
     jni::{
         JNIEnv,
         errors::{Error, Result as Jni},
-        objects::{GlobalRef, JByteArray, JClass, JObject, JObjectArray, JString},
+        objects::{JClass, JObject, JObjectArray, JString},
     },
     permissions::{self, Permission},
     with_env,
@@ -32,11 +32,9 @@ use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
 use url::Url;
 
-use self::films::{Stopper, Wrapped};
 use crate::{
     browser::{Asking, DeviceVideos, FolderUse, UsualFolder, entry_of_file, known},
     core::core,
-    stills,
     system::{Levels, joined},
     values::{Entry, Failure, Place},
 };
@@ -727,156 +725,4 @@ fn insert_picture(env: &mut JNIEnv, name: &str, picture: &[u8]) -> Jni<String> {
     env.call_method(&stream, "write", "([B)V", &[(&picture).into()])?;
     env.call_method(&stream, "close", "()V", &[])?;
     Ok(string_of(env, &made)?.unwrap_or_default())
-}
-
-/// Why there is no picture.
-#[derive(Debug)]
-pub enum NoStill {
-    /// The system cannot open or decode the video.
-    Refused(Error),
-    /// There is none at that place, or in the whole file.
-    Nothing,
-}
-
-impl fmt::Display for NoStill {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            NoStill::Refused(error) => write!(f, "{error}"),
-            NoStill::Nothing => write!(f, "there is no picture in it"),
-        }
-    }
-}
-
-/// A video opened to take pictures out of it. Its methods wait for the
-/// decoder.
-pub struct Stills {
-    /// A `MediaMetadataRetriever`.
-    retriever: GlobalRef,
-    width: Option<u32>,
-    /// In seconds.
-    duration: Option<f64>,
-    /// What it reads, if not the video itself.
-    _wrapped: Option<Wrapped>,
-    stopper: Stopper,
-}
-
-impl Stills {
-    /// Opens the video at `address`. Its pictures are `width` wide, or as
-    /// large as the video when `None`.
-    pub fn open(address: &str, width: Option<u32>) -> Result<Self, NoStill> {
-        let wrapped = Wrapped::of(address);
-        let stopper = Stopper::default();
-        let address = &stopper.of(wrapped.as_ref().map_or(address, |film| &film.look));
-        let opened = with_env(|env| {
-            let class = "android/media/MediaMetadataRetriever";
-            let retriever = env.new_object(class, "()V", &[])?;
-            // Frees the decoder whatever happens from here on.
-            let mut stills = Stills {
-                retriever: env.new_global_ref(&retriever)?,
-                width,
-                duration: None,
-                _wrapped: wrapped,
-                stopper,
-            };
-            if address.starts_with("http") {
-                let address = env.new_string(address)?;
-                let headers = env.new_object("java/util/HashMap", "()V", &[])?;
-                let what = "(Ljava/lang/String;Ljava/util/Map;)V";
-                let given = [(&address).into(), (&headers).into()];
-                env.call_method(&retriever, "setDataSource", what, &given)?;
-            } else {
-                let (app, address) = (context(), parse(env, address)?);
-                let what = "(Landroid/content/Context;Landroid/net/Uri;)V";
-                let given = [(&app).into(), (&address).into()];
-                env.call_method(&retriever, "setDataSource", what, &given)?;
-            }
-            // `METADATA_KEY_DURATION`, in milliseconds.
-            let what = "(I)Ljava/lang/String;";
-            let length = env.call_method(&retriever, "extractMetadata", what, &[9.into()])?.l()?;
-            let length = text(env, length)?.and_then(|ms| ms.parse::<f64>().ok());
-            stills.duration = length.map(|ms| ms / 1000.0).filter(|length| *length > 0.0);
-            Ok(stills)
-        });
-        opened.map_err(NoStill::Refused)
-    }
-
-    /// What has it give up the picture it takes, from another thread.
-    pub fn stopper(&self) -> Stopper {
-        self.stopper.clone()
-    }
-
-    /// The picture at `time`, as a JPEG: that of the keyframe before it, or
-    /// the very one when `exact`, which takes longer.
-    pub fn at(&self, time: f64, exact: bool) -> Result<Vec<u8>, NoStill> {
-        // `OPTION_CLOSEST`, `OPTION_PREVIOUS_SYNC`.
-        let how = if exact { 3 } else { 0 };
-        let at = (time.max(0.0) * 1e6) as i64;
-        let quality = if self.width.is_some() { 82 } else { 95 };
-        let taken = with_env(|env| {
-            let picture = match self.width.filter(|_| version() >= 27) {
-                Some(width) => {
-                    // It fits the picture into this, and keeps its shape.
-                    let width = width as i32;
-                    let given = [at.into(), how.into(), width.into(), (4 * width).into()];
-                    let what = "(JIII)Landroid/graphics/Bitmap;";
-                    env.call_method(&self.retriever, "getScaledFrameAtTime", what, &given)?.l()?
-                }
-                None => {
-                    let what = "(JI)Landroid/graphics/Bitmap;";
-                    let given = [at.into(), how.into()];
-                    env.call_method(&self.retriever, "getFrameAtTime", what, &given)?.l()?
-                }
-            };
-            match picture.is_null() {
-                true => Ok(None),
-                false => jpeg_of(env, &picture, quality).map(Some),
-            }
-        });
-        taken.map_err(NoStill::Refused)?.ok_or(NoStill::Nothing)
-    }
-
-    /// A picture that says something about the video: not the black or the
-    /// logos most begin with.
-    pub fn telling(&self) -> Result<Vec<u8>, NoStill> {
-        let Some(duration) = self.duration else {
-            return self.at(0.0, false);
-        };
-        let mut best = Vec::new();
-        for part in [0.12, 0.3, 0.55] {
-            match self.at(duration * part, false) {
-                Ok(picture) if !stills::is_empty(&picture) => return Ok(picture),
-                Ok(picture) if picture.len() > best.len() => best = picture,
-                Ok(_) => {}
-                Err(error) if best.is_empty() => return Err(error),
-                Err(_) => break,
-            }
-        }
-        Ok(best)
-    }
-}
-
-/// Makes a JPEG of a `Bitmap`, which is of no use after that.
-fn jpeg_of(env: &mut JNIEnv, picture: &JObject, quality: i32) -> Jni<Vec<u8>> {
-    let (class, what) = (
-        "android/graphics/Bitmap$CompressFormat",
-        "Landroid/graphics/Bitmap$CompressFormat;",
-    );
-    let format = env.get_static_field(class, "JPEG", what)?.l()?;
-    let stream = env.new_object("java/io/ByteArrayOutputStream", "()V", &[])?;
-    let what = "(Landroid/graphics/Bitmap$CompressFormat;ILjava/io/OutputStream;)Z";
-    let given = [(&format).into(), quality.into(), (&stream).into()];
-    env.call_method(picture, "compress", what, &given)?;
-    // Its pixels are not Java's to count: freed now, not some day.
-    env.call_method(picture, "recycle", "()V", &[])?;
-    let jpeg = env.call_method(&stream, "toByteArray", "()[B", &[])?.l()?;
-    env.convert_byte_array(JByteArray::from(jpeg))
-}
-
-impl Drop for Stills {
-    fn drop(&mut self) {
-        let _ = with_env(|env| {
-            env.call_method(&self.retriever, "release", "()V", &[])?;
-            Ok(())
-        });
-    }
 }
