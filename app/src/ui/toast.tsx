@@ -25,11 +25,17 @@ function sync() {
   for (const id of notices.keys()) if (manager.get(id) === null) notices.delete(id);
 }
 
-/** Says something for a while, at the lower edge. */
+/** Says something for a while, at the lower edge. What it gives takes that back. */
 export function say(text: string, more?: Omit<Notice, "text">) {
   const id = `notice-${++next}`;
   notices.set(id, { text, ...more });
   manager.push(id, null, { timeout: more?.action || more?.bad ? 7000 : 3500 });
+  sync();
+  return () => dismiss(id);
+}
+
+function dismiss(id: string) {
+  manager.dismiss(id);
   sync();
 }
 
@@ -43,10 +49,6 @@ export function Notices() {
     if (!manager.isEmpty() && manager.advance(open).changed) sync();
   }, 50);
   cleanup(() => clearInterval(timer));
-  const dismiss = (id: string) => {
-    manager.dismiss(id);
-    sync();
-  };
   return (
     <If when={shown().length > 0}>
       <Overlay

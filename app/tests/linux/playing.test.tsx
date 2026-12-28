@@ -75,6 +75,13 @@ describe("a film", () => {
     await app.waitUntil(() => app.texts().some((text) => /^Resumed at 0:05:0\d$/.test(text)), { timeout: 20_000 });
     await playing(app);
     expect(clock(app).now).toBeGreaterThanOrEqual(300);
+    // The offer to start over is that film's: it goes with it.
+    const offers = () => app.texts().some((text) => text.startsWith("Resumed at"));
+    await app.keyboard.press("escape");
+    await app.waitFor("Continue watching");
+    await app.waitUntil(() => !offers(), { timeout: 2000 });
+    await app.press("Harbour (2019)");
+    await app.waitUntil(offers, { timeout: 20_000 });
     await app.press("role:button[Play from the start]");
     await app.waitUntil(() => clock(app).now < 10);
     await playing(app);

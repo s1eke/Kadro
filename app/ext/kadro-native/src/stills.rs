@@ -39,6 +39,31 @@ pub const WIDTH: u32 = 640;
 /// The width of a picture over the seek bar.
 pub const PREVIEW_WIDTH: u32 = 400;
 
+/// Below this many bytes for each 1000 pixels a JPEG shows next to nothing.
+const EMPTY: usize = 40;
+
+/// Whether a JPEG is a black or white frame, or nearly.
+pub fn is_empty(jpeg: &[u8]) -> bool {
+    pixels(jpeg).is_some_and(|pixels| jpeg.len() < pixels * EMPTY / 1000)
+}
+
+/// How many pixels a JPEG has, by its header.
+fn pixels(jpeg: &[u8]) -> Option<usize> {
+    let mut rest = jpeg.strip_prefix(&[0xff, 0xd8])?;
+    loop {
+        let [0xff, kind, high, low, ..] = *rest else {
+            return None;
+        };
+        let part = rest.get(2..2 + usize::from(u16::from_be_bytes([high, low])))?;
+        // The start of a frame, of any of the ways to code one.
+        if matches!(kind, 0xc0..=0xcf) && !matches!(kind, 0xc4 | 0xc8 | 0xcc) {
+            let side = |at: usize| Some(usize::from(u16::from_be_bytes([*part.get(at)?, *part.get(at + 1)?])));
+            return Some(side(3)? * side(5)?);
+        }
+        rest = &rest[2 + part.len()..];
+    }
+}
+
 /// The folders pictures are kept in.
 pub struct Pictures {
     /// Where videos were left. They cannot be made again without the video.
@@ -150,4 +175,27 @@ pub fn address_of(path: &Path) -> Result<String, Failure> {
     }
     let address = url::Url::from_file_path(path);
     address.map(String::from).map_err(|()| Failure::new("address", "no such path"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The head of a JPEG of 640 × 360 pixels, and `bytes` of picture.
+    fn jpeg(bytes: usize) -> Vec<u8> {
+        let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2];
+        jpeg.extend([0xff, 0xc0, 0, 11, 8, 1, 104, 2, 128, 1, 1, 0x11, 0]);
+        jpeg.resize(jpeg.len() + bytes, 0x55);
+        jpeg
+    }
+
+    #[test]
+    fn tells_black_from_a_picture() {
+        assert_eq!(pixels(&jpeg(0)), Some(640 * 360));
+        assert!(is_empty(&jpeg(3_000)));
+        assert!(!is_empty(&jpeg(20_000)));
+        // What is no JPEG, or only half of one, is left to who shows it.
+        assert!(!is_empty(b"RIFF"));
+        assert!(!is_empty(&jpeg(0)[..12]));
+    }
 }

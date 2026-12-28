@@ -33,6 +33,7 @@ use url::Url;
 use crate::{
     browser::{Asking, DeviceVideos, FolderUse, UsualFolder, entry_of_file, known},
     core::core,
+    stills,
     system::{Levels, joined},
     values::{Entry, Failure, Place},
 };
@@ -708,10 +709,6 @@ fn insert_picture(env: &mut JNIEnv, name: &str, picture: &[u8]) -> Jni<String> {
     Ok(string_of(env, &made)?.unwrap_or_default())
 }
 
-/// Below this many bytes for each 1000 pixels a JPEG shows next to nothing:
-/// a black or white frame.
-const EMPTY: usize = 40;
-
 /// Why there is no picture.
 #[derive(Debug)]
 pub enum NoStill {
@@ -727,17 +724,6 @@ impl fmt::Display for NoStill {
             NoStill::Refused(error) => write!(f, "{error}"),
             NoStill::Nothing => write!(f, "there is no picture in it"),
         }
-    }
-}
-
-struct Still {
-    jpeg: Vec<u8>,
-    pixels: usize,
-}
-
-impl Still {
-    fn is_empty(&self) -> bool {
-        self.jpeg.len() < self.pixels * EMPTY / 1000
     }
 }
 
@@ -789,29 +775,6 @@ impl Stills {
     /// The picture at `time`, as a JPEG: that of the keyframe before it, or
     /// the very one when `exact`, which takes longer.
     pub fn at(&self, time: f64, exact: bool) -> Result<Vec<u8>, NoStill> {
-        Ok(self.take(time, exact)?.jpeg)
-    }
-
-    /// A picture that says something about the video: not the black or the
-    /// logos most begin with.
-    pub fn telling(&self) -> Result<Vec<u8>, NoStill> {
-        let Some(duration) = self.duration else {
-            return self.at(0.0, false);
-        };
-        let mut best = Vec::new();
-        for part in [0.12, 0.3, 0.55] {
-            match self.take(duration * part, false) {
-                Ok(still) if !still.is_empty() => return Ok(still.jpeg),
-                Ok(still) if still.jpeg.len() > best.len() => best = still.jpeg,
-                Ok(_) => {}
-                Err(error) if best.is_empty() => return Err(error),
-                Err(_) => break,
-            }
-        }
-        Ok(best)
-    }
-
-    fn take(&self, time: f64, exact: bool) -> Result<Still, NoStill> {
         // `OPTION_CLOSEST`, `OPTION_PREVIOUS_SYNC`.
         let how = if exact { 3 } else { 0 };
         let at = (time.max(0.0) * 1e6) as i64;
@@ -834,8 +797,6 @@ impl Stills {
             if picture.is_null() {
                 return Ok(None);
             }
-            let width = env.call_method(&picture, "getWidth", "()I", &[])?.i()?;
-            let height = env.call_method(&picture, "getHeight", "()I", &[])?.i()?;
             let (class, what) = (
                 "android/graphics/Bitmap$CompressFormat",
                 "Landroid/graphics/Bitmap$CompressFormat;",
@@ -848,12 +809,28 @@ impl Stills {
             // Its pixels are not Java's to count: freed now, not some day.
             env.call_method(&picture, "recycle", "()V", &[])?;
             let jpeg = env.call_method(&stream, "toByteArray", "()[B", &[])?.l()?;
-            Ok(Some(Still {
-                jpeg: env.convert_byte_array(JByteArray::from(jpeg))?,
-                pixels: (width * height) as usize,
-            }))
+            Ok(Some(env.convert_byte_array(JByteArray::from(jpeg))?))
         });
         taken.map_err(NoStill::Refused)?.ok_or(NoStill::Nothing)
+    }
+
+    /// A picture that says something about the video: not the black or the
+    /// logos most begin with.
+    pub fn telling(&self) -> Result<Vec<u8>, NoStill> {
+        let Some(duration) = self.duration else {
+            return self.at(0.0, false);
+        };
+        let mut best = Vec::new();
+        for part in [0.12, 0.3, 0.55] {
+            match self.at(duration * part, false) {
+                Ok(picture) if !stills::is_empty(&picture) => return Ok(picture),
+                Ok(picture) if picture.len() > best.len() => best = picture,
+                Ok(_) => {}
+                Err(error) if best.is_empty() => return Err(error),
+                Err(_) => break,
+            }
+        }
+        Ok(best)
     }
 }
 

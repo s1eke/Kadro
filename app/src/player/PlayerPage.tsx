@@ -68,15 +68,17 @@ export function PlayerPage() {
   });
   useMediaKeys(session);
 
-  // Where it goes on, and the way back to the start.
+  // Where it goes on, and the way back to the start: as long as it is this film.
   effect(() => {
     const from = session.resumed();
     if (from === null) return;
-    queueMicrotask(() =>
-      say(t("player.resumed", { time: clock(from, session.duration()) }), {
+    let takeBack: (() => void) | undefined;
+    queueMicrotask(() => {
+      takeBack = say(t("player.resumed", { time: clock(from, session.duration()) }), {
         action: { text: t("action.restart"), run: commands.run.restart },
-      }),
-    );
+      });
+    });
+    return () => queueMicrotask(() => takeBack?.());
   });
 
   // A picture that is missing is told where it would be.

@@ -730,10 +730,8 @@ fn take_left(core: &Core, open: &Open, time: f64, duration: f64) -> Option<()> {
     let time = time.min(duration * 0.96);
     // The pictures over the seek bar are smaller: open it anew.
     open.pictures.lock().unwrap().take();
-    let stills = open.stills(Some(stills::WIDTH));
-    let taken = stills.and_then(|stills| stills.at(time, true).map_err(|error| error.to_string()));
-    let picture = match taken {
-        Ok(picture) => picture,
+    let picture = match open.stills(Some(stills::WIDTH)).and_then(|stills| picture_of(&stills, time)) {
+        Ok(picture) => picture?,
         Err(error) => {
             log::debug!("no picture of where it was left: {error}");
             return None;
@@ -743,6 +741,18 @@ fn take_left(core: &Core, open: &Open, time: f64, duration: f64) -> Option<()> {
     let old = core.library.save_still(open.media, &path).ok()?;
     core.pictures.delete(old);
     Some(())
+}
+
+/// What was on the screen at `time`; between two scenes, where that may be
+/// nothing but black, what was there a little before.
+fn picture_of(stills: &Stills, time: f64) -> Result<Option<Vec<u8>>, String> {
+    for before in [0.0, 2.0, 6.0] {
+        let picture = stills.at((time - before).max(0.0), true).map_err(|error| error.to_string())?;
+        if !stills::is_empty(&picture) {
+            return Ok(Some(picture));
+        }
+    }
+    Ok(None)
 }
 
 /// A file name that says what the picture shows: `Film 00.42.10.250.jpg`.
