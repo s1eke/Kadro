@@ -197,6 +197,7 @@ error:
   unreachable: No se puede conectar con el servidor. Comprueba la dirección y la red.
   plugins: Con el complemento libav de GStreamer se puede reproducir.
   undecoded: "Este dispositivo no puede decodificar %{format}."
+  unreadable: No tienes permiso para leer esto.
 
 settings:
   about: Acerca de

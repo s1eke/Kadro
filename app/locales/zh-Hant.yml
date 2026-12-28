@@ -197,6 +197,7 @@ error:
   unreachable: 連不上伺服器。請檢查網址和網路。
   plugins: 裝上 GStreamer 的 libav 外掛就能播放。
   undecoded: "這台裝置解不了 %{format}。"
+  unreadable: 沒有讀取它的權限。
 
 settings:
   about: 關於

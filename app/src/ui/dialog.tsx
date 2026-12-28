@@ -1,18 +1,22 @@
-import { type JSX, keyboardFrame, safeArea, Scroll, signal, Text, View, windowSize } from "nsh";
+import { computed, type JSX, keyboardFrame, safeArea, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Dialog as Base } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Button, type ButtonKind } from "./button";
 import { SURFACE } from "./menu";
 
 /** Where a dialog may stand: below the status bar, and above the keyboard while there is one. */
-const room = () => {
+const room = computed(() => {
   const { top, bottom } = safeArea();
   const keyboard = keyboardFrame().height;
+  const height = windowSize().height - top - Math.max(bottom, keyboard);
+  // A phone on its side with its keyboard out: enough for the title and one field.
+  const low = height < 240;
+  const edge = low ? 2 : 12;
   return {
-    maxHeight: windowSize().height - top - Math.max(bottom, keyboard) - 24,
-    marginBottom: keyboard > 0 ? keyboard + 12 : ("auto" as const),
+    low,
+    style: { maxHeight: height - 2 * edge, marginBottom: keyboard > 0 ? keyboard + edge : ("auto" as const) },
   };
-};
+});
 
 /** A question or a form over the page. */
 export function Dialog(props: {
@@ -31,6 +35,19 @@ export function Dialog(props: {
   alert?: boolean;
   children?: JSX.Element;
 }) {
+  const low = () => room().low;
+  const buttons = () => (
+    <>
+      <Button size={low() ? "sm" : undefined} text={t("action.cancel")} onPress={() => props.onClose()} />
+      <Button
+        size={low() ? "sm" : undefined}
+        kind={props.kind ?? "primary"}
+        text={props.busy ? t("state.wait") : props.action}
+        disabled={props.disabled || props.busy}
+        onPress={() => props.onAction()}
+      />
+    </>
+  );
   return (
     <Base
       open={props.open}
@@ -40,32 +57,29 @@ export function Dialog(props: {
       accessibilityDescription={props.message}
       backdropClass="bg-scrim"
       class={`m-auto w-[440px] max-w-[92%] shrink rounded-panel ${SURFACE}`}
-      style={room()}
+      style={room().style}
       android={{ statusBarTranslucent: true }}
       onOpenChange={(event) => {
         if (!event.open) props.onClose();
       }}
     >
-      <View class="gap-1 px-5 pt-5">
-        <Text class="text-heading font-semibold text-foreground">{props.title}</Text>
-        <If when={props.message}>
-          <Text class="text-body text-muted-foreground">{props.message}</Text>
-        </If>
+      <View class={`flex-row items-center gap-2 ${low() ? "pl-5 pr-2 pt-1" : "px-5 pt-5"}`}>
+        <View class="min-w-0 flex-1 gap-1">
+          <Text class={`text-heading font-semibold text-foreground ${low() ? "line-clamp-1" : ""}`}>{props.title}</Text>
+          <If when={!low() && props.message}>
+            {(message) => <Text class="text-body text-muted-foreground">{message()}</Text>}
+          </If>
+        </View>
+        <If when={low()}>{buttons()}</If>
       </View>
       <If when={props.children}>
-        <Scroll class="shrink" contentClass="gap-4 px-5 pt-4">
+        <Scroll class="min-h-0 shrink" contentClass={`px-5 ${low() ? "gap-2 pb-1.5" : "gap-4 pt-4"}`}>
           {props.children}
         </Scroll>
       </If>
-      <View class="flex-row justify-end gap-2 p-5">
-        <Button text={t("action.cancel")} onPress={() => props.onClose()} />
-        <Button
-          kind={props.kind ?? "primary"}
-          text={props.busy ? t("state.wait") : props.action}
-          disabled={props.disabled || props.busy}
-          onPress={() => props.onAction()}
-        />
-      </View>
+      <If when={!low()}>
+        <View class="flex-row justify-end gap-2 p-5">{buttons()}</View>
+      </If>
     </Base>
   );
 }

@@ -1,5 +1,5 @@
 import { type Asking, Browser } from "kadro-native";
-import { platform, resource, Scroll, View } from "nsh";
+import { effect, lifecycle, platform, resource, Scroll, untracked, View } from "nsh";
 import { AppSettings } from "nsh/mobile";
 import { t } from "nsh/i18n";
 import { nav } from "../nav";
@@ -96,6 +96,11 @@ export function DevicePage() {
     asking = how;
     void found.refetch();
   };
+  // Back from the settings, where it may be allowed by now.
+  effect(() => {
+    if (lifecycle() !== "active" || untracked(() => codeOf(found.error())) !== "denied") return;
+    queueMicrotask(() => ask("never"));
+  });
   return (
     <Page
       title={t("nav.deviceVideos")}

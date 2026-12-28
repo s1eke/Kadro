@@ -1,4 +1,4 @@
-import { type JSX, platform, Scroll, Text, View } from "nsh";
+import { type JSX, platform, Scroll, Text, View, windowSize } from "nsh";
 import { TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import { layout, nav, open, type Route, touch } from "../nav";
@@ -17,6 +17,8 @@ import { Mark } from "./Mark";
 /** The way through the app at a window's side: with names, or icons alone. */
 export function Sidebar() {
   const rail = () => layout() === "rail";
+  // A phone on its side has no height to spare for the mark.
+  const low = () => touch && windowSize().height < 480;
   const at = () => nav.routes()[0]!;
   const inFolder = (folder: Folder) => {
     const route = at();
@@ -36,16 +38,18 @@ export function Sidebar() {
       class="border-r border-sidebar-border bg-sidebar pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pt-[env(safe-area-inset-top)]"
     >
       <View class={`flex-1 ${rail() ? (touch ? "w-16" : "w-14") : touch ? "w-64" : "w-[216px]"}`}>
-        <TitleBar class={`h-13 items-center ${rail() ? "justify-center" : ""}`}>
-          <View class={`flex-row items-center gap-2.5 ${rail() ? "" : "px-4"}`}>
-            <Mark class="size-6" />
-            <If when={!rail()}>
-              <Text class="text-heading font-semibold text-sidebar-foreground">Kadro</Text>
-            </If>
-          </View>
-        </TitleBar>
+        <If when={!low()}>
+          <TitleBar class={`h-13 items-center ${rail() ? "justify-center" : ""}`}>
+            <View class={`flex-row items-center gap-2.5 ${rail() ? "" : "px-4"}`}>
+              <Mark class="size-6" />
+              <If when={!rail()}>
+                <Text class="text-heading font-semibold text-sidebar-foreground">Kadro</Text>
+              </If>
+            </View>
+          </TitleBar>
+        </If>
 
-        <View class="px-2 pb-3">
+        <View class={`px-2 pb-3 ${low() ? "pt-3" : ""}`}>
           <Menu
             trigger={
               <Trigger
@@ -75,6 +79,14 @@ export function Sidebar() {
                 keys: "mod+u",
                 run: () => addressAsk.set(true),
               },
+              // With names, these are beside the title of what they add to.
+              rail() && "-",
+              rail() && {
+                label: t("menu.asks", { label: t("server.add") }),
+                icon: "server",
+                run: () => serverAsk.set({}),
+              },
+              rail() && { label: t("playlist.newMenu"), icon: "list-plus", run: () => void newPlaylist() },
             ]}
           />
         </View>

@@ -197,6 +197,8 @@ impl Player {
         let found = match place.kind {
             PlaceKind::File => {
                 let path = PathBuf::from(&place.path);
+                #[cfg(target_os = "android")]
+                crate::android::ask_to_read(&path).await?;
                 let address = blocking(move || stills::address_of(&path)).await;
                 Found::Direct(joined(address)?, true)
             }

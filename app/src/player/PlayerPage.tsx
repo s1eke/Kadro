@@ -16,6 +16,7 @@ import {
 } from "nsh";
 import { NavPage } from "nsh/base";
 import { t } from "nsh/i18n";
+import { AppSettings } from "nsh/mobile";
 import { root, roomy, touch } from "../nav";
 import { clock, pace, speed } from "../store/format";
 import { serverAsk } from "../store/asks";
@@ -295,6 +296,9 @@ function Centre(props: PlayerParts) {
                     onPress={() => serverAsk.set({ server: server(), then: session.retry })}
                   />
                 )}
+              </If>
+              <If when={code() === "denied"}>
+                <Button icon="settings" text={t("open.settings")} onPress={() => AppSettings.open()} />
               </If>
               <If when={following()}>
                 <Button text={t("command.next")} icon="skip-forward" onPress={() => jump(at() + 1)} />

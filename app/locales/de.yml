@@ -197,6 +197,7 @@ error:
   unreachable: Der Server ist nicht erreichbar. Prüf Adresse und Netzwerk.
   plugins: Mit dem libav-Plug-in von GStreamer lässt es sich abspielen.
   undecoded: "Dieses Gerät kann %{format} nicht decodieren."
+  unreadable: "Dir fehlt die Berechtigung, das zu lesen."
 
 settings:
   about: Über Kadro

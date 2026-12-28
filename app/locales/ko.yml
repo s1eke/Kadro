@@ -197,6 +197,7 @@ error:
   unreachable: 서버에 연결할 수 없습니다. 주소와 네트워크를 확인하세요.
   plugins: GStreamer의 libav 플러그인을 설치하면 재생할 수 있습니다.
   undecoded: "이 기기는 %{format} 형식을 디코딩하지 못합니다."
+  unreadable: 읽을 권한이 없습니다.
 
 settings:
   about: 정보

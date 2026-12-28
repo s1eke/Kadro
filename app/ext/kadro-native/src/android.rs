@@ -12,6 +12,7 @@ pub mod sounds;
 use std::{
     fmt,
     fs::{self, File},
+    io,
     path::{Path, PathBuf},
     pin::Pin,
 };
@@ -389,6 +390,23 @@ pub async fn videos(asking: Asking) -> Result<DeviceVideos, Failure> {
         entries,
         partly: sight == Sight::Some,
     })
+}
+
+/// Asks the user for their videos if the one at `path` cannot be read without.
+pub async fn ask_to_read(path: &Path) -> Result<(), Failure> {
+    let refused = async || {
+        let path = path.to_owned();
+        let refused = blocking(move || {
+            let kind = File::open(&path).err().map(|error| error.kind());
+            kind == Some(io::ErrorKind::PermissionDenied) && address_of(&path).is_none()
+        });
+        refused.await.unwrap_or(false)
+    };
+    // Those who chose some of their videos may add this one.
+    if refused().await && sight(Asking::Again).await? != Sight::All && refused().await {
+        return Err(Failure::new("denied", "the user does not let Kadro read it"));
+    }
+    Ok(())
 }
 
 fn all_videos() -> Jni<Vec<Entry>> {

@@ -197,6 +197,7 @@ error:
   unreachable: 连不上服务器。检查地址和网络。
   plugins: 装上 GStreamer 的 libav 插件就能播放。
   undecoded: "这台设备解不了 %{format}。"
+  unreadable: 没有读取它的权限。
 
 settings:
   about: 关于

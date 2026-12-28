@@ -197,6 +197,7 @@ error:
   unreachable: The server cannot be reached. Check the address and the network.
   plugins: Install GStreamer’s libav plug-in to play it.
   undecoded: "This device cannot decode %{format}."
+  unreadable: You do not have permission to read this.
 
 settings:
   about: About

@@ -197,6 +197,7 @@ error:
   unreachable: サーバーに接続できません。アドレスとネットワークを確認してください。
   plugins: GStreamer の libav プラグインを入れると再生できます。
   undecoded: "このデバイスは %{format} をデコードできません。"
+  unreadable: 読み取る権限がありません。
 
 settings:
   about: Kadro について

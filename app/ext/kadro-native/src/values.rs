@@ -37,7 +37,7 @@ impl From<std::io::Error> for Failure {
     fn from(error: std::io::Error) -> Self {
         let code = match error.kind() {
             std::io::ErrorKind::NotFound => "notFound",
-            std::io::ErrorKind::PermissionDenied => "forbidden",
+            std::io::ErrorKind::PermissionDenied => "unreadable",
             _ => "file",
         };
         Failure::new(code, error)
