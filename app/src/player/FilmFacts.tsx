@@ -54,7 +54,8 @@ export function FilmFacts(props: PlayerParts) {
   const facts = computed<Fact[]>(() => {
     const now = told();
     const { picture, sound, size } = now ?? {};
-    const seen = picture ?? session.size();
+    // Of a format it does not know, a container tells the name alone.
+    const seen = picture?.width ? picture : session.size();
     const net = session.opened()?.cached ? session.net() : null;
     const place = session.item()?.place;
     const range = picture?.range === "pq" ? "HDR10" : picture?.range === "hlg" ? "HLG" : null;
@@ -84,7 +85,11 @@ export function FilmFacts(props: PlayerParts) {
       (!!sound || !!lacks?.sound) && {
         name: "facts.sound",
         text: sound
-          ? joined(sound.codec, channelsName(sound.channels), `${count(sound.sampleRate / 1000, 1)} kHz`)
+          ? joined(
+              sound.codec,
+              !!sound.channels && channelsName(sound.channels),
+              !!sound.sampleRate && `${count(sound.sampleRate / 1000, 1)} kHz`,
+            )
           : lacks!.sound!,
         note: lacks?.sound && t("facts.undecoded"),
       },
