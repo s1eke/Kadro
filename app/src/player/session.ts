@@ -95,6 +95,8 @@ export function createSession(shown: () => boolean) {
     () => playing() && !ended() && !failure() && !follows() && (!rolling() || starved()),
   );
   const running = computed(() => rolling() && !paused() && !ended() && !failure() && !waiting());
+  /** Since when. */
+  const since = computed(() => (running() ? performance.now() : 0));
 
   let video: VideoRef | undefined;
   /** Where the player said it is, and when. */
@@ -118,7 +120,8 @@ export function createSession(shown: () => boolean) {
   /** Where it is at this moment, between two reports too. */
   function now(): number {
     if (!running()) return time();
-    const gone = ((performance.now() - told.at) / 1000) * speed();
+    // It may have waited for data after the last one.
+    const gone = ((performance.now() - Math.max(told.at, since())) / 1000) * speed();
     return Math.min(told.time + Math.max(0, gone), duration() || Infinity);
   }
 
