@@ -91,10 +91,11 @@ export function PlayerPage() {
   const room = () => ({ left: 0, top: 0, ...windowSize() });
   /** How high the card is that says why there is no picture. */
   const card = signal(0);
-  /** What of the lower edge the controls cover, or that card above them. */
-  const clear = () => {
-    if (unseen(session)) return above() + card() + 12;
-    return stage.shown() ? BOTTOM + safeArea().bottom + 12 : touch ? safeArea().bottom : 0;
+  /** What of the edges the controls cover, or that card above them. */
+  const covered = () => {
+    const { top, bottom } = touch ? safeArea() : { top: 0, bottom: 0 };
+    const shown = stage.shown() ? { above: TOP + top + 8, below: BOTTOM + bottom + 12 } : { above: 0, below: bottom };
+    return unseen(session) ? { ...shown, below: above() + card() + 12 } : shown;
   };
 
   async function dropped(uris: readonly string[]) {
@@ -134,7 +135,13 @@ export function PlayerPage() {
         <View class="pointer-events-none absolute" style={picture()}>
           <Picture session={session} />
         </View>
-        <CueLayer cues={subtitles.shown()} picture={picture()} room={room()} clear={clear()} />
+        <CueLayer
+          cues={subtitles.shown()}
+          coming={subtitles.coming()}
+          picture={picture()}
+          room={room()}
+          covered={covered()}
+        />
         <If when={stage.facts()}>
           <FilmFacts {...parts} />
         </If>

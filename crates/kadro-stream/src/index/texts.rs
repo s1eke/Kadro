@@ -27,6 +27,8 @@ const AHEAD: f64 = 30.0;
 const KEPT: f64 = 600.0;
 /// No text is longer, and hardly a picture of one.
 pub(super) const LONGEST: u64 = 4 * 1024 * 1024;
+/// How many sets of pictures one may count on: a sign that fades away.
+const MOST_BEFORE: usize = 64;
 
 /// A track to be read.
 #[derive(Clone, Debug, PartialEq)]
@@ -116,6 +118,13 @@ pub struct Said {
     pub until: f64,
 }
 
+/// Whether a set of a disc's pictures counts on none before it. The first of
+/// its segments says so: what is on the canvas, and whether that is an epoch's
+/// beginning or a place to join it.
+fn stands_alone(set: &[u8]) -> bool {
+    set.first() != Some(&0x16) || set.get(10).is_none_or(|state| state & 0xc0 != 0)
+}
+
 /// It is not here yet.
 pub(super) struct Missing;
 
@@ -166,10 +175,12 @@ impl Reading {
     }
 
     async fn read(&mut self, source: &Source<'_>, time: f64) -> Said {
-        let near = |text: &Text| {
-            text.start < time + KEPT && text.end.unwrap_or(text.start) > time - KEPT
-        };
-        self.texts.retain(|_, text| text.as_ref().is_none_or(near));
+        let near = |start: f64, end: f64| start < time + KEPT && end > time - KEPT;
+        self.texts.retain(|_, text| {
+            text.as_ref().is_none_or(|text| near(text.start, text.end.unwrap_or(text.start)))
+        });
+        let marks = &self.marks;
+        self.walks.retain(|index, walk| near(marks[*index].time, walk.time));
         let mut said = match self.track.listed.is_empty() {
             false => self.pick(source, time).await,
             true => self.walk(source, time).await,
@@ -184,24 +195,52 @@ impl Reading {
         let end = list.partition_point(|listed| listed.time < time + AHEAD);
         let mut until = if end == list.len() { f64::INFINITY } else { time + AHEAD };
         let mut texts = Vec::new();
-        for (index, listed) in list[..end].iter().enumerate() {
-            let known = self.texts.get(&index);
-            let ends = known.and_then(|text| text.as_ref()?.end).or(listed.end);
-            if ends.unwrap_or(listed.time + BEFORE) <= time {
-                continue;
-            }
-            if known.is_none() {
-                match self.fetch(source, listed).await {
-                    Ok(text) => drop(self.texts.insert(index, text)),
-                    Err(Missing) => {
-                        until = until.min(listed.time.max(time));
-                        continue;
-                    }
+        // Of those that stay until the next one, it is known which is there.
+        let there = match self.track.coding {
+            Coding::Pgs => Some(self.epoch(source, time).await),
+            _ => None,
+        };
+        for (index, listed) in list[..end].iter().enumerate().skip(there.unwrap_or(0)) {
+            if there.is_none() {
+                let known = self.texts.get(&index).and_then(|text| text.as_ref()?.end);
+                if known.or(listed.end).unwrap_or(listed.time + BEFORE) <= time {
+                    continue;
                 }
             }
-            texts.extend(self.texts[&index].clone());
+            match self.text(source, index).await {
+                Ok(text) => texts.extend(text.cloned()),
+                Err(Missing) => until = until.min(listed.time.max(time)),
+            }
         }
         Said { texts, until }
+    }
+
+    /// Which of the listed sets of pictures is the first that matters at
+    /// `time`: the one that is on the screen, or one before it that it counts
+    /// on.
+    async fn epoch(&mut self, source: &Source<'_>, time: f64) -> usize {
+        let after = self.track.listed.partition_point(|listed| listed.time <= time);
+        let there = after.saturating_sub(1);
+        let mut first = there;
+        while first > 0
+            && let Ok(Some(set)) = self.text(source, first).await
+            && !stands_alone(&set.data)
+        {
+            first -= 1;
+            if there - first > MOST_BEFORE {
+                return there;
+            }
+        }
+        first
+    }
+
+    /// One of those the file lists. It is `None` when it is damaged.
+    async fn text(&mut self, source: &Source<'_>, index: usize) -> Result<Option<&Text>, Missing> {
+        if !self.texts.contains_key(&index) {
+            let text = self.fetch(source, &self.track.listed[index]).await?;
+            self.texts.insert(index, text);
+        }
+        Ok(self.texts[&index].as_ref())
     }
 
     async fn fetch(&self, source: &Source<'_>, listed: &Listed) -> Result<Option<Text>, Missing> {
@@ -257,12 +296,26 @@ impl Reading {
                 });
             }
         }
-        let shown = |text: &&Text| {
-            text.start < time + AHEAD && text.end.unwrap_or(text.start + BEFORE) > time
-        };
-        let texts = self.walks.values().flat_map(|walk| &walk.texts);
+        // Where the stretch begins that is known up to here without a gap.
+        let mut first = here;
+        while first > 0 && self.walks.get(&(first - 1)).is_some_and(|walk| walk.done) {
+            first -= 1;
+        }
+        let mut texts: Vec<_> = self.walks.range(first..).flat_map(|(_, walk)| &walk.texts).collect();
+        if self.track.coding == Coding::Pgs {
+            let after = texts.iter().rposition(|set| set.start <= time).unwrap_or(0);
+            let begins = texts[..texts.len().min(after + 1)]
+                .iter()
+                .rposition(|set| stands_alone(&set.data));
+            texts.drain(..begins.unwrap_or(after));
+            texts.retain(|set| set.start < time + AHEAD);
+        } else {
+            texts.retain(|text| {
+                text.start < time + AHEAD && text.end.unwrap_or(text.start + BEFORE) > time
+            });
+        }
         Said {
-            texts: texts.filter(shown).cloned().collect(),
+            texts: texts.into_iter().cloned().collect(),
             until: until.unwrap_or(time),
         }
     }
@@ -468,6 +521,91 @@ pub(crate) mod tests {
             }
             assert_eq!(before.0, 3);
         }
+    }
+
+    /// A set of a disc's pictures that has nothing but its name.
+    fn set(anew: bool, name: &str) -> Vec<u8> {
+        let mut set = vec![0x16, 0, 11, 7, 0x80, 4, 0x38, 0x10, 0, 0, u8::from(anew) << 7, 0, 0, 0];
+        set.extend(name.bytes());
+        set
+    }
+
+    /// Pictures of a disc over two minutes, a cluster every ten seconds. With
+    /// `named`, its cues name every one.
+    fn disc(named: bool) -> Vec<u8> {
+        let track = [number(0xd7, 1), number(0x83, 17), element(0x86, b"S_HDMV/PGS")].concat();
+        let picture = [number(0xd7, 2), number(0x83, 1), element(0x86, b"V_VP9")].concat();
+        let info = element(0x1549_a966, &element(0x4489, &120_000f64.to_be_bytes()));
+        let tracks = [element(0xae, &track), element(0xae, &picture)].concat();
+        let head = [info, element(0x1654_ae6b, &tracks)].concat();
+        let list = |cues: usize| {
+            let place = [element(0x53ab, &0x1c53_bb6b_u32.to_be_bytes()), number(0x53ac, cues as u32)];
+            element(0x114d_9b74, &element(0x4dbb, &place.concat()))
+        };
+        let first = list(0).len() + head.len();
+        // One that stays for long, changes and goes; and one that is there for
+        // a second.
+        let sets = [
+            (12_000, set(true, "sign")),
+            (55_000, set(false, "fades")),
+            (56_000, set(false, "")),
+            (81_000, set(true, "word")),
+            (82_000, set(false, "")),
+        ];
+        let (mut body, mut cues) = (Vec::new(), Vec::new());
+        for time in (0..120_000).step_by(10_000) {
+            let cluster = number(0xf1, (first + body.len()) as u32);
+            let mut cue = |track: u32, time: u32, more: &[u8]| {
+                let place = element(0xb7, &[&number(0xf7, track), &cluster[..], more].concat());
+                cues.extend(element(0xbb, &[number(0xb3, time), place].concat()));
+            };
+            cue(2, time, &[]);
+            let mut data = [number(0xe7, time), element(0xa3, &block(2, 0, &[7; 9000]))].concat();
+            for (moment, set) in sets.iter().filter(|(moment, _)| moment / 10_000 == time / 10_000) {
+                if named {
+                    cue(1, *moment, &number(0xf0, data.len() as u32));
+                }
+                data.extend(element(0xa3, &block(1, (moment - time) as i16, set)));
+            }
+            body.extend(element(0x1f43_b675, &data));
+        }
+        let segment = [list(first + body.len()), head, body, element(0x1c53_bb6b, &cues)].concat();
+        [element(0x1a45_dfa3, &[]), element(0x1853_8067, &segment)].concat()
+    }
+
+    #[test]
+    fn begins_with_the_picture_that_is_there() {
+        let dir = TestDir::new();
+        let path = dir.path().join("disc.mkv");
+        let told = |reading: &mut Reading, time: f64| {
+            let said = reading.around_in_file(time, &path).unwrap();
+            let names = said.texts.iter().map(|set| String::from_utf8_lossy(&set.data[14..]).into_owned());
+            names.collect::<Vec<_>>()
+        };
+        fs::write(&path, disc(true)).unwrap();
+        let contents = Contents::of_file(&path).unwrap();
+        let mut reading = Reading::new(&contents, 1).unwrap();
+        assert_eq!(reading.track().listed.len(), 5);
+        // It came long ago, and is still there.
+        assert_eq!(told(&mut reading, 50.0), ["sign", "fades", ""]);
+        // This one counts on it.
+        assert_eq!(told(&mut reading, 55.5), ["sign", "fades", "", "word", ""]);
+        assert_eq!(told(&mut reading, 70.0), ["sign", "fades", "", "word", ""]);
+        assert_eq!(told(&mut reading, 81.5), ["word", ""]);
+        assert_eq!(told(&mut reading, 0.0), ["sign"]);
+
+        // Without a list, what was met on the way counts, and nothing before a gap.
+        fs::write(&path, disc(false)).unwrap();
+        let contents = Contents::of_file(&path).unwrap();
+        let mut reading = Reading::new(&contents, 1).unwrap();
+        assert!(reading.track().listed.is_empty());
+        for time in [0.0, 10.0, 30.0, 50.0] {
+            assert_eq!(told(&mut reading, time)[0], "sign");
+        }
+        assert_eq!(told(&mut reading, 81.5), ["word", ""]);
+        let mut reading = Reading::new(&contents, 1).unwrap();
+        assert_eq!(told(&mut reading, 0.0), ["sign"]);
+        assert_eq!(told(&mut reading, 79.0), ["word", ""]);
     }
 
     #[test]

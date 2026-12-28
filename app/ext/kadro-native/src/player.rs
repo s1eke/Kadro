@@ -59,7 +59,9 @@ pub struct Open {
     contents: OnceLock<Option<Contents>>,
     /// The subtitles inside it that were asked for.
     pub readers: Readers,
-    previews: Option<PathBuf>,
+    /// For pictures as long as it is open: those over the seek bar, and those
+    /// that are its subtitles.
+    pub folder: Option<PathBuf>,
 }
 
 /// A video ready to be played.
@@ -259,7 +261,7 @@ impl Player {
                 file,
                 contents: OnceLock::new(),
                 readers: Readers::default(),
-                previews: core.pictures.previews(id).filter(|_| stills),
+                folder: core.pictures.folder(id),
             };
             core.open.lock().unwrap().insert(id, Arc::new(open));
             Ok(Opened {
@@ -500,7 +502,7 @@ impl Player {
         let open = opened(id)?;
         let turn = open.wanted.fetch_add(1, Ordering::Relaxed) + 1;
         let taken = blocking(move || {
-            let path = open.previews.as_ref()?;
+            let path = open.folder.as_ref()?;
             let path = path.join(format!("{}.jpg", (time * 1000.0) as u64));
             if path.is_file() {
                 return Some(path.to_str()?.to_owned());
@@ -579,8 +581,8 @@ impl Player {
             if let Some(stream) = open.stream {
                 core.streams.close(stream);
             }
-            if let Some(previews) = &open.previews {
-                let _ = fs::remove_dir_all(previews);
+            if let Some(folder) = &open.folder {
+                let _ = fs::remove_dir_all(folder);
             }
             Ok(taken)
         });

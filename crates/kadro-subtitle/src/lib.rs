@@ -8,15 +8,18 @@
 //! any picture.
 //!
 //! [`matching`] finds the files that belong to a video. [`Inside`] does what
-//! `read` does for the texts a video has inside, as its container gives them.
+//! `read` does for what a video has inside, as its container gives it. That
+//! may also be pictures of texts ([`Picture`]), as Blu-ray discs have them.
 
 mod find;
 mod formats;
 mod inside;
+mod pictures;
 mod text;
 
 pub use find::{Match, is_forced, is_subtitle, language_by, language_of, matching, preference};
 pub use inside::{Coding, Inside, Text};
+pub use pictures::Picture;
 pub use text::decode;
 
 /// One language or version of the subtitles.
@@ -28,7 +31,7 @@ pub struct Track {
     pub cues: Vec<Cue>,
 }
 
-/// Text on the screen for a while.
+/// Something on the screen for a while.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cue {
     /// Seconds.
@@ -40,6 +43,8 @@ pub struct Cue {
     pub align: u8,
     /// The place of the anchor, as shares of the picture's width and height.
     pub place: Option<(f32, f32)>,
+    /// What it shows in place of text.
+    pub pictures: Vec<Picture>,
 }
 
 impl Cue {
@@ -50,6 +55,7 @@ impl Cue {
             spans,
             align: 2,
             place: None,
+            pictures: Vec::new(),
         }
     }
 

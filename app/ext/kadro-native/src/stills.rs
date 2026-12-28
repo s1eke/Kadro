@@ -45,8 +45,8 @@ pub struct Pictures {
     left: Option<PathBuf>,
     /// Of files in folders.
     files: Option<PathBuf>,
-    /// Over the seek bar, until the video is closed.
-    previews: Option<PathBuf>,
+    /// Of videos that are open, as long as they are.
+    open: Option<PathBuf>,
 }
 
 impl Pictures {
@@ -63,12 +63,12 @@ impl Pictures {
         };
         if let Some(cache) = cache {
             // Of the last run, if it ended early.
-            let _ = fs::remove_dir_all(cache.join("previews"));
+            let _ = fs::remove_dir_all(cache.join("open"));
         }
         Pictures {
             left: made(data, "stills"),
             files: made(cache, "stills"),
-            previews: made(cache, "previews"),
+            open: made(cache, "open"),
         }
     }
 
@@ -119,9 +119,10 @@ impl Pictures {
         }
     }
 
-    /// Where the pictures over the seek bar of what is open as `id` go.
-    pub fn previews(&self, id: u32) -> Option<PathBuf> {
-        let folder = self.previews.as_ref()?.join(id.to_string());
+    /// Where pictures go that are there as long as what is open as `id`: over
+    /// the seek bar, for one.
+    pub fn folder(&self, id: u32) -> Option<PathBuf> {
+        let folder = self.open.as_ref()?.join(id.to_string());
         fs::create_dir_all(&folder).ok()?;
         Some(folder)
     }

@@ -1,7 +1,7 @@
 //! Subtitles from inside a video: the container has their times, and gives
 //! each text by itself.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::{
     Cue, Look,
@@ -9,6 +9,7 @@ use crate::{
         ass::{Line, Script, style_name},
         timed,
     },
+    pictures::{Disc, Picture},
     text::Writer,
     tidy,
 };
@@ -31,6 +32,8 @@ pub enum Coding {
     Mp4Vtt,
     /// The timed text of MP4 and QuickTime.
     Timed,
+    /// The pictures of Blu-ray discs.
+    Pgs,
 }
 
 /// One text, as the container has it.
@@ -49,6 +52,8 @@ pub struct Inside {
     script: Script,
     /// The lines of the script that are taken into account, by their number.
     counted: HashSet<u64>,
+    /// The pictures of late, by when they come.
+    painted: HashMap<u64, Vec<Picture>>,
 }
 
 impl Inside {
@@ -63,11 +68,16 @@ impl Inside {
             coding,
             script,
             counted: HashSet::new(),
+            painted: HashMap::new(),
         }
     }
 
-    /// What `texts` look like on the screen, in the order they appear.
-    pub fn cues(&mut self, texts: &[Text]) -> Vec<Cue> {
+    /// What `texts` look like on the screen, in the order they appear. None
+    /// is missing among them up to the moment `until`.
+    pub fn cues(&mut self, texts: &[Text], until: f64) -> Vec<Cue> {
+        if self.coding == Coding::Pgs {
+            return self.pictures(texts, until);
+        }
         let mut cues = Vec::with_capacity(texts.len());
         for (index, text) in texts.iter().enumerate() {
             let next = texts[index + 1..].iter().find(|next| next.start > text.start);
@@ -92,9 +102,41 @@ impl Inside {
                 }),
                 Coding::Timed => cues.extend(timed_text(start, end, data)),
                 Coding::Ass => cues.extend(self.line(start, end, &plain(data))),
+                Coding::Pgs => {}
             }
         }
         tidy(&mut cues);
+        cues
+    }
+
+    /// Every set of pictures stays until the next one, whatever that shows.
+    fn pictures(&mut self, sets: &[Text], until: f64) -> Vec<Cue> {
+        let mut disc = Disc::default();
+        let mut known = std::mem::take(&mut self.painted);
+        let mut cues: Vec<Cue> = Vec::new();
+        for (index, set) in sets.iter().enumerate() {
+            let composition = disc.take(set.data);
+            let key = set.start.to_bits();
+            let painted = known.remove(&key).or_else(|| disc.paint(&composition?));
+            if let Some(pictures) = &painted {
+                self.painted.insert(key, pictures.clone());
+            }
+            let pictures = painted.unwrap_or_default();
+            let end = match sets.get(index + 1) {
+                Some(next) => next.start,
+                None if until.is_finite() => until,
+                None => set.start + SHOWN,
+            };
+            match cues.last_mut() {
+                // It was only said again.
+                Some(last) if last.end == set.start && last.pictures == pictures => last.end = end,
+                _ if pictures.is_empty() || end <= set.start => {}
+                _ => cues.push(Cue {
+                    pictures,
+                    ..Cue::new(set.start, end, Vec::new())
+                }),
+            }
+        }
         cues
     }
 
@@ -124,7 +166,7 @@ fn plain(data: &[u8]) -> String {
 }
 
 /// Splits `len` bytes off as a big-endian number.
-fn number(data: &mut &[u8], len: usize) -> Option<usize> {
+pub(crate) fn number(data: &mut &[u8], len: usize) -> Option<usize> {
     let (taken, rest) = data.split_at_checked(len)?;
     *data = rest;
     Some(taken.iter().fold(0, |n, byte| n << 8 | usize::from(*byte)))
@@ -203,10 +245,15 @@ mod tests {
         [&(data.len() as u32 + 8).to_be_bytes()[..], kind, data].concat()
     }
 
+    /// What there is to the end of the film.
+    fn all(inside: &mut Inside, texts: &[Text]) -> Vec<Cue> {
+        inside.cues(texts, f64::INFINITY)
+    }
+
     #[test]
     fn reads_the_texts_of_srt() {
         let mut inside = Inside::new(Coding::Srt, b"");
-        let cues = inside.cues(&[
+        let cues = all(&mut inside, &[
             text(1.0, 2.0, "第一行\r\n<i>第二行</i>\0".as_bytes()),
             text(3.0, None, b"{\\an8}Up"),
             text(3.0, None, b"with it"),
@@ -247,7 +294,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             text(1.0, 2.0, "0,0,Main,Ann,0,0,0,,好, 走吧\\N{\\i1}现在".as_bytes()),
             text(1.5, 90.0, "1,0,Sign,,0,0,0,,{\\pos(500,50)}小心".as_bytes()),
         ];
-        let cues = inside.cues(&first);
+        let cues = all(&mut inside, &first);
         assert_eq!(cues[0].text(), "好, 走吧\n现在");
         assert_eq!(cues[0].spans[0].look.scale, 1.0);
         assert!(cues[0].spans[1].look.italic);
@@ -262,23 +309,23 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         let mut texts = first.to_vec();
         texts.extend(second.iter().map(|data| text(1.7, 3.0, data)));
         for _ in 0..3 {
-            let cues = inside.cues(&texts);
+            let cues = all(&mut inside, &texts);
             assert_eq!(cues.len(), 5);
             assert_eq!(cues[0].spans[0].look.scale, 1.0);
         }
-        assert!(inside.cues(&[text(0.0, 1.0, b"0,0,Main")]).is_empty());
+        assert!(all(&mut inside, &[text(0.0, 1.0, b"0,0,Main")]).is_empty());
     }
 
     #[test]
     fn reads_webvtt_in_its_containers() {
         let mut inside = Inside::new(Coding::WebmVtt, b"");
-        let cues = inside.cues(&[text(1.0, 2.0, b"intro\nline:0 align:start\nHi &amp;\n<b>bye</b>")]);
+        let cues = all(&mut inside, &[text(1.0, 2.0, b"intro\nline:0 align:start\nHi &amp;\n<b>bye</b>")]);
         assert_eq!((cues[0].text().as_str(), cues[0].align), ("Hi &\nbye", 7));
 
         let first = [atom(b"iden", b"1"), atom(b"sttg", b"line:5%"), atom(b"payl", b"Up <i>there</i>")];
         let sample = [atom(b"vttc", &first.concat()), atom(b"vttc", &atom(b"payl", b"Down"))];
         let mut inside = Inside::new(Coding::Mp4Vtt, b"");
-        let cues = inside.cues(&[text(1.0, 2.0, &sample.concat()), text(2.0, 3.0, &atom(b"vtte", b""))]);
+        let cues = all(&mut inside, &[text(1.0, 2.0, &sample.concat()), text(2.0, 3.0, &atom(b"vtte", b""))]);
         let told: Vec<_> = cues.iter().map(|cue| (cue.text(), cue.align)).collect();
         assert_eq!(told, [("Up there".to_owned(), 8), ("Down".to_owned(), 2)]);
     }
@@ -297,7 +344,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         let wide: Vec<u8> = "\u{feff}宽".encode_utf16().flat_map(u16::to_be_bytes).collect();
         let wide = [&(wide.len() as u16).to_be_bytes()[..], &wide].concat();
         let mut inside = Inside::new(Coding::Timed, b"");
-        let cues = inside.cues(&[
+        let cues = all(&mut inside, &[
             text(1.0, 2.0, &sample),
             text(2.0, 3.0, &[0, 0]),
             text(3.0, 4.0, &wide),
@@ -315,7 +362,81 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         for coding in [Coding::Ass, Coding::WebmVtt, Coding::Mp4Vtt, Coding::Timed] {
             let mut inside = Inside::new(coding, &HEAD.as_bytes()[..90]);
             for len in 0..sample.len() {
-                inside.cues(&[text(1.0, None, &sample[len..]), text(1.0, 2.0, &sample[..len])]);
+                all(&mut inside, &[text(1.0, None, &sample[len..]), text(1.0, 2.0, &sample[..len])]);
+            }
+        }
+    }
+
+    /// A set of a disc: what it puts on its canvas, by number and place, and
+    /// the segments that go with that.
+    fn set(anew: bool, placed: &[(u8, u16, u16)], more: &[Vec<u8>]) -> Vec<u8> {
+        let head = [&[0x07, 0x80, 0x04, 0x38, 0x10, 0, 0][..], &[u8::from(anew) << 7, 0, 0]];
+        let mut composition = head.concat();
+        composition.push(placed.len() as u8);
+        for (object, x, y) in placed {
+            composition.extend([0, *object, 0, 0]);
+            composition.extend([x.to_be_bytes(), y.to_be_bytes()].concat());
+        }
+        [segment(0x16, &composition), more.concat(), segment(0x80, &[])].concat()
+    }
+
+    fn segment(kind: u8, data: &[u8]) -> Vec<u8> {
+        [&[kind][..], &(data.len() as u16).to_be_bytes(), data].concat()
+    }
+
+    /// White, solid.
+    fn palette(cover: u8) -> Vec<u8> {
+        segment(0x14, &[0, 0, 1, 235, 128, 128, cover])
+    }
+
+    /// Three pixels by two: five of them white.
+    fn object(id: u8) -> Vec<u8> {
+        let size = [0, 0, 11, 0, 3, 0, 2];
+        segment(0x15, &[&[0, id, 0, 0xc0][..], &size, &[0, 0x83, 1, 0, 0, 1, 1, 0, 1, 0, 0]].concat())
+    }
+
+    #[test]
+    fn shows_pictures_until_others_come() {
+        let first = set(true, &[(0, 900, 1000), (1, 30, 40)], &[palette(255), object(0), object(1)]);
+        let again = set(false, &[(0, 900, 1000), (1, 30, 40)], &[]);
+        let fainter = set(false, &[(0, 900, 1000)], &[palette(99)]);
+        let none = set(false, &[], &[]);
+        let sets = [
+            text(1.0, None, &first),
+            text(2.0, None, &again),
+            text(3.0, None, &fainter),
+            text(3.5, None, &none),
+            text(20.0, None, &first),
+        ];
+        let mut inside = Inside::new(Coding::Pgs, b"");
+        let cues = inside.cues(&sets, 25.0);
+        let told: Vec<_> = cues.iter().map(|cue| (cue.start, cue.end, cue.pictures.len())).collect();
+        assert_eq!(told, [(1.0, 3.0, 2), (3.0, 3.5, 1), (20.0, 25.0, 2)]);
+        let picture = &cues[0].pictures[0];
+        assert_eq!((picture.x, picture.y, picture.width, picture.height), (900, 1000, 3, 2));
+        assert_eq!(picture.canvas, (1920, 1080));
+        assert_ne!(picture.data, cues[1].pictures[0].data);
+        // It is told as long as it is known to be there.
+        assert_eq!(inside.cues(&sets, 31.0)[2].end, 31.0);
+        assert_eq!(inside.cues(&sets, f64::INFINITY)[2].end, 28.0);
+        // From the middle on: the first of these counts on what was there before.
+        let mut inside = Inside::new(Coding::Pgs, b"");
+        assert_eq!(inside.cues(&sets[2..], 25.0).len(), 1);
+        assert_eq!(inside.cues(&sets, 25.0).len(), 3);
+        assert_eq!(inside.cues(&sets[2..], 25.0).len(), 2);
+    }
+
+    #[test]
+    fn does_not_trip_over_damaged_pictures() {
+        let whole = set(true, &[(0, 900, 1000)], &[palette(255), object(0)]);
+        for len in 0..whole.len() {
+            let mut inside = Inside::new(Coding::Pgs, b"");
+            all(&mut inside, &[text(1.0, None, &whole[..len]), text(2.0, None, &whole[len..])]);
+            for byte in [0, 0x7f, 0xff] {
+                let mut other = whole.clone();
+                other[len] = byte;
+                let mut inside = Inside::new(Coding::Pgs, b"");
+                all(&mut inside, &[text(1.0, None, &other)]);
             }
         }
     }

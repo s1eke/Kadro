@@ -1,7 +1,7 @@
 // The subtitles of what plays: which there are, beside it and inside it, and
 // what of them is on the screen now.
 import { type Cue, type Opened, Player, type SubtitleFile, Subtitles } from "kadro-native";
-import { cleanup, computed, effect, locale, signal, untracked } from "nsh";
+import { batch, cleanup, computed, effect, locale, signal, untracked } from "nsh";
 import { t } from "nsh/i18n";
 import { settings } from "../store/settings";
 import { codeOf } from "../store/words";
@@ -28,6 +28,11 @@ interface Known {
 const MARGIN = 5;
 /** Milliseconds until it is asked again for what had not arrived. */
 const PATIENCE = 700;
+/** How many seconds before they are due pictures are loaded, at the usual speed. */
+const SOON = 1.5;
+
+const equals = (before: readonly Cue[], next: readonly Cue[]) =>
+  before.length === next.length && before.every((cue, n) => cue === next[n]);
 
 export type SubtitleState = ReturnType<typeof createSubtitles>;
 
@@ -40,7 +45,9 @@ export function createSubtitles(session: Session) {
   const files = computed<readonly SubtitleFile[]>(() => [...own(), ...beside().filter((file) => !file.matching)]);
   const track = signal<Track | null>(null);
   /** On the screen now, the first to appear first. */
-  const shown = signal<readonly Cue[]>([]);
+  const shown = signal<readonly Cue[]>([], { equals });
+  /** Those with pictures that are due soon. What is loaded only then is missing for a moment: a sign that fades would flicker. */
+  const coming = signal<readonly Cue[]>([], { equals });
   /** The code of why the last one chosen was not read. */
   const failure = signal<string | null>(null);
 
@@ -163,7 +170,8 @@ export function createSubtitles(session: Session) {
 
   /** The cues of `next`, but the very ones of `before` where they say the same: what is on the screen stays there. */
   function kept(before: readonly Cue[], next: readonly Cue[]): Cue[] {
-    const mark = (cue: Cue) => `${cue.start} ${cue.end} ${cue.align} ${cue.spans.map((span) => span.text).join("")}`;
+    const mark = ({ start, end, align, spans, pictures }: Cue) =>
+      [start, end, align, ...spans.map(({ text }) => text), ...pictures.map(({ path }) => path)].join(" ");
     const there = new Map(before.map((cue) => [mark(cue), cue]));
     return next.map((cue) => {
       const same = there.get(mark(cue));
@@ -229,13 +237,15 @@ export function createSubtitles(session: Session) {
   // What is on the screen: looked up at every report of the player, and in
   // between when a cue begins or ends.
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const tell = (now: readonly Cue[], soon: readonly Cue[]) =>
+    batch(() => {
+      shown.set(now);
+      coming.set(soon);
+    });
   function look() {
     clearTimeout(timer);
     const now = track();
-    if (!now) {
-      if (shown().length > 0) shown.set([]);
-      return;
-    }
+    if (!now) return tell([], []);
     const time = place();
     void follow(now, time);
     const { cues, reach } = now;
@@ -254,8 +264,11 @@ export function createSubtitles(session: Session) {
       active.unshift(cue);
       next = Math.min(next, cue.end);
     }
-    const before = shown();
-    if (active.length !== before.length || active.some((cue, n) => cue !== before[n])) shown.set(active);
+    const soon: Cue[] = [];
+    for (let n = low; n < cues.length && cues[n]!.start < time + SOON * session.speed(); n++) {
+      if (cues[n]!.pictures.length > 0) soon.push(cues[n]!);
+    }
+    tell(active, soon);
     if (session.running() && next < Infinity) {
       const wait = ((next - time) / session.speed()) * 1000;
       if (wait < 1000) timer = setTimeout(look, Math.max(4, wait + 2));
@@ -275,5 +288,5 @@ export function createSubtitles(session: Session) {
     clearTimeout(patient);
   });
 
-  return { files, track, shown, failure, choose, add, take, toggle, nameOf };
+  return { files, track, shown, coming, failure, choose, add, take, toggle, nameOf };
 }

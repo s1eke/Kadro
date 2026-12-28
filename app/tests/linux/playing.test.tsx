@@ -174,6 +174,24 @@ describe("a film", () => {
     expect(checked("German")).toBe(true);
   }, 90_000);
 
+  test("shows subtitles that are pictures where they belong", async () => {
+    const app = await plays("../films-tracks/Regatta E01.mkv");
+    await controls(app);
+    await app.press("id:subtitles-open");
+    await app.press("role:radio[French]");
+    await app.waitFor("id:painted");
+    await app.waitFor("On your marks.", { state: "gone" });
+    await app.keyboard.press("escape");
+    await app.wait(3000);
+    // On the disc they end 70 lines above its lower edge. The film stands in the middle of the window, as wide as that.
+    const { x, y, width, height } = app.layout("id:painted")!;
+    const film = { height: (1180 * 9) / 16, top: (760 - (1180 * 9) / 16) / 2 };
+    expect(Math.abs(x + width / 2 - 590)).toBeLessThanOrEqual(1);
+    expect(Math.abs(y + height - film.top - (film.height * 1010) / 1080)).toBeLessThanOrEqual(1);
+    for (let n = 0; n < 2; n++) await app.keyboard.press("right");
+    await app.waitFor("id:painted", { state: "gone", timeout: 20_000 });
+  }, 60_000);
+
   test("that is none says so, and leaves a way back", async () => {
     const app = await start();
     await app.keyboard.press("mod+u");

@@ -221,7 +221,7 @@ test("subtitles inside a film are listed too, those the user can read first", as
   await app.waitFor("1/2");
   await app.press("id:subtitles-open");
   await app.waitFor("In the video · ASS");
-  const rows = ["None", "English", "German", "Simplified Chinese"];
+  const rows = ["None", "English", "German", "Simplified Chinese", "French"];
   expect(app.texts().filter((text) => rows.includes(text))).toEqual(rows);
   // Japanese is spoken in it.
   expect(app.accessibility("role:radio[English]")?.checked).toBe("true");

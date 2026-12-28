@@ -74,7 +74,7 @@ pub struct SubtitleTrack {
     pub cues: Vec<Cue>,
 }
 
-/// Text on the screen for a while.
+/// Something on the screen for a while.
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct Cue {
     /// In seconds.
@@ -90,6 +90,25 @@ pub struct Cue {
     pub x: Option<f64>,
     #[prop(nullable)]
     pub y: Option<f64>,
+    /// What it shows in place of text. They look as they look: size, colour
+    /// and place are the disc's.
+    pub pictures: Vec<CuePicture>,
+}
+
+/// A picture of a text, as Blu-ray discs have them. It lies on a canvas that
+/// the film is in the middle of, as large as it can be there: place and size
+/// are shares of that.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct CuePicture {
+    /// Of a file. The same picture has the same one as long as the video is
+    /// open.
+    pub path: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    /// The canvas's width against its height.
+    pub canvas: f64,
 }
 
 /// A stretch of text that looks the same. Lines are divided by `\n`.
@@ -132,6 +151,7 @@ impl From<kadro_subtitle::Cue> for Cue {
             align: cue.align.into(),
             x: cue.place.map(|place| place.0.into()),
             y: cue.place.map(|place| place.1.into()),
+            pictures: Vec::new(),
         }
     }
 }
@@ -169,7 +189,7 @@ impl Subtitles {
 
     /// What subtitles inside a video have on the screen some time before and
     /// after `time`, as far as that is here. Ask again when playback comes
-    /// near `until`. Rejects with `pictures` for those that are no text.
+    /// near `until`. Rejects with `pictures` for those that nobody here reads.
     pub async fn around(video: u32, id: String, time: f64) -> Result<Around, JsError> {
         Ok(inside::around(video, &id, time).await?)
     }
