@@ -9,6 +9,7 @@ use crate::index::ts::{
 
 const EBML: u32 = 0x1a45_dfa3;
 const SEGMENT: u32 = 0x1853_8067;
+const SEEK_HEAD: u32 = 0x114d_9b74;
 const INFO: u32 = 0x1549_a966;
 const TRACKS: u32 = 0x1654_ae6b;
 const CUES: u32 = 0x1c53_bb6b;
@@ -140,23 +141,34 @@ pub fn header(film: &Film, voices: &[Voice], entries: &[Entry], behind: u64) -> 
     let tracks: Vec<u8> = std::iter::once(picture(film)).chain(sounds).flatten().collect();
     let tracks = element(TRACKS, &tracks);
 
-    // The places in it count from behind the head of the segment, and it takes
-    // as many bytes wherever they are.
+    // All places count from behind the head of the segment, and each takes as
+    // many bytes wherever it is.
+    let place = |id: u32, pos: u64| element(id, &pos.to_be_bytes());
+    // Android's player looks into the cues only if this is there.
+    let parts = |parts: [(u32, usize); 3]| {
+        let entries = parts.map(|(id, pos)| {
+            element(0x4dbb, &[element(0x53ab, &id.to_be_bytes()), place(0x53ac, pos as u64)].concat())
+        });
+        element(SEEK_HEAD, &entries.concat())
+    };
+    let info_at = parts([(INFO, 0), (TRACKS, 0), (CUES, 0)]).len();
+    let tracks_at = info_at + info.len();
+    let cues_at = tracks_at + tracks.len();
+    let parts = parts([(INFO, info_at), (TRACKS, tracks_at), (CUES, cues_at)]);
     let cues = |begins: u64| {
         let points = entries.iter().flat_map(|entry| {
-            let place = [number(0xf7, 1), element(0xf1, &(begins + entry.pos).to_be_bytes())].concat();
+            let place = [number(0xf7, 1), place(0xf1, begins + entry.pos)].concat();
             element(0xbb, &[number(0xb3, entry.time), element(0xb7, &place)].concat())
         });
         element(CUES, &points.collect::<Vec<_>>())
     };
-    let len = [&info, &tracks, &cues(0)].iter().map(|part| part.len()).sum::<usize>();
-    let whole = (ebml.len() + HEAD + len + LEAST as usize).next_multiple_of(4096);
+    let whole = (ebml.len() + HEAD + cues_at + cues(0).len() + LEAST as usize).next_multiple_of(4096);
     let begins = (whole - ebml.len() - HEAD) as u64;
 
     let mut made = ebml;
     made.extend(id_of(SEGMENT));
     made.extend(long(begins + behind));
-    made.extend([info, tracks, cues(begins)].concat());
+    made.extend([parts, info, tracks, cues(begins)].concat());
     made.extend(void((whole - made.len()) as u64));
     made.resize(whole, 0);
     made

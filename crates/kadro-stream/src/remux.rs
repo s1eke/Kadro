@@ -21,9 +21,8 @@ mod tests;
 
 use std::{
     collections::{BTreeMap, HashMap},
-    io,
+    fs::File,
     ops::Range,
-    path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
 };
 
@@ -31,15 +30,16 @@ use self::matroska::{Entry, LEAST};
 use crate::{
     Descriptor, Error, Index, Result, Role, Session,
     index::{
-        Point, Source, Track,
+        Keyframes, Point, Source, Track,
         ts::{
-            Film, SECOND, Voice, first_frame,
+            Film, SECOND, Voice,
             packets::{Packet, Packets, Unit, ticks},
             pictures::{is_key, repack},
-            sounds::{Next, frame},
+            sounds::{First, Next, first_frame, frame},
             tables::Coding,
         },
     },
+    plan::BLOCK,
 };
 
 /// The room of a cluster, and what is in one at the most: another begins then.
@@ -47,13 +47,16 @@ const ROOM: u64 = 64 * 1024 * 1024;
 const FULL: usize = 8 * 1024 * 1024;
 /// How long one lasts, in milliseconds.
 const LASTS: i64 = 4000;
+/// The same of the only one on the way from the beginning, where somebody looks
+/// for pictures.
+const GLIMPSE: i64 = 1000;
 /// Moments in the index, at the most, and how far they are apart at the least,
 /// in milliseconds.
 const ENTRIES: u64 = 7200;
 const APART: u64 = 250;
 /// How much of what was made is kept: picture and sound are not read at the same
 /// pace.
-const KEPT: usize = 32 * 1024 * 1024;
+const KEPT: usize = 16 * 1024 * 1024;
 /// Read at once, and at the most where more is needed.
 const PIECE: u64 = 32 * 1024;
 const STRETCH: u64 = 2 * 1024 * 1024;
@@ -62,19 +65,38 @@ const GLANCE: f64 = 0.1;
 /// How far behind a cluster the end of a sound in it may be.
 const TAIL: u64 = 4 * 1024 * 1024;
 /// A picture so long before a moment, in milliseconds, is close enough to go on
-/// from there.
-const NEAR: i64 = 500;
+/// from there: another step towards it would take as long. Each step aims at one
+/// so far before it.
+const NEAR: i64 = 1200;
+const AIMED: i64 = 400;
+/// The place of a moment is known about so well, in milliseconds.
+const ABOUT: i64 = 250;
 /// So many steps towards a moment go by how far it is. Where that does not help,
 /// the others halve the way.
 const STEPS: usize = 5;
 /// How far apart the places are that are kept in mind, in milliseconds.
 const MARKS: i64 = 400;
+/// The sound of a moment is not further behind its picture, in milliseconds.
+const BEHIND: i64 = 3000;
 
 /// Where a film is.
 #[derive(Clone)]
 pub enum Place {
     Stream(Session),
-    File(PathBuf),
+    /// On this device.
+    File(Arc<File>),
+}
+
+impl Place {
+    /// For looking around in it.
+    fn source(&self, role: Role) -> Result<Source> {
+        match self {
+            Place::Stream(session) => Ok(Source::Stream(session.clone(), role)),
+            Place::File(file) => {
+                Source::open(file.clone()).map_err(|error| Error::Protocol(error.to_string()))
+            }
+        }
+    }
 }
 
 /// A film that is given another wrapping.
@@ -105,6 +127,9 @@ struct Known {
     starts: HashMap<u64, Start>,
     /// How far keyframes are apart, in milliseconds.
     apart: i64,
+    /// How far the sound of a moment lies behind its picture, in milliseconds of
+    /// film.
+    behind: i64,
     index: Option<Arc<Index>>,
 }
 
@@ -142,19 +167,14 @@ impl Remux {
     /// Finds out whether the film at `place` is one that needs another wrapping,
     /// and gets one. `None` if not.
     pub async fn open(place: Place) -> Result<Option<Self>> {
-        let source = match &place {
-            Place::Stream(session) => Source::Stream(session.clone(), Role::Index),
-            Place::File(path) => Source::file(path).map_err(broken)?,
-        };
+        let source = place.source(Role::Index)?;
         let Some(film) = Film::open(&source).await? else {
             return Ok(None);
         };
         if !matches!(film.coding, Coding::H264 | Coding::H265) {
             return Ok(None);
         }
-        let size = source.size();
-        drop(source);
-        Ok(Some(Remux::new(place, film, size)))
+        Ok(Some(Remux::new(place, film, source.size())))
     }
 
     fn new(place: Place, film: Film, size: u64) -> Self {
@@ -180,6 +200,7 @@ impl Remux {
                 pos: film.marks[0].pos,
             })]),
             apart: ms(film.apart),
+            behind: ms(film.behind).min(BEHIND),
             index: None,
         };
         Remux {
@@ -200,9 +221,9 @@ impl Remux {
         &self.film.tracks
     }
 
-    /// Whether any of its sounds comes along, if it has some.
-    pub fn is_heard(&self) -> bool {
-        !self.voices.is_empty()
+    /// The formats of its sounds, and whether each of them comes along.
+    pub fn sounds(&self) -> impl Iterator<Item = (&'static str, bool)> {
+        self.film.sounds.iter().map(|voice| (voice.format(), matroska::carries(voice)))
     }
 
     /// The size of the file it seems to be.
@@ -212,24 +233,19 @@ impl Remux {
 
     /// Opens that file.
     pub fn read(self: &Arc<Self>, role: Role) -> Result<Reader> {
-        let input = match &self.place {
-            Place::Stream(session) => {
-                // A player that is sent somewhere waits for the place to be
-                // found.
-                let looks = if role == Role::Player { Role::Index } else { role };
-                Input {
-                    source: Source::Stream(session.clone(), looks),
-                    file: Some(Descriptor::new(session.clone(), role)),
-                }
-            }
-            Place::File(path) => Input {
-                source: Source::file(path).map_err(broken)?,
-                file: None,
-            },
+        // A player that is sent somewhere waits for the place to be found.
+        let looks = if role == Role::Player { Role::Index } else { role };
+        let file = match &self.place {
+            Place::Stream(session) => Some(Descriptor::new(session.clone(), role)),
+            Place::File(_) => None,
         };
         Ok(Reader {
             film: self.clone(),
-            input,
+            input: Input {
+                source: self.place.source(looks)?,
+                file,
+            },
+            looks: role == Role::Lookup,
             ways: Vec::new(),
         })
     }
@@ -249,12 +265,23 @@ impl Remux {
     }
 
     /// Finds the place a player begins at to show `time`, in seconds.
-    pub async fn find(&self, time: f64) -> Result<()> {
-        let source = match &self.place {
-            Place::Stream(session) => Source::Stream(session.clone(), Role::Index),
-            Place::File(path) => Source::file(path).map_err(broken)?,
-        };
+    pub async fn find(&self, time: f64, role: Role) -> Result<()> {
+        let source = self.place.source(role)?;
         self.start(&source, self.way_at((time * 1000.0) as i64)).await.map(drop)
+    }
+
+    /// Finds out about where that is, which takes less. It is what
+    /// [`find`](Self::find) begins with.
+    pub async fn approach(&self, time: f64, role: Role) -> Result<()> {
+        let source = self.place.source(role)?;
+        let moment = self.way_at((time * 1000.0) as i64) as i64 * self.every;
+        self.before(&source, self.looks_from(moment)).await.map(drop)
+    }
+
+    /// From where on the keyframe for a moment is looked for, in milliseconds.
+    /// It may be anywhere between the one before it and the moment.
+    fn looks_from(&self, moment: i64) -> i64 {
+        moment - self.lock().apart / 2
     }
 
     /// Where the moments of the film are, as far as that is known by now.
@@ -267,16 +294,15 @@ impl Remux {
             time: *time as f64 / 1000.0,
             pos: *pos,
         };
-        let every = self.every as f64 / 1000.0;
         let starts = known.starts.iter().map(|(way, start)| (*way, point((&start.time, &start.pos))));
-        let index = Index::found(
-            self.film.duration,
-            self.size,
-            known.marks.iter().map(point).collect(),
-            starts.collect(),
-            every,
-            known.apart as f64 / 1000.0,
-        );
+        let keyframes = Keyframes::Found {
+            every: self.every as f64 / 1000.0,
+            count: self.ways,
+            starts: starts.collect(),
+            apart: known.apart as f64 / 1000.0,
+        };
+        let points = known.marks.iter().map(point).collect();
+        let index = Index::found(self.film.duration, self.size, points, keyframes, known.behind as f64 / 1000.0);
         known.index.insert(Arc::new(index)).clone()
     }
 
@@ -295,21 +321,35 @@ impl Remux {
         }
     }
 
+    /// Takes note of how far some sound lies behind its picture.
+    fn lags(&self, behind: i64) {
+        let mut known = self.lock();
+        if behind > known.behind && behind <= BEHIND {
+            known.behind = behind;
+            known.index = None;
+        }
+    }
+
     /// The keyframe a way begins with: the first one from its moment on, if that
     /// comes before the next moment. Else the last one before it.
     async fn start(&self, source: &Source, way: u64) -> Result<Start> {
         let moment = way as i64 * self.every;
-        let (first, apart) = {
+        let first = {
             let known = self.lock();
             if let Some(start) = known.starts.get(&way) {
                 return Ok(*start);
             }
-            (known.starts[&0], known.apart)
+            known.starts[&0]
         };
         // A player needs all from the keyframe on, but nothing before that. So
-        // it is looked for from the moment back, a little further each time.
-        let mut from = self.before(source, moment - apart / 2).await?.pos;
+        // it is looked for from the moment back, a little further each time. At
+        // first to where it is if keyframes are as far apart as elsewhere.
+        let mut from = self.before(source, self.looks_from(moment)).await?.pos;
         let mut until = self.size;
+        let mut usual = {
+            let known = self.lock();
+            Some(known.place(moment - known.apart - ABOUT))
+        };
         let start = loop {
             let (found, end) = self.key(source, from..until, moment).await?;
             if let Some(start) = found {
@@ -319,8 +359,9 @@ impl Remux {
                 break first;
             }
             until = from;
-            let back = 2 * (end - from).max(PIECE);
-            from = self.film.layout.align(from.saturating_sub(back)).max(first.pos);
+            let back = from.saturating_sub(2 * (end - from).max(PIECE));
+            let usual = usual.take().filter(|usual| (back..from.saturating_sub(PIECE)).contains(usual));
+            from = self.film.layout.align(usual.unwrap_or(back)).max(first.pos);
         };
         let mut known = self.lock();
         known.apart = known.apart.max(moment - start.time);
@@ -337,10 +378,13 @@ impl Remux {
         let (mut low, mut high) = self.lock().around(wanted);
         let mut step = 0;
         while wanted - low.time > NEAR && high.pos.saturating_sub(low.pos) > 2 * PIECE {
-            let share = (wanted - NEAR / 2 - low.time) as f64 / (high.time - low.time).max(1) as f64;
-            let share = if step < STEPS { share.clamp(0.01, 0.99) } else { 0.5 };
+            let share = (wanted - AIMED - low.time) as f64 / (high.time - low.time).max(1) as f64;
+            let share = if step < STEPS { share } else { 0.5 };
             step += 1;
-            let guess = low.pos + ((high.pos - low.pos) as f64 * share) as u64;
+            let guess = low.pos + ((high.pos - low.pos) as f64 * share.max(0.0)) as u64;
+            let guess = guess.clamp(low.pos + PIECE, high.pos - PIECE);
+            // What is in front of it in its block would come first.
+            let guess = Some(guess / BLOCK * BLOCK).filter(|begins| *begins > low.pos).unwrap_or(guess);
             match self.picture(source, guess..high.pos).await? {
                 Some(found) if found.pos > low.pos => {
                     self.met(found);
@@ -478,14 +522,15 @@ enum Part {
     End,
 }
 
-fn broken(error: io::Error) -> Error {
-    Error::Protocol(error.to_string())
-}
-
 /// Reads the file a film seems to be.
 pub struct Reader {
     film: Arc<Remux>,
     input: Input,
+    /// It takes pictures out of the film. Before it does, Android goes through
+    /// twenty keyframes from the beginning on, to see which is the fullest: on
+    /// the network that would take longer than all that follows. So the way from
+    /// the beginning is a short one.
+    looks: bool,
     /// Those it is on, the one read last at the end: a player takes picture and
     /// sound from places a little apart.
     ways: Vec<Way>,
@@ -536,7 +581,16 @@ impl Reader {
                 if self.ways.len() == WAYS {
                     self.ways.remove(0);
                 }
-                self.ways.push(Way::new(way, start));
+                let (clusters, lasts) = if self.looks && way == 0 { (2, GLIMPSE) } else { (self.film.clusters, LASTS) };
+                self.ways.push(Way {
+                    number: way,
+                    start,
+                    clusters,
+                    lasts,
+                    begins: vec![start.pos],
+                    len: None,
+                    made: Vec::new(),
+                });
             }
         }
         let way = self.ways.last_mut().expect("the one it is on");
@@ -574,6 +628,9 @@ impl Input {
 struct Way {
     number: u64,
     start: Start,
+    /// The clusters there is room for, and how long each lasts, in milliseconds.
+    clusters: u64,
+    lasts: i64,
     /// Where in the film each of its clusters begins, as far as they were made.
     begins: Vec<u64>,
     /// How many there are, once the end was reached.
@@ -583,21 +640,11 @@ struct Way {
 }
 
 impl Way {
-    fn new(number: u64, start: Start) -> Self {
-        Way {
-            number,
-            start,
-            begins: vec![start.pos],
-            len: None,
-            made: Vec::new(),
-        }
-    }
-
     /// What is in the cluster `number`, at least up to `until` if there is so
     /// much.
     async fn made(&mut self, film: &Arc<Remux>, input: &mut Input, number: usize, until: usize) -> Result<&[u8]> {
         // There is no room for more.
-        let last = number as u64 + 1 == film.clusters;
+        let last = number as u64 + 1 >= self.clusters;
         // Where it begins shows when the one before is complete.
         while !last && self.begins.len() <= number && self.len.is_none() {
             self.make(film, input, self.begins.len() - 1, usize::MAX).await?;
@@ -620,7 +667,7 @@ impl Way {
             Some(at) => self.made.remove(at),
             None => {
                 let from = (number == 0).then_some(self.start.time);
-                (number, Maker::new(film, self.begins[number], from))
+                (number, Maker::new(film, self.begins[number], from, self.lasts))
             }
         };
         self.made.push(one);
@@ -654,16 +701,18 @@ struct Maker {
 
 impl Maker {
     /// From `pos` on. What is shown before `from` is left out.
-    fn new(film: &Arc<Remux>, pos: u64, from: Option<i64>) -> Self {
+    fn new(film: &Arc<Remux>, pos: u64, from: Option<i64>, lasts: i64) -> Self {
         Maker {
             packets: Packets::new(film.film.layout, pos),
             next: pos,
             cluster: Cluster {
                 data: matroska::cluster(ROOM),
                 base: None,
+                lasts,
                 from: from.unwrap_or(0),
                 picture: None,
                 last: 0,
+                latest: None,
                 sounds: film.voices.iter().map(|_| Coming::default()).collect(),
                 end: None,
                 whole: false,
@@ -673,7 +722,7 @@ impl Maker {
 
     /// Nothing at all, for so many bytes.
     fn nothing(film: &Arc<Remux>, len: u64) -> Self {
-        let mut maker = Maker::new(film, 0, None);
+        let mut maker = Maker::new(film, 0, None, 0);
         maker.cluster.data = matroska::void(len);
         maker.cluster.whole = true;
         maker
@@ -702,10 +751,14 @@ struct Cluster {
     data: Vec<u8>,
     /// The time that others count from, in milliseconds.
     base: Option<i64>,
+    /// How long it is to last.
+    lasts: i64,
     from: i64,
     /// The picture that is coming in, and when the one before was shown.
     picture: Option<Unit>,
     last: i64,
+    /// The latest time at which one that came in is shown.
+    latest: Option<i64>,
     /// By the number of the sound.
     sounds: Vec<Coming>,
     /// Where the next one begins, once there is one.
@@ -721,6 +774,8 @@ struct Coming {
     /// ticks.
     rest: Vec<u8>,
     time: Option<f64>,
+    /// Where frames begin is known: one follows on the other.
+    found: bool,
     /// Only the rest still belongs to the cluster.
     ending: bool,
 }
@@ -734,7 +789,8 @@ impl Cluster {
                 }
                 let unit = Unit::new(packet);
                 let time = unit.as_ref().and_then(Unit::time).map(|time| film.time_of(time));
-                if self.end.is_none() && !self.ends(time, LASTS, packet.pos) {
+                self.latest = self.latest.max(time);
+                if self.end.is_none() && !self.ends(time, self.lasts, packet.pos) {
                     self.picture = unit;
                 }
             } else if let Some(unit) = &mut self.picture {
@@ -747,7 +803,7 @@ impl Cluster {
                 // Where there are no pictures any more.
                 let time = unit.as_ref().and_then(Unit::time).map(|time| film.time_of(time));
                 if self.end.is_none() {
-                    self.ends(time, 2 * LASTS, packet.pos);
+                    self.ends(time, 2 * self.lasts, packet.pos);
                 }
                 let coming = &mut self.sounds[number];
                 coming.ending = self.end.is_some();
@@ -814,10 +870,13 @@ impl Cluster {
         let Some(unit) = coming.unit.take() else {
             return;
         };
-        let coding = film.voices[number].coding;
+        let (coding, known) = (film.voices[number].coding, &film.voices[number].frame);
         let mut data = std::mem::take(&mut coming.rest);
         let begins = data.len();
         data.extend_from_slice(unit.data());
+        if let Some((shown, heard)) = self.latest.zip(unit.time()) {
+            film.lags(shown - film.time_of(heard));
+        }
         // The time of a unit is that of the first frame that begins in it.
         let mut told = unit.time().map(|time| ticks(film.film.zero, time) as f64);
         let (mut at, mut time) = (0, coming.time);
@@ -828,17 +887,25 @@ impl Cluster {
                 time = told.take();
             }
             match frame(coding, &data[at..]) {
-                Next::Frame(frame) if data.len() >= at + frame.len => {
+                Next::Frame(frame) if coming.found => {
+                    if data.len() < at + frame.len {
+                        // It goes on in the next unit.
+                        break;
+                    }
                     found.push((time, at + frame.header..at + frame.len));
                     time = time.map(|time| time + f64::from(frame.samples) / f64::from(frame.rate) * SECOND);
                     at += frame.len;
                 }
-                Next::Nothing => match first_frame(coding, &data[at..]) {
-                    Some((after, _)) => at += after,
-                    None => at = data.len(),
-                },
-                // It goes on in the next unit.
-                _ => break,
+                Next::More if coming.found => break,
+                _ => {
+                    let first = first_frame(coding, &data[at..], Some(known));
+                    let (First::At(after, _) | First::Maybe(after, _)) = first;
+                    at += after;
+                    coming.found = matches!(first, First::At(..));
+                    if !coming.found {
+                        break;
+                    }
+                }
             }
         }
         if !ending {

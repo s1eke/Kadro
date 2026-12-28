@@ -9,7 +9,7 @@ use std::{
 
 use kadro_origin::{Conditions, Files, LoginKind, Origin, PASSWORD, USER, is_made};
 use kadro_stream::{
-    Access, Config, Disk, Error, Http, HttpFile, Login, Opening, Pace, Role, Session,
+    Access, Config, Disk, Error, Goal, Http, HttpFile, Login, Opening, Pace, Role, Session,
     plan::BLOCK,
 };
 use tempfile::tempdir;
@@ -266,6 +266,55 @@ async fn aiming_brings_the_place_before_the_player_asks() {
     assert!(is_made(700 * MIB, &data));
     let took = start.elapsed();
     assert!(took < Duration::from_millis(30), "it was there: {took:?}");
+}
+
+/// The picture over the seek bar may still be on its way when the user lets go.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_takes_nothing_from_a_player_that_was_just_sent_on() {
+    let size = 2000 * MIB;
+    let line = Conditions {
+        handshake: Duration::from_millis(40),
+        delay: Duration::from_millis(40),
+        per_connection: Some(800_000),
+        total: Some(2_200_000),
+        ..Conditions::default()
+    };
+    let origin = origin(size, line).await;
+    let session = open(&origin).await;
+    session.set_pace(Pace::new(500_000.0, 1.0));
+    // Three seconds of film, which the player takes in as soon as they are here.
+    // After that it asks for nothing until it has used them up.
+    let goal = 500 * MIB..500 * MIB + 12 * BLOCK;
+    let needs = Goal {
+        ranges: vec![goal.clone()],
+        pause: true,
+    };
+    session.go(goal.clone(), Some(needs));
+    let looks = 1000 * MIB;
+    let looking = tokio::spawn({
+        let session = session.clone();
+        async move {
+            for step in 0..6 {
+                let at = looks + step * 10 * MIB;
+                session.read_all(at..at + 100_000, Role::Lookup).await.unwrap();
+            }
+        }
+    });
+    let mut reader = session.read(goal.start..size, Role::Player);
+    while reader.pos() < goal.end {
+        reader.next().await.unwrap();
+    }
+    looking.await.unwrap();
+    let served: Vec<_> = origin.served().into_iter().filter_map(|request| request.range).collect();
+    let first = served.iter().position(|range| range.start >= looks).unwrap();
+    // The next four seconds were all asked for before that …
+    let next = goal.end..goal.end + 16 * BLOCK;
+    let ahead = served.iter().filter(|range| next.contains(&range.start));
+    let ahead: Vec<_> = ahead.collect();
+    let before = served[..first].iter().filter(|range| next.contains(&range.start));
+    assert_eq!(before.count(), ahead.len(), "{served:?}");
+    // … and no request for them was ended half-way to make room.
+    assert!(ahead.iter().all(|range| range.start.is_multiple_of(BLOCK)), "{ahead:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

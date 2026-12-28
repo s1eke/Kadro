@@ -31,6 +31,7 @@ use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
 use url::Url;
 
+use self::films::Wrapped;
 use crate::{
     browser::{Asking, DeviceVideos, FolderUse, UsualFolder, entry_of_file, known},
     core::core,
@@ -753,12 +754,16 @@ pub struct Stills {
     width: Option<u32>,
     /// In seconds.
     duration: Option<f64>,
+    /// What it reads, if not the video itself.
+    _wrapped: Option<Wrapped>,
 }
 
 impl Stills {
     /// Opens the video at `address`. Its pictures are `width` wide, or as
     /// large as the video when `None`.
     pub fn open(address: &str, width: Option<u32>) -> Result<Self, NoStill> {
+        let wrapped = Wrapped::of(address);
+        let address = &wrapped.as_ref().map_or(address.to_owned(), |film| film.look.clone());
         let opened = with_env(|env| {
             let class = "android/media/MediaMetadataRetriever";
             let retriever = env.new_object(class, "()V", &[])?;
@@ -767,6 +772,7 @@ impl Stills {
                 retriever: env.new_global_ref(&retriever)?,
                 width,
                 duration: None,
+                _wrapped: wrapped,
             };
             if address.starts_with("http") {
                 let address = env.new_string(address)?;

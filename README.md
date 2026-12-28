@@ -83,6 +83,10 @@ AV1 用处理器解码的部分编在 Kadro 里，不用另装。
 
 其他系统上由系统的播放器决定：`AVPlayer` 不认 MKV、WebM 和 AVI；Android 的 `MediaPlayer` 不认 AVI、WMV 和 MPEG-2，多数手机也没有 DTS 和 AC-3。遇到放不了的，Kadro 会说出缺的是哪一种格式。只缺声音或只缺画面时，剩下的照样放。
 
+TS（`.ts`、`.m2ts`，录下来的电视和蓝光）在 Android 上多一道工序。系统的播放器在 TS 里往后跳，要把中间的部分全部读一遍，里面的 H.265 它也不认。所以 Kadro 边读边把 TS 换成 MKV 的封装再交给它，画面和声音原样不动，也不占额外的空间。AC-3 和 DTS 的声音换不过去：片子里还有 AAC、MP3 或 MP2 时只带上这些；只有 AC-3 或 DTS、而手机又能解码时，就把 TS 原样交给系统，往后跳会慢。
+
+没有索引的 MKV（例如没录完就断掉的）在 Android 上要等系统读完整个文件才开始放。
+
 字幕不依赖系统。外挂的认 SRT、ASS、SSA、WebVTT、SAMI、MicroDVD 和 LRC，自动识别编码；影片自带的认 SRT、ASS、WebVTT、MP4 的文字字幕和蓝光的 PGS。
 
 ## 构建

@@ -1,11 +1,20 @@
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+use kadro_origin::{Conditions, Files, Origin};
 use tempfile::{TempDir, tempdir};
 
 use super::*;
-use crate::index::ts::{
-    packets::tests::{packets, unit},
-    pictures::tests::marked,
-    sounds::tests::adts,
-    tables::tests::{of_programs, of_streams},
+use crate::{
+    Access, Config, Http, HttpFile, StreamFile, Streams,
+    index::ts::{
+        packets::tests::{packets, unit},
+        pictures::tests::marked,
+        sounds::tests::adts,
+        tables::tests::{of_programs, of_streams},
+    },
 };
 
 /// Ticks of a picture: there are 25 in a second.
@@ -42,6 +51,8 @@ struct Recipe {
     begins: u64,
     /// Bytes in front of each packet.
     before: usize,
+    /// How much later than the picture the sound of a moment comes, in ticks.
+    late: u64,
 }
 
 impl Default for Recipe {
@@ -53,6 +64,7 @@ impl Default for Recipe {
             sounds: 1,
             begins: 126_000,
             before: 0,
+            late: 0,
         }
     }
 }
@@ -114,7 +126,11 @@ impl Recipe {
             let mut stream = Vec::new();
             let mut starts = Vec::new();
             for number in 0..self.seconds * 90_000 / FRAME {
-                let data = filler(number ^ (sound as u64 + 7) << 32, 60 + number as usize % 90);
+                let mut data = filler(number ^ (sound as u64 + 7) << 32, 60 + number as usize % 90);
+                if number % 3 == 0 {
+                    // It looks like the beginning of a frame of 8 KB.
+                    data[20..27].copy_from_slice(&[0xff, 0xf1, 0x50, 0x83, 0xff, 0xff, 0xfc]);
+                }
                 starts.push(stream.len());
                 stream.extend(adts(&data));
                 blocks.push((sound as u64 + 2, ms(number * FRAME), true, data));
@@ -133,7 +149,7 @@ impl Recipe {
                 let piece = packets(0x101 + sound as u16, &unit(0xc0 + sound as u8, time, &stream[at..end]));
                 // It is written once all of it is there.
                 let last = starts.partition_point(|start| *start < end) as u64;
-                parts.push((last * FRAME, piece));
+                parts.push((last * FRAME + self.late, piece));
                 (at, size) = (end, 500 + size * 7 % 900);
             }
             sounds.push(blocks);
@@ -161,8 +177,12 @@ impl Recipe {
 }
 
 impl Made {
+    fn path(&self) -> PathBuf {
+        self.dir.path().join("film.ts")
+    }
+
     fn place(&self) -> Place {
-        Place::File(self.dir.path().join("film.ts"))
+        Place::File(Arc::new(File::open(self.path()).unwrap()))
     }
 
     async fn open(&self) -> Arc<Remux> {
@@ -212,7 +232,8 @@ fn value(data: &[u8]) -> u64 {
     data.iter().fold(0, |number, byte| number << 8 | u64::from(*byte))
 }
 
-/// The moments in the index of the file, with their places.
+/// The moments in the index of the file, with their places. It is where the list
+/// of the parts says.
 async fn cues(player: &mut Player) -> Vec<(i64, u64)> {
     assert_eq!(player.element().await.0, 0x1a45_dfa3);
     player.pos = 0;
@@ -222,12 +243,27 @@ async fn cues(player: &mut Player) -> Vec<(i64, u64)> {
     assert_eq!(id, 0x1853_8067);
     let segment = player.pos;
     assert_eq!(segment + len, player.reader.size());
-    let mut cues = Vec::new();
+    let (mut parts, mut told, mut cues) = (Vec::new(), Vec::new(), Vec::new());
     loop {
+        let begins = player.pos;
         let (id, len) = player.element().await;
         let end = player.pos + len;
         if id == 0x1f43_b675 {
+            assert_eq!(told, parts);
             return cues;
+        }
+        if id == 0x114d_9b74 {
+            assert_eq!(begins, segment);
+            while player.pos < end {
+                let (id, len) = player.element().await;
+                assert_eq!((id, len), (0x4dbb, 18));
+                // The id of the part, then its place.
+                let entry = player.bytes(18).await;
+                assert_eq!((&entry[..3], &entry[7..10]), (&[0x53, 0xab, 0x84][..], &[0x53, 0xac, 0x88][..]));
+                told.push((value(&entry[3..7]), segment + value(&entry[10..])));
+            }
+        } else if id != 0xec {
+            parts.push((id, begins));
         }
         if id == 0x1c53_bb6b {
             while player.pos < end {
@@ -247,8 +283,13 @@ async fn cues(player: &mut Player) -> Vec<(i64, u64)> {
 
 /// All blocks from a place on, up to the end of the file.
 async fn blocks(player: &mut Player, pos: u64) -> Vec<Block> {
+    blocks_until(player, pos, i64::MAX).await
+}
+
+/// The same up to the first one that is shown or heard at `until`.
+async fn blocks_until(player: &mut Player, pos: u64, until: i64) -> Vec<Block> {
     player.pos = pos;
-    let mut blocks = Vec::new();
+    let mut blocks: Vec<Block> = Vec::new();
     while player.pos < player.reader.size() {
         let (id, len) = player.element().await;
         let end = player.pos + len;
@@ -266,7 +307,11 @@ async fn blocks(player: &mut Player, pos: u64) -> Vec<Block> {
                     let block = player.bytes(len as usize).await;
                     let after = i16::from_be_bytes([block[1], block[2]]);
                     let track = u64::from(block[0] & 0x7f);
-                    blocks.push((track, base + i64::from(after), block[3] & 0x80 != 0, block[4..].to_vec()));
+                    let time = base + i64::from(after);
+                    if time >= until {
+                        return blocks;
+                    }
+                    blocks.push((track, time, block[3] & 0x80 != 0, block[4..].to_vec()));
                 }
                 0xec => player.pos += len,
                 _ => panic!("{id:x} in a cluster"),
@@ -292,9 +337,9 @@ fn compare(found: &[Block], expected: (Vec<Block>, Vec<Vec<Block>>), what: &str)
     }
 }
 
-fn player(film: &Arc<Remux>) -> Player {
+fn player(film: &Arc<Remux>, role: Role) -> Player {
     Player {
-        reader: film.read(Role::Player).unwrap(),
+        reader: film.read(role).unwrap(),
         pos: 0,
     }
 }
@@ -310,7 +355,7 @@ fn keyframe(made: &Made, moment: i64, every: i64) -> i64 {
 async fn check(recipe: Recipe, what: &str) {
     let made = recipe.make();
     let film = made.open().await;
-    let mut player = player(&film);
+    let mut player = player(&film, Role::Player);
     let cues = cues(&mut player).await;
     assert_eq!(cues.len() as u64, recipe.seconds * 1000 / film.every as u64);
     let step = (cues.len() / 13).max(1);
@@ -354,6 +399,29 @@ async fn leads_from_every_moment_to_the_end() {
         ..Recipe::default()
     };
     check(uneven, "uneven").await;
+}
+
+/// Whoever looks for pictures goes through the beginning first.
+#[tokio::test]
+async fn shows_little_of_the_beginning_to_one_who_looks() {
+    let made = Recipe::default().make();
+    let film = made.open().await;
+    let mut player = player(&film, Role::Lookup);
+    let cues = cues(&mut player).await;
+    let found = blocks(&mut player, cues[0].1).await;
+    let (pictures, sounds) = made.from(0);
+    for (track, all) in [(1, &pictures), (2, &sounds[0])] {
+        let shown: Vec<_> = found.iter().filter(|block| block.0 == track).collect();
+        assert!(shown.iter().zip(all).all(|(shown, block)| *shown == block));
+        let until = shown.iter().map(|block| block.1).max().unwrap();
+        assert!((900..1200).contains(&until), "{until} of {track}");
+    }
+    // All other moments are as they are for a player.
+    for moment in [1, 41, 119] {
+        let from = keyframe(&made, cues[moment].0, film.every);
+        let found = blocks(&mut player, cues[moment].1).await;
+        compare(&found, made.from(from), &format!("a look at {moment}"));
+    }
 }
 
 /// Numbers that have nothing to do with one another.
@@ -418,7 +486,7 @@ async fn makes_do_with_a_damaged_film() {
         ..Recipe::default()
     };
     let made = recipe.make();
-    let path = made.dir.path().join("film.ts");
+    let path = made.path();
     let whole = std::fs::read(&path).unwrap();
     let mut opened = 0;
     for seed in 0..60 {
@@ -444,7 +512,7 @@ async fn makes_do_with_a_damaged_film() {
             continue;
         };
         opened += 1;
-        let mut player = player(&film);
+        let mut player = player(&film, Role::Player);
         let cues = cues(&mut player).await;
         for _ in 0..3 {
             let (_, pos) = cues[noise.below(cues.len() as u64) as usize];
@@ -466,20 +534,19 @@ async fn tells_where_a_player_begins() {
     let guess = index.point(17.3);
     assert!((14.0..17.3).contains(&guess.time), "{guess:?}");
 
-    film.find(17.3).await.unwrap();
+    film.find(17.3, Role::Index).await.unwrap();
     let index = film.index();
     assert!(index.knows(17.3) && index.knows(16.1) && !index.knows(20.0));
     assert_eq!(index.point(17.3).time, 16.0);
     // The place is that of the keyframe.
-    let Place::File(path) = made.place() else { panic!() };
-    let file = std::fs::read(path).unwrap();
+    let file = std::fs::read(made.path()).unwrap();
     let place = index.point(17.3).pos as usize;
     let packet = &file[place..place + 188];
     assert_eq!((packet[0], packet[1] & 0x5f, packet[2]), (0x47, 0x41, 0));
     assert!(packet.windows(4).any(|bytes| bytes == [0, 0, 1, 0xe0]));
     assert!((index.time_at(place as u64) - 16.0).abs() < 0.5);
     // A little before a keyframe it begins with that.
-    film.find(19.9).await.unwrap();
+    film.find(19.9, Role::Index).await.unwrap();
     assert_eq!(film.index().point(19.9).time, 18.0);
     let recipe = Recipe {
         group: 53,
@@ -487,8 +554,113 @@ async fn tells_where_a_player_begins() {
     };
     let made = recipe.make();
     let film = made.open().await;
-    film.find(19.05).await.unwrap();
+    film.find(19.05, Role::Index).await.unwrap();
     assert_eq!(film.index().point(19.05).time, 19.08);
+}
+
+/// Television sends the sound of a moment long after its picture.
+#[tokio::test]
+async fn knows_how_far_the_sound_is_behind() {
+    for late in [0, 27_000, 90_000] {
+        let recipe = Recipe {
+            late,
+            ..Recipe::default()
+        };
+        let made = recipe.make();
+        let film = made.open().await;
+        let mut player = player(&film, Role::Player);
+        let cues = cues(&mut player).await;
+        blocks_until(&mut player, cues[0].1, 12_000).await;
+        // Where its sound is complete up to a time, in milliseconds.
+        let file = std::fs::read(made.path()).unwrap();
+        let mut packets = Packets::new(film.film.layout, 0);
+        packets.feed(&file);
+        let mut sound = Vec::new();
+        while let Some(packet) = packets.next() {
+            if packet.stream == 0x101 && packet.begins {
+                sound.push((film.time_of(Unit::new(&packet).unwrap().time().unwrap()), packet.pos));
+            }
+        }
+        let index = film.index();
+        for time in [1.0, 2.5, 4.0, 7.7] {
+            let needed = index.stretch(time, 2.0);
+            let at = sound.partition_point(|(from, _)| *from as f64 <= (time + 2.0) * 1000.0);
+            assert!(needed.end + 6000 > sound[at].1, "{late}: {needed:?} not up to {:?}", sound[at]);
+            // And not much more than that.
+            let more = needed.end.saturating_sub(sound[at].1);
+            assert!(more < 60_000, "{late}: {needed:?} up to {:?}", sound[at]);
+        }
+    }
+}
+
+/// The end of the film is where the seek bar ends: a player is sent there, too.
+#[tokio::test]
+async fn begins_with_the_last_keyframe_behind_the_end() {
+    let film = Recipe::default().make().open().await;
+    for time in [30.0, 1e9] {
+        let guess = film.index().point(time);
+        assert!((24.0..30.0).contains(&guess.time), "{guess:?}");
+    }
+    film.find(1e9, Role::Index).await.unwrap();
+    for time in [29.9, 30.0, 1e9] {
+        assert!(film.index().knows(time));
+        assert_eq!(film.index().point(time).time, 28.0);
+    }
+}
+
+/// A film of `seconds` with a sound, about 250 KB a second.
+fn usual(seconds: u64) -> Made {
+    let recipe = Recipe {
+        seconds,
+        picture: |number| 6000 + number as usize * 37 % 5000 + if number % 50 == 0 { 40_000 } else { 0 },
+        ..Recipe::default()
+    };
+    recipe.make()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn goes_over_the_network_to_where_it_is_sent() {
+    let made = usual(120);
+    let line = Conditions {
+        delay: Duration::from_millis(50),
+        total: Some(1_500_000),
+        ..Conditions::default()
+    };
+    let origin = Origin::start(Files::Folder(made.dir.path().to_owned()), line).await;
+    let streams = Streams::start(None, 0).await.unwrap();
+    let url = origin.url("/film.ts").parse().unwrap();
+    let file = HttpFile::new(Http::new().unwrap(), url, Access::default()).unwrap();
+    let id = streams.open(file, None, Config::default()).await.unwrap().id;
+    assert!(streams.remux(id, |film| film.sounds().all(|sound| sound == ("AAC", true))).await);
+    let Some(StreamFile::Remuxed(reader)) = streams.descriptor(id, Role::Player) else {
+        panic!("it has no other wrapping");
+    };
+    let mut player = Player { reader: *reader, pos: 0 };
+    let cues = cues(&mut player).await;
+
+    // To where it is sent, and the keyframe it begins with there.
+    for (sent, from) in [(81.3, 80_000), (31.0, 30_000), (119.0, 118_000), (120.0, 118_000), (57.9, 56_000)] {
+        let (before, begun) = (origin.sent(), Instant::now());
+        streams.go(id, sent, 1.0);
+        let (_, pos) = cues.iter().rfind(|(time, _)| *time as f64 <= sent * 1000.0).unwrap();
+        // It plays up to there.
+        let until = (sent * 1000.0) as i64 + 500;
+        let found = blocks_until(&mut player, *pos, until).await;
+        let (took, len) = (begun.elapsed(), origin.sent() - before);
+        let (pictures, sounds) = made.from(from);
+        for (track, all) in [(1, &pictures), (2, &sounds[0])] {
+            let of: Vec<_> = found.iter().filter(|block| block.0 == track).collect();
+            assert!(of.iter().zip(all).all(|(found, block)| *found == block), "to {sent}: {track}");
+            let last = of.last().expect("something").1;
+            assert!(last > until.min(119_900) - 400, "to {sent}: {track} up to {last}");
+        }
+        // Two seconds of film take 0.3 s on this line, and looking for them a
+        // little more.
+        assert!(took < Duration::from_millis(1800), "to {sent}: {took:?}");
+        assert!(len < 2_500_000, "to {sent}: {len} bytes");
+        assert!(streams.landing(id, sent, 0.0) == sent && streams.progress(id, sent).is_some());
+    }
+    streams.close(id);
 }
 
 #[tokio::test]
@@ -497,7 +669,7 @@ async fn leaves_other_films_as_they_are() {
     let file = |name: &str, data: &[u8]| {
         let path = dir.path().join(name);
         std::fs::write(&path, data).unwrap();
-        Place::File(path)
+        Place::File(Arc::new(File::open(path).unwrap()))
     };
     // Something else, nothing, and one without pictures.
     assert!(Remux::open(file("film.mkv", b"\x1a\x45\xdf\xa3 and more")).await.unwrap().is_none());
@@ -505,5 +677,4 @@ async fn leaves_other_films_as_they_are() {
     let tables = [packets(0, &of_programs(&[0x1000])), packets(0x1000, &of_streams(b"", &[(0x0f, 0x101, b"")]))].concat();
     let sound = packets(0x101, &unit(0xc0, 9000, &adts(&[1; 300]).repeat(9)));
     assert!(Remux::open(file("radio.ts", &[tables, sound].concat())).await.unwrap().is_none());
-    assert!(Remux::open(Place::File(dir.path().join("missing.ts"))).await.is_err());
 }

@@ -2,11 +2,12 @@
 
 use std::{
     collections::{HashMap, hash_map::Entry},
+    fs::File,
     io,
     ops::Range,
     path::PathBuf,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
     },
     time::Duration,
@@ -15,6 +16,7 @@ use std::{
 use tokio::{
     runtime::Handle,
     sync::{SetOnce, watch},
+    task::AbortHandle,
     time::{sleep, timeout},
 };
 
@@ -23,8 +25,9 @@ use crate::{
     Session,
     descriptor::{BEYOND, start},
     index::texts::{Reading, Said, Subtitle},
+    remux::{self, Place, Remux},
     server::{Address, Server},
-    source::{FileInfo, RemoteFile},
+    source::RemoteFile,
 };
 
 /// The seconds after the place aimed at that are fetched with it: enough for
@@ -65,6 +68,13 @@ pub struct Streams {
 struct Stream {
     address: Option<Address>,
     session: Option<Session>,
+    /// The film in another wrapping, if a player that takes files gets it in
+    /// one.
+    film: OnceLock<Arc<Remux>>,
+    /// What looks for the place the user aims at in that, and what sees to it
+    /// that the player goes on where it was sent.
+    looking: Mutex<Option<AbortHandle>>,
+    going: Mutex<Option<AbortHandle>>,
     /// How often the player was sent somewhere.
     turns: AtomicU32,
     /// The player has it open: it told where it is.
@@ -79,6 +89,30 @@ struct Stream {
     even: Mutex<Option<Index>>,
     /// The subtitles inside it that were asked for, by their number.
     readings: tokio::sync::Mutex<HashMap<u32, Reading>>,
+}
+
+/// A stream as a file: as it is, or in another wrapping.
+pub enum StreamFile {
+    Plain(Box<Descriptor>),
+    Remuxed(Box<remux::Reader>),
+}
+
+impl StreamFile {
+    pub fn size(&self) -> u64 {
+        match self {
+            StreamFile::Plain(file) => file.size(),
+            StreamFile::Remuxed(file) => file.size(),
+        }
+    }
+
+    /// Fills `into` with the bytes from `pos` on, as soon as they are here.
+    /// Tells how many: fewer only at the end of the file.
+    pub async fn read(&mut self, pos: u64, into: &mut [u8]) -> Result<usize> {
+        match self {
+            StreamFile::Plain(file) => file.read(pos, into).await,
+            StreamFile::Remuxed(file) => file.read(pos, into).await,
+        }
+    }
 }
 
 /// A stream ready to be played.
@@ -175,49 +209,69 @@ impl Streams {
         if kind.starts_with("text/html") {
             return Err(Error::NotMedia);
         }
+        let ready = |id, url, cached| Ready {
+            id,
+            url,
+            name,
+            size: info.size,
+            cached,
+        };
         if is_playlist(&shown, kind) {
             // Its segments have addresses of their own.
-            return Ok(self.add(None, None, direct, name, &info));
+            return Ok(ready(self.add(None, None), direct, false));
         }
         Ok(match opening {
             Opening::Seekable(session) => {
                 let address = self.server.serve(session.clone(), &shown);
                 let url = address.url.clone();
-                let ready = self.add(Some(address), Some(session), url, name, &info);
-                self.read_contents(ready.id);
-                ready
+                let id = self.add(Some(address), Some(session));
+                self.read_contents(id);
+                ready(id, url, true)
             }
             Opening::Sequential(info) => {
                 let address = self.server.serve_sequential(file, &info, &shown);
                 let url = address.url.clone();
-                self.add(Some(address), None, url, name, &info)
+                ready(self.add(Some(address), None), url, false)
             }
         })
     }
 
-    fn add(
-        &self,
-        address: Option<Address>,
-        session: Option<Session>,
-        url: String,
-        name: Option<String>,
-        info: &FileInfo,
-    ) -> Ready {
+    /// Gives a stream another wrapping, where it is one that a player that takes
+    /// files does not get along with ([`remux`](crate::remux)), and it `suits`:
+    /// not every sound in it may come along. Whether it has one now.
+    pub async fn remux(&self, id: u32, suits: impl FnOnce(&Remux) -> bool) -> bool {
+        let Some(stream) = self.stream(id) else {
+            return false;
+        };
+        let Some(session) = &stream.session else {
+            return false;
+        };
+        let film = open_remux(Place::Stream(session.clone()), suits).await;
+        film.is_some_and(|film| stream.film.set(film).is_ok())
+    }
+
+    /// The same for a file on this device. It is only there to be read as a
+    /// file, see [`descriptor`](Self::descriptor), until it is closed.
+    pub async fn remux_file(&self, file: File, suits: impl FnOnce(&Remux) -> bool) -> Option<u32> {
+        let film = open_remux(Place::File(Arc::new(file)), suits).await?;
+        let id = self.add(None, None);
+        let stream = self.stream(id)?;
+        stream.film.set(film).is_ok().then_some(id)
+    }
+
+    /// Gives a stream its number.
+    fn add(&self, address: Option<Address>, session: Option<Session>) -> u32 {
         let id = {
             let mut next = self.next.lock().unwrap();
             *next += 1;
             *next - 1
         };
-        let ready = Ready {
-            id,
-            url,
-            name,
-            size: info.size,
-            cached: session.is_some(),
-        };
         let stream = Stream {
             address,
             session,
+            film: OnceLock::new(),
+            looking: Mutex::default(),
+            going: Mutex::default(),
             turns: AtomicU32::new(0),
             begun: AtomicBool::new(false),
             rate: Mutex::new(1.0),
@@ -227,7 +281,7 @@ impl Streams {
             readings: Default::default(),
         };
         self.open.lock().unwrap().insert(id, Arc::new(stream));
-        ready
+        id
     }
 
     /// Reads what the file says of itself next to the player, who needs the
@@ -263,15 +317,18 @@ impl Streams {
         let Some(session) = &stream.session else {
             return;
         };
-        stream.begun.store(true, Ordering::Relaxed);
+        // It tells of itself as soon as it has opened the file, on its way still.
+        if !session.awaits() {
+            stream.begun.store(true, Ordering::Relaxed);
+        }
         stream.lasts(playing.duration);
         *stream.rate.lock().unwrap() = playing.rate.max(SLOWEST);
         if let Some(pace) = stream.with_index(|index| stream.pace(index, playing.time)) {
             session.set_pace(pace);
         }
         // A guess would be worse than what it reads.
-        if let Some(index) = stream.exact() {
-            session.is_at(index.point(playing.time).pos);
+        if let Some(place) = stream.exact().and_then(|index| index.whereabouts(playing.time)) {
+            session.is_at(place);
         }
     }
 
@@ -289,9 +346,33 @@ impl Streams {
         let Some(stream) = self.stream(id) else {
             return;
         };
-        if let Some(session) = &stream.session {
-            session.aim(time.and_then(|time| stream.needed_at(time, AIM)));
+        let Some(session) = stream.session.clone() else {
+            return;
+        };
+        session.aim(time.and_then(|time| stream.needed_at(time, AIM)));
+        let Some(film) = stream.film.get().cloned() else {
+            return;
+        };
+        // That was only about the place.
+        let mut looking = stream.looking.lock().unwrap();
+        if let Some(before) = looking.take() {
+            before.abort();
         }
+        let Some(time) = time.filter(|time| !film.index().knows(*time)) else {
+            return;
+        };
+        let turn = stream.turns.load(Ordering::Relaxed);
+        let looks = self.runtime.spawn({
+            let stream = stream.clone();
+            async move {
+                let found = film.find(time, Role::Lookup).await.is_ok();
+                // They may have let go meanwhile.
+                if found && stream.turns.load(Ordering::Relaxed) == turn {
+                    session.aim(stream.needed_at(time, AIM));
+                }
+            }
+        });
+        *looking = Some(looks.abort_handle());
     }
 
     /// The file plays for `duration` seconds, as far as is known: it may not
@@ -315,12 +396,34 @@ impl Streams {
         let Some(session) = stream.session.clone() else {
             return;
         };
-        self.runtime.spawn(async move {
+        let going = stream.clone();
+        let task = self.runtime.spawn(async move {
             let still = || stream.turns.load(Ordering::Relaxed) == turn;
             if stream.contents.get().is_none() {
                 // Only its index tells where in the file it goes.
                 stream.contents.wait().await;
                 if still() {
+                    stream.go(time);
+                }
+            }
+            if let Some(film) = stream.film.get()
+                && !film.index().knows(time)
+            {
+                // It has none, and the player finds the place as it reads. About
+                // where that is shows earlier, and with it most of what is needed
+                // there. What tells the keyframe is asked for before the rest.
+                let about = film.approach(time, Role::Index).await.is_ok() && film.index().nears(time);
+                let go = async {
+                    if about && still() {
+                        stream.go(time);
+                    }
+                };
+                let (found, ()) = tokio::join!(biased; film.find(time, Role::Index), go);
+                if let Err(error) = found {
+                    log::debug!("the place was not found: {error}");
+                }
+                // Who has begun by then is not to be held up again.
+                if still() && (!about || session.awaits()) {
                     stream.go(time);
                 }
             }
@@ -330,13 +433,22 @@ impl Streams {
             // How much it needs depends on the line, which shows what it can
             // do in the meantime.
             session.known().await;
+            let mut awaited: Option<Goal> = None;
             while still() && session.awaits() {
-                if let Some(goal) = stream.goal(time) {
-                    session.revise(goal);
+                if let Some(goal) = stream.goal(time)
+                    && awaited.as_ref().is_none_or(|awaited| goal.matters(awaited))
+                {
+                    session.revise(goal.clone());
+                    awaited = Some(goal);
                 }
                 sleep(JUDGED_EVERY).await;
             }
         });
+        // What is looked for at the place before comes to nothing.
+        let before = going.going.lock().unwrap().replace(task.abort_handle());
+        if let Some(before) = before {
+            before.abort();
+        }
     }
 
     /// Where to go when the user drags to `time`, if up to `slack` seconds
@@ -350,6 +462,9 @@ impl Streams {
         let landing = || {
             let stream = self.stream(id)?;
             let (session, index) = stream.session.as_ref().zip(stream.exact())?;
+            if !index.knows(time) {
+                return None;
+            }
             let nearest = index.nearest(time).time + EDGE;
             let way = index.stretch(time, 0.0);
             let worth = (nearest - time).abs() <= slack && session.takes(way)? > SHORT;
@@ -365,13 +480,19 @@ impl Streams {
         let Some(stream) = self.stream(id) else {
             return time;
         };
-        let _ = timeout(INDEX_FOR, stream.contents.wait()).await;
+        let _ = timeout(INDEX_FOR, async {
+            stream.contents.wait().await;
+            if let Some(film) = stream.film.get() {
+                let _ = film.find(time, Role::Index).await;
+            }
+        })
+        .await;
         let Some((session, index)) = stream.session.as_ref().zip(stream.exact()) else {
             return time;
         };
         let before = index.point(time).time + EDGE;
         let far = session.may_take(index.stretch(time, 0.0)) > SHORT;
-        match far && index.is_exact() && before < time && time - before <= AGAIN {
+        match far && index.knows(time) && before < time && time - before <= AGAIN {
             true => before,
             false => time,
         }
@@ -392,9 +513,13 @@ impl Streams {
 
     /// The stream as a file, if it can be read in any order: for the player,
     /// or for taking pictures out of it next to that.
-    pub fn descriptor(&self, id: u32, role: Role) -> Option<Descriptor> {
-        let session = self.stream(id)?.session.clone()?;
-        Some(Descriptor::new(session, role))
+    pub fn descriptor(&self, id: u32, role: Role) -> Option<StreamFile> {
+        let stream = self.stream(id)?;
+        if let Some(film) = stream.film.get() {
+            return film.read(role).ok().map(Box::new).map(StreamFile::Remuxed);
+        }
+        let session = stream.session.clone()?;
+        Some(StreamFile::Plain(Box::new(Descriptor::new(session, role))))
     }
 
     pub fn progress(&self, id: u32, time: f64) -> Option<Progress> {
@@ -466,10 +591,24 @@ impl Streams {
     }
 }
 
+/// Opens a film for another wrapping, if it needs one that `suits`.
+async fn open_remux(place: Place, suits: impl FnOnce(&Remux) -> bool) -> Option<Arc<Remux>> {
+    match Remux::open(place).await {
+        Ok(film) => film.filter(suits).map(Arc::new),
+        Err(error) => {
+            log::debug!("no other wrapping: {error}");
+            None
+        }
+    }
+}
+
 impl Stream {
-    /// The index the file itself has.
-    fn exact(&self) -> Option<&Index> {
-        self.contents.get()?.index.as_ref()
+    /// The index the file itself has, or what was found out where it has none.
+    fn exact(&self) -> Option<Arc<Index>> {
+        match self.film.get() {
+            Some(film) => Some(film.index()),
+            None => self.contents.get()?.index.clone(),
+        }
     }
 
     fn lasts(&self, duration: f64) {
@@ -507,7 +646,10 @@ impl Stream {
     /// it has shown itself so far.
     fn goal(&self, time: f64) -> Option<Goal> {
         let (session, index) = self.session.as_ref().zip(self.exact())?;
-        let mut pace = self.pace(index, time);
+        if self.film.get().is_some() && !index.nears(time) {
+            return None;
+        }
+        let mut pace = self.pace(&index, time);
         // What comes in the next seconds is all that matters here.
         pace.bitrate = index.bitrate(time, pace.appetite.soon());
         let start = start(session, pace);
@@ -517,13 +659,11 @@ impl Stream {
         let far = time - index.point(time).time > CLOSE;
         let needed = index.stretch(time, start.film);
         let needed = needed.start..needed.end + BEYOND;
-        let mut ranges = vec![needed];
-        if !self.begun.load(Ordering::Relaxed) {
-            // While it opens the file it takes in the beginning, wherever it
-            // is sent, and the system reads far ahead of it.
-            let first = index.stretch(0.0, pace.appetite.first());
-            ranges.insert(0, first.start..first.end + 5 * BEYOND);
-        }
+        // While it opens the file it takes in the beginning, wherever it is sent.
+        let first = index.stretch(0.0, pace.appetite.opens());
+        let opens = !self.begun.load(Ordering::Relaxed) && needed.start > first.start;
+        let first = opens.then(|| first.start..first.end + 2 * BEYOND);
+        let ranges = first.into_iter().chain([needed]).collect();
         Some(Goal {
             ranges,
             pause: far || start.pause,
@@ -538,7 +678,7 @@ impl Stream {
 
     fn with_index<T>(&self, f: impl FnOnce(&Index) -> T) -> Option<T> {
         match self.exact() {
-            Some(index) => Some(f(index)),
+            Some(index) => Some(f(&index)),
             None => self.even.lock().unwrap().as_ref().map(f),
         }
     }

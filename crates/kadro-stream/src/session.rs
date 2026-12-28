@@ -28,7 +28,7 @@ use crate::{
     descriptor::{Appetite, BEYOND},
     disk::{Disk, FileKey},
     line::{Line, SPEED_OVER},
-    plan::{self, BLOCK, Link, Need, Window},
+    plan::{self, BLOCK, Link, Need, Stock, Window},
     source::{FileInfo, Opened, RemoteFile},
 };
 
@@ -133,7 +133,7 @@ struct State {
     unkept: bool,
     readers: BTreeMap<u64, Cursor>,
     left: Vec<(u64, Instant)>,
-    aim: Option<(Range<u64>, Instant)>,
+    aim: Option<Aim>,
     /// Where the player was last sent, and until when it may be on its way
     /// there. `None` once it reads there.
     heading: Option<Range<u64>>,
@@ -147,7 +147,8 @@ struct State {
     /// goal was reached.
     goal: Option<Goal>,
     reached: Option<Instant>,
-    /// Nobody watches any more: players get nothing.
+    /// Nobody watches any more: players get nothing, nor does what looks for
+    /// something on their behalf.
     let_go: bool,
     jobs: Vec<Job>,
     next_id: u64,
@@ -159,6 +160,15 @@ struct State {
     line: Line,
     trouble: Option<Trouble>,
     closed: Option<Error>,
+}
+
+/// Where the player goes next.
+struct Aim {
+    range: Range<u64>,
+    until: Instant,
+    /// The user holds the seek bar there, and may still let go elsewhere. If not,
+    /// the player was sent there.
+    held: bool,
 }
 
 enum Block {
@@ -233,6 +243,17 @@ pub struct Goal {
     /// It had better pause until then, see [`Session::held`]: it would not
     /// wait for it by itself.
     pub pause: bool,
+}
+
+impl Goal {
+    /// Whether it is less than another one, or a good deal more. What a line
+    /// shows of itself goes up and down, and what is needed on it with that:
+    /// nobody is to wait longer for this alone.
+    pub(crate) fn matters(&self, other: &Goal) -> bool {
+        let len = |goal: &Goal| goal.ranges.last().map_or(0, |range| range.end - range.start);
+        let (new, old) = (len(self), len(other));
+        new < old || new > old + old / 4
+    }
 }
 
 /// Who reads.
@@ -355,7 +376,11 @@ impl Session {
             readers: BTreeMap::new(),
             left: Vec::new(),
             // Every player begins there.
-            aim: Some((0..FIRST.min(size), asked + AIM_FOR)),
+            aim: Some(Aim {
+                range: 0..FIRST.min(size),
+                until: asked + AIM_FOR,
+                held: false,
+            }),
             heading: None,
             bound: None,
             at: None,
@@ -541,9 +566,11 @@ impl Session {
     /// bar go, while they still hold it. `None` when they changed their mind.
     pub fn aim(&self, range: Option<Range<u64>>) {
         let mut state = self.0.lock();
-        state.aim = range
-            .filter(|range| range.start < self.0.size)
-            .map(|range| (range, Instant::now() + AIM_FOR));
+        state.aim = range.filter(|range| range.start < self.0.size).map(|range| Aim {
+            range,
+            until: Instant::now() + AIM_FOR,
+            held: true,
+        });
         self.0.pump(&mut state);
     }
 
@@ -562,7 +589,11 @@ impl Session {
         state.heading = Some(range.clone());
         state.bound = goal.is_some().then(|| now + BOUND_FOR);
         state.at = goal.is_some().then_some(range.start);
-        state.aim = Some((range, now + AIM_FOR));
+        state.aim = Some(Aim {
+            range,
+            until: now + AIM_FOR,
+            held: false,
+        });
         state.unsure = goal.is_none();
         // Whatever it needed before, it was at the place it leaves.
         state.goal = goal;
@@ -784,6 +815,16 @@ impl Reader {
         state.readers.get(&self.id).is_some_and(|cursor| cursor.leaving.is_some())
     }
 
+    /// Whether its player does not play on here: it leaves, or reads this on its
+    /// way to where it was sent.
+    pub fn is_passed(&self) -> bool {
+        let state = self.inner.lock();
+        state.readers.get(&self.id).is_some_and(|cursor| {
+            let arrives = || holds(&self.inner.arrival(&state), cursor.pos);
+            cursor.leaving.is_some() || state.bound.is_some() && !arrives()
+        })
+    }
+
     fn take(&mut self) -> Result<Option<Bytes>> {
         let inner = &self.inner;
         let mut state = inner.lock();
@@ -897,10 +938,8 @@ impl State {
             return Err(error.clone());
         }
         match (self.readers.get(&reader).map(|cursor| cursor.role), &self.trouble) {
-            (Some(Role::Player), _) => match self.let_go {
-                true => Err(Error::Closed),
-                false => Ok(()),
-            },
+            (Some(Role::Player | Role::Index), _) if self.let_go => Err(Error::Closed),
+            (Some(Role::Player), _) => Ok(()),
             // A picture is not worth waiting for as long as the film.
             (Some(role), Some(trouble)) if self.is_cut_off(role, patience) => {
                 Err(trouble.error.clone())
@@ -916,6 +955,17 @@ impl State {
         let taken = |cursor: &Cursor| cursor.taken(now) + 1.0;
         let players = self.readers.values().filter(|cursor| cursor.plays());
         (taken(cursor) / players.map(taken).sum::<f64>()).min(1.0)
+    }
+
+    /// What to fetch next.
+    fn next(&self, windows: &[Window]) -> Option<Window> {
+        let coming: Vec<_> = self.jobs.iter().map(|job| job.next..job.end).collect();
+        let stock = Stock {
+            have: &self.have,
+            busy: &self.busy,
+            coming: &coming,
+        };
+        plan::next(windows, &stock, &self.line.link)
     }
 
     /// Bytes a second the player uses up.
@@ -953,12 +1003,10 @@ impl Inner {
 
     fn windows(&self, state: &mut State, now: Instant) -> Vec<Window> {
         state.left.retain(|(_, until)| now < *until);
-        state.aim.take_if(|(_, until)| now >= *until);
+        state.aim.take_if(|aim| now >= aim.until);
         if let Some(until) = state.bound {
-            // It may arrive further on, see [`Session::is_at`].
-            let heading = state.heading.clone().unwrap_or_default();
-            let reach = heading.end.max(state.at.unwrap_or(0)) + self.read_ahead(state);
-            let there = |pos: u64| holds(&(heading.start..reach), pos);
+            let arrival = self.arrival(state);
+            let there = |pos: u64| holds(&arrival, pos);
             if state.readers.values().any(|cursor| cursor.plays() && there(cursor.pos)) {
                 // Wherever else it read on its way, it does not go on there.
                 state.depart(now, there);
@@ -1044,6 +1092,16 @@ impl Inner {
             want(Need::Soon, at, seconds(soon).max(8).min(ahead));
             want(Need::Ahead, at, ahead);
         }
+        let aim = state.aim.as_ref().map(|aim| {
+            let blocks = blocks_to(aim.range.end).saturating_sub(block_of(aim.range.start));
+            (aim.range.start, blocks.clamp(8, (memory / 4).max(8)))
+        });
+        // Who holds the seek bar looks at the picture over it. Once they let go,
+        // that comes after what the player needs there.
+        let held = state.aim.as_ref().is_some_and(|aim| aim.held);
+        if let Some((start, blocks)) = aim.filter(|_| !held) {
+            want(Need::Aim, start, blocks);
+        }
         let lookups = state.readers.values();
         for cursor in lookups.filter(|cursor| cursor.role == Role::Lookup) {
             let need = match cursor.waiting.is_some() && !starved {
@@ -1059,9 +1117,8 @@ impl Inner {
             let ahead = if read == 0 { 2 } else { read };
             want(need, cursor.pos, ahead.min(4));
         }
-        if let Some((range, _)) = &state.aim {
-            let blocks = blocks_to(range.end).saturating_sub(block_of(range.start));
-            want(Need::Aim, range.start, blocks.clamp(8, (memory / 4).max(8)));
+        if let Some((start, blocks)) = aim.filter(|_| held) {
+            want(Need::Aim, start, blocks);
         }
         for (pos, _) in &state.left {
             want(Need::Left, *pos, seconds(4.0).max(8).min(memory / 16));
@@ -1072,6 +1129,13 @@ impl Inner {
         }
         windows.sort_by_key(|window| window.need);
         windows
+    }
+
+    /// Where a player that was sent somewhere begins to read. That may be further
+    /// on, see [`Session::is_at`].
+    fn arrival(&self, state: &State) -> Range<u64> {
+        let heading = state.heading.clone().unwrap_or_default();
+        heading.start..heading.end.max(state.at.unwrap_or(0)) + self.read_ahead(state)
     }
 
     /// The blocks that come before all others, in this order: the index, then
@@ -1188,7 +1252,7 @@ impl Inner {
             let later = windows.partition_point(|window| window.need < Need::Ahead);
             windows = &windows[..later];
         }
-        while let Some(next) = plan::next(windows, &state.have, &state.busy, &state.line.link) {
+        while let Some(next) = state.next(windows) {
             if state.jobs.len() >= state.line.link.connections
                 && !self.make_way(state, windows, next.need)
             {
@@ -1200,7 +1264,7 @@ impl Inner {
 
     /// While the user holds the seek bar, one connection works for the place
     /// they hold it at, even if a player stands still for want of data: they
-    /// are about to take it there.
+    /// are about to take it there. The same goes for where it was sent.
     fn serve_aim(self: &Arc<Self>, state: &mut State, windows: &[Window]) {
         let Some(aim) = windows.iter().find(|window| window.need == Need::Aim) else {
             return;
@@ -1209,7 +1273,7 @@ impl Inner {
             return;
         }
         let aim = std::slice::from_ref(aim);
-        if let Some(next) = plan::next(aim, &state.have, &state.busy, &state.line.link) {
+        if let Some(next) = state.next(aim) {
             if state.jobs.len() >= state.line.link.connections {
                 self.end_least_pressing(state, windows, |_| true);
             }
@@ -1291,7 +1355,7 @@ impl Inner {
             let Some(own) = job.speed(now) else {
                 continue;
             };
-            let cut = start_of(first + plan::share(window, first, &state.line.link));
+            let cut = start_of(first) + state.line.link.stretch() as u64;
             let end = job.end.min(start_of(window.blocks.end));
             // The rest of it has to be worth another round trip.
             if end >= cut + state.line.link.catch_up(state.line.link.speed.max(own)) {
@@ -1689,7 +1753,7 @@ impl Inner {
             return;
         }
         // Where the player is or is about to be sent, nobody may be reading.
-        let aim = state.aim.iter().map(|(range, _)| range.start);
+        let aim = state.aim.iter().map(|aim| aim.range.start);
         let goal = state.goal.iter().flat_map(|goal| &goal.ranges);
         let goal = goal.map(|range| range.start);
         let places: Vec<u32> = state

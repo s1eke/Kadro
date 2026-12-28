@@ -47,7 +47,7 @@ pub use error::{Error, Result};
 pub use http::{Access, Http, HttpFile, parse_address};
 pub use index::{Contents, Index};
 pub use session::{Config, Goal, Opening, Pace, Role, Session, Status};
-pub use streams::{Playing, Progress, Ready, Streams};
+pub use streams::{Playing, Progress, Ready, StreamFile, Streams};
 pub use webdav::{Dav, Entry};
 
 /// Random bytes from the system, for tokens and nonces.

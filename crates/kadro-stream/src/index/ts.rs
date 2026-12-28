@@ -17,7 +17,7 @@ use futures_util::future::join3;
 use self::{
     packets::{Layout, Packet, Packets, Unit, ticks},
     pictures::{Setup, is_key},
-    sounds::{Frame, Next, frame},
+    sounds::{First, Frame, first_frame},
     tables::{Coding, Listed, PROGRAMS, Sort, Table},
 };
 use super::{
@@ -31,13 +31,14 @@ use crate::Result;
 pub const SECOND: f64 = 90_000.0;
 /// Read at once.
 const PIECE: u64 = 64 * 1024;
-/// How far to look for all there is in a stream.
+/// How far to look for all there is in a stream: as a rule, and at the most.
+const USUALLY: u64 = 512 * 1024;
 const BEGINNING: u64 = 12 * 1024 * 1024;
 /// How far to look for its last picture, at first and at the most.
-const END: u64 = 512 * 1024;
+const END: u64 = 256 * 1024;
 const FURTHEST: u64 = 16 * 1024 * 1024;
 /// How far to look for one in the middle.
-const MIDDLE: u64 = 256 * 1024;
+const MIDDLE: u64 = 128 * 1024;
 /// So many pictures tell how many there are in a second.
 const PICTURES: usize = 24;
 /// The time in which everything shows that there is, in seconds.
@@ -64,6 +65,8 @@ pub struct Film {
     pub rate: Option<f64>,
     /// How far its keyframes are apart, in seconds, as far as that shows.
     pub apart: f64,
+    /// The same of how far the sound of a moment lies behind its picture.
+    pub behind: f64,
     /// Where some moments are: the first keyframe, a picture in the middle, and
     /// the last one.
     pub marks: Vec<Point>,
@@ -78,6 +81,23 @@ pub struct Voice {
     pub language: Option<String>,
     /// What its packets are like.
     pub frame: Frame,
+}
+
+impl Voice {
+    /// What people call its format.
+    pub fn format(&self) -> &'static str {
+        format(self.coding, Some(&self.frame))
+    }
+}
+
+/// What people call the format of a stream, by one of its frames if it is one of
+/// sound.
+fn format(coding: Coding, frame: Option<&Frame>) -> &'static str {
+    match (coding, frame.map(|frame| frame.sort)) {
+        (Coding::Mpeg, Some(1)) => "MP1",
+        (Coding::Mpeg, Some(3)) => "MP3",
+        _ => coding.name(),
+    }
 }
 
 impl Film {
@@ -170,6 +190,7 @@ async fn look(source: &Source) -> Result<Option<(Vec<Track>, Option<Film>)>> {
         duration,
         rate,
         apart: beginning.apart(),
+        behind: beginning.behind as f64 / SECOND,
         marks: marks.collect(),
     };
     Ok(Some((tracks, Some(film))))
@@ -209,7 +230,11 @@ struct Beginning {
     /// ticks from there.
     times: Vec<i64>,
     keys: Vec<i64>,
+    /// How far sound lies behind the pictures, in ticks.
+    behind: i64,
     sounds: HashMap<u16, Frame>,
+    /// What may be frames of sounds: one like it will tell.
+    maybe: HashMap<u16, Frame>,
 }
 
 impl Beginning {
@@ -218,7 +243,12 @@ impl Beginning {
         let mut this = Beginning::default();
         let mut pos = layout.align(0);
         let mut packets = Packets::new(layout, pos);
+        let mut ahead = None;
         while pos < BEGINNING && !this.is_enough() {
+            if pos >= PIECE && ahead.is_none() {
+                // The rest comes side by side.
+                ahead = source.ahead(pos..USUALLY);
+            }
             let data = source.bytes(pos, PIECE).await?;
             if data.is_empty() {
                 break;
@@ -238,7 +268,14 @@ impl Beginning {
     fn is_enough(&self) -> bool {
         let sounds = self.of(Sort::Sound).all(|one| self.sounds.contains_key(&one.stream));
         let shown = self.times.iter().max().is_some_and(|time| *time as f64 >= SHOWN * SECOND);
-        self.start.is_some() && self.times.len() >= PICTURES && (sounds || shown)
+        let rate = self.told_rate().is_some() || self.times.len() >= PICTURES;
+        self.start.is_some() && rate && (sounds || shown)
+    }
+
+    /// Pictures a second, as the film says itself, if that makes sense.
+    fn told_rate(&self) -> Option<f64> {
+        let (_, setup) = self.start.as_ref()?;
+        setup.shape.rate.filter(|rate| (5.0..=240.0).contains(rate))
     }
 
     fn of(&self, sort: Sort) -> impl Iterator<Item = &Listed> {
@@ -288,13 +325,13 @@ impl Beginning {
         let Some(coding) = self.listed.iter().find(|one| one.stream == stream).map(|one| one.coding) else {
             return;
         };
+        let since = self.start.as_ref().zip(unit.time()).map(|((start, _), time)| ticks(start.time, time));
         match coding.sort() {
             Sort::Picture if self.of(Sort::Picture).next().is_some_and(|one| one.stream == stream) => {
                 let Some(time) = unit.time() else { return };
                 let key = is_key(coding, unit.data()) == Some(true);
-                match &self.start {
-                    Some((start, _)) => {
-                        let since = ticks(start.time, time);
+                match since {
+                    Some(since) => {
                         self.times.push(since);
                         if key {
                             self.keys.push(since);
@@ -307,12 +344,20 @@ impl Beginning {
                     None => {}
                 }
             }
-            Sort::Sound if !self.sounds.contains_key(&stream) => {
-                if let Some((_, frame)) = first_frame(coding, unit.data()) {
-                    self.sounds.insert(stream, frame);
+            Sort::Sound => {
+                if let Some((shown, heard)) = self.times.iter().max().zip(since) {
+                    self.behind = self.behind.max(shown - heard);
+                }
+                if self.sounds.contains_key(&stream) {
+                    return;
+                }
+                match first_frame(coding, unit.data(), self.maybe.get(&stream)) {
+                    First::At(_, frame) => drop(self.sounds.insert(stream, frame)),
+                    First::Maybe(_, Some(frame)) => drop(self.maybe.insert(stream, frame)),
+                    First::Maybe(_, None) => {}
                 }
             }
-            _ => {}
+            Sort::Picture | Sort::Subtitle => {}
         }
     }
 
@@ -335,10 +380,9 @@ impl Beginning {
         self.of(Sort::Sound).filter_map(voice).collect()
     }
 
-    /// Pictures a second: what the film says itself, if that makes sense.
+    /// Pictures a second.
     fn rate(&self) -> Option<f64> {
-        let told = self.start.as_ref().and_then(|(_, setup)| setup.shape.rate);
-        if let Some(rate) = told.filter(|rate| (5.0..=240.0).contains(rate)) {
+        if let Some(rate) = self.told_rate() {
             return Some(rate);
         }
         let mut times = self.times.clone();
@@ -383,14 +427,8 @@ impl Beginning {
                     Kind::Subtitle(Subtitle::new(u32::from(listed.stream), texts::Coding::Other))
                 }
             };
-            let layer = self.sounds.get(&listed.stream).map(|frame| frame.sort);
             Track {
-                format: match (coding, layer) {
-                    (Coding::Mpeg, Some(1)) => "MP1",
-                    (Coding::Mpeg, Some(3)) => "MP3",
-                    _ => coding.name(),
-                }
-                .to_owned(),
+                format: format(coding, self.sounds.get(&listed.stream)).to_owned(),
                 language: listed.language.as_deref().and_then(tracks::language),
                 title: None,
                 kind,
@@ -400,17 +438,4 @@ impl Beginning {
         let shown = |one: &&Listed| one.coding.sort() != Sort::Picture || Some(one.stream) == first;
         self.listed.iter().filter(shown).map(track).collect()
     }
-}
-
-/// The first frame of sound in `data`, and where it begins. It need not be the
-/// first thing there.
-pub fn first_frame(coding: Coding, data: &[u8]) -> Option<(usize, Frame)> {
-    (0..data.len()).find_map(|at| match frame(coding, &data[at..]) {
-        // What follows on it has to be one as well, as far as it is here.
-        Next::Frame(found) => {
-            let next = data.get(at + found.len..).unwrap_or_default();
-            (frame(coding, next) != Next::Nothing).then_some((at, found))
-        }
-        _ => None,
-    })
 }

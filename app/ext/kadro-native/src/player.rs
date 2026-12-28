@@ -20,7 +20,10 @@ use percent_encoding::percent_decode_str;
 use tokio::time::timeout;
 
 #[cfg(target_os = "android")]
-use crate::android::facts as android;
+use crate::android::{
+    facts as android,
+    films::{self, Wrapped},
+};
 use crate::{
     core::{Core, core},
     facts::{Facts, Lacks},
@@ -41,6 +44,9 @@ pub struct Open {
     title: String,
     /// The number of its stream, when Kadro reads it from the network.
     stream: Option<u32>,
+    /// What its player reads, when that does not get along with the file here.
+    #[cfg(target_os = "android")]
+    _wrapped: Option<Wrapped>,
     /// Where to read pictures from, the best place first. There is none when a
     /// stream cannot be read twice.
     look: Vec<String>,
@@ -239,10 +245,20 @@ impl Player {
                 Found::Stream(ready) => ready.size,
                 Found::Direct(..) => None,
             };
+            #[cfg(target_os = "android")]
+            let wrapped = match &found {
+                Found::Direct(uri, true) => Wrapped::of(uri),
+                _ => None,
+            };
             let (src, stream, look, cached) = match found {
                 Found::Direct(uri, local) => {
-                    let look = local.then(|| uri.clone());
-                    (vec![uri], None, look.into_iter().collect(), false)
+                    #[cfg(target_os = "android")]
+                    let better = wrapped.as_ref().map(|film| (film.film.clone(), film.look.clone()));
+                    #[cfg(not(target_os = "android"))]
+                    let better: Option<(String, String)> = None;
+                    let (film, pictures) = better.unzip();
+                    let look = pictures.into_iter().chain(local.then(|| uri.clone()));
+                    (film.into_iter().chain([uri.clone()]).collect(), None, look.collect(), false)
                 }
                 Found::Stream(ready) => {
                     let (src, look) = addresses_of(&core, &ready);
@@ -260,6 +276,8 @@ impl Player {
                 media: media.id,
                 title: media.title.clone(),
                 stream,
+                #[cfg(target_os = "android")]
+                _wrapped: wrapped,
                 look,
                 pictures: Mutex::default(),
                 wanted: AtomicU64::new(0),
@@ -653,7 +671,7 @@ impl Open {
 /// best address first.
 fn addresses_of(core: &Core, ready: &Ready) -> (Vec<String>, Vec<String>) {
     #[cfg(target_os = "android")]
-    let films = ready.cached.then(|| crate::android::films::addresses(ready.id));
+    let films = ready.cached.then(|| films::addresses(ready.id));
     #[cfg(not(target_os = "android"))]
     let films: Option<Option<(String, String)>> = None;
     let (film, pictures) = films.flatten().unzip();
@@ -716,7 +734,14 @@ async fn open_stream(
     let core = crate::core::core()?;
     let opening = core.runtime.spawn({
         let core = core.clone();
-        async move { core.streams.open(file, name, config).await }
+        async move {
+            let ready = core.streams.open(file, name, config).await?;
+            #[cfg(target_os = "android")]
+            if ready.cached {
+                films::wrap(&core, ready.id).await;
+            }
+            Ok::<_, kadro_stream::Error>(ready)
+        }
     });
     Ok(opening.await.map_err(|error| Failure::new("closed", error))??)
 }

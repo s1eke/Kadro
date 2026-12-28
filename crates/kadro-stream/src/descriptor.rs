@@ -102,6 +102,12 @@ impl Appetite {
         (self.sound + 0.3).max(2.0 * PICTURES * self.picture)
     }
 
+    /// The seconds of film it takes in from the beginning when it opens one,
+    /// before it goes where it is sent: it does so twice.
+    pub(crate) fn opens(&self) -> f64 {
+        (2.0 * self.sound + 0.3).max(2.0 * PICTURES * self.picture)
+    }
+
     /// The seconds of film it has taken in soon after it began.
     pub(crate) fn soon(&self) -> f64 {
         (3.0 * self.sound + 0.3).max(PICTURES_SOON * self.picture)
@@ -308,8 +314,7 @@ impl Patience {
     async fn next(&mut self, reader: &mut Reader, pace: Pace) -> Result<Option<Bytes>> {
         let most = pace.appetite.patience().div_f64(pace.rate.max(1.0));
         loop {
-            if reader.is_leaving() {
-                // It does not play on here.
+            if reader.is_passed() {
                 return reader.next().await;
             }
             if *self.held.borrow_and_update() {
@@ -324,7 +329,7 @@ impl Patience {
             self.late += asked.elapsed();
             match next {
                 Ok(data) => return data,
-                Err(_) if reader.is_leaving() => {}
+                Err(_) if reader.is_passed() => {}
                 Err(_) => {
                     // The line does not keep up, whatever it did before.
                     let line = Line {

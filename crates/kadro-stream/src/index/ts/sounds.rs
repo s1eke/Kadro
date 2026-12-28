@@ -26,6 +26,12 @@ impl Frame {
     pub fn lasts(&self) -> Duration {
         Duration::from_secs_f64(f64::from(self.samples) / f64::from(self.rate))
     }
+
+    /// Whether both may be of the same sound: only their lengths differ then.
+    fn is_like(&self, other: &Frame) -> bool {
+        let sort = |frame: &Frame| (frame.sort, frame.rate, frame.channels, frame.samples);
+        sort(self) == sort(other)
+    }
 }
 
 /// What stands at the beginning of some bytes.
@@ -61,6 +67,39 @@ pub fn frame(coding: Coding, data: &[u8]) -> Next {
         Some(frame) => Next::Frame(frame),
         None => Next::Nothing,
     }
+}
+
+/// Where the first frame begins among some bytes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum First {
+    At(usize, Frame),
+    /// Something that looks like one begins there: what follows will tell. There
+    /// is nothing before it.
+    Maybe(usize, Option<Frame>),
+}
+
+/// Looks for the first frame in `data`, which may begin in the middle of one. A
+/// few of the bytes there look like the header of a frame as well, more often
+/// than not of a long one. So it takes a second frame behind it, or that it is
+/// like the one `known` already.
+pub fn first_frame(coding: Coding, data: &[u8], known: Option<&Frame>) -> First {
+    let mut maybe = None;
+    for at in 0..data.len() {
+        match frame(coding, &data[at..]) {
+            Next::Frame(found) => {
+                let next = data.get(at + found.len..).map(|next| frame(coding, next));
+                match next {
+                    Some(Next::Frame(_)) => return First::At(at, found),
+                    Some(Next::Nothing) => {}
+                    _ if known.is_some_and(|known| known.is_like(&found)) => return First::At(at, found),
+                    _ => maybe = maybe.or(Some(First::Maybe(at, Some(found)))),
+                }
+            }
+            Next::More => maybe = maybe.or(Some(First::Maybe(at, None))),
+            Next::Nothing => {}
+        }
+    }
+    maybe.unwrap_or(First::Maybe(data.len(), None))
 }
 
 /// AAC as television has it (ADTS, ISO/IEC 13818-7).
@@ -240,6 +279,25 @@ pub mod tests {
         let dts = [0x7f, 0xfe, 0x80, 0x01, 0xfc, 0x3c, 0x7d, 0xb2, 0x77, 0x00, 0x02, 0x80];
         let Next::Frame(read) = frame(Coding::Dts, &dts) else { panic!() };
         assert_eq!((read.samples, read.rate), (512, 48_000));
+    }
+
+    #[test]
+    fn finds_where_a_frame_begins() {
+        let (first, second) = (adts(&[1; 100]), adts(&[2; 90]));
+        let Next::Frame(one) = frame(Coding::Aac, &first) else { panic!() };
+        // The end of the frame before, with what looks like a long one in it.
+        let before = [&[3; 40][..], &[0xff, 0xf1, 0x50, 0x83, 0xff, 0xff, 0xfc], &[3; 30]].concat();
+        let find = |parts: &[&[u8]], known| first_frame(Coding::Aac, &parts.concat(), known);
+        assert_eq!(find(&[&before, &first, &second], None), First::At(77, one));
+        assert_eq!(find(&[&before, &first], Some(&one)), First::At(77, one));
+        assert_eq!(find(&[&before, &first[..20]], Some(&one)), First::At(77, one));
+        // Nobody knows by this alone.
+        assert!(matches!(find(&[&before, &first[..20]], None), First::Maybe(40, Some(_))));
+        // Its header may begin in the last bytes.
+        assert_eq!(find(&[&before[..40], &first[..5]], Some(&one)), First::Maybe(39, None));
+        assert_eq!(find(&[&[3; 40]], None), First::Maybe(34, None));
+        assert_eq!(find(&[], None), First::Maybe(0, None));
+        assert_eq!(first_frame(Coding::Pcm, &[3; 40], None), First::Maybe(40, None));
     }
 
     #[test]

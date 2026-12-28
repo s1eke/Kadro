@@ -75,6 +75,9 @@ impl Default for Link {
 const SIDE_BY_SIDE: f64 = 0.25;
 /// The longest stretch asked for in one request.
 const LONGEST: f64 = 16.0 * 1024.0 * 1024.0;
+/// So much of a block more than what can be divided evenly is not worth another
+/// block for every connection.
+const SLIGHT: f64 = 0.2;
 
 impl Link {
     /// Blocks to ask for at once: `seconds` of what a connection brings, or
@@ -99,17 +102,34 @@ impl Link {
     }
 }
 
+/// What is here of the file, and what requests under way bring.
+pub struct Stock<'a> {
+    pub have: &'a Bits,
+    pub busy: &'a Bits,
+    /// The bytes each of the requests still has to bring.
+    pub coming: &'a [Range<u64>],
+}
+
+impl Stock<'_> {
+    /// How many of these blocks still have to come. One that is nearly here
+    /// counts for little.
+    fn missing(&self, blocks: &Range<u32>) -> f64 {
+        let open = blocks.clone().filter(|block| !self.have.contains(*block) && !self.busy.contains(*block));
+        let bytes = u64::from(blocks.start) * BLOCK..u64::from(blocks.end) * BLOCK;
+        let inside = |range: &Range<u64>| range.end.min(bytes.end).saturating_sub(range.start.max(bytes.start));
+        open.count() as f64 + self.coming.iter().map(inside).sum::<u64>() as f64 / BLOCK as f64
+    }
+}
+
 /// The next stretch to fetch, and why. `None` when everything wanted is there
 /// or on its way.
-pub fn next(windows: &[Window], have: &Bits, busy: &Bits, link: &Link) -> Option<Window> {
-    windows
-        .iter()
-        .find_map(|window| next_in(window, have, busy, link))
+pub fn next(windows: &[Window], stock: &Stock<'_>, link: &Link) -> Option<Window> {
+    windows.iter().find_map(|window| next_in(window, stock, link))
 }
 
 /// The most blocks of a window that one connection is to bring from `start`
 /// on.
-pub fn share(window: &Window, start: u32, link: &Link) -> u32 {
+fn share(window: &Window, start: u32, stock: &Stock<'_>, link: &Link) -> u32 {
     match window.need {
         // Several requests are answered side by side, but read in order: the
         // shorter they are, the sooner there is no gap at the front. A player
@@ -117,7 +137,10 @@ pub fn share(window: &Window, start: u32, link: &Link) -> u32 {
         Need::Waiting | Need::Soon => link.stripe(SIDE_BY_SIDE),
         // The picture moves on when all of it is there: divided evenly, that
         // takes one round trip.
-        Need::Goal | Need::Aim => window.blocks.len().div_ceil(link.connections) as u32,
+        Need::Goal | Need::Aim => {
+            let blocks = window.blocks.start..window.blocks.end.min(stock.have.len());
+            (stock.missing(&blocks) / link.connections as f64 - SLIGHT).ceil() as u32
+        }
         // It has come long before the player is there, even if the connection
         // turns out to be a quarter as fast.
         Need::Ahead => {
@@ -128,7 +151,8 @@ pub fn share(window: &Window, start: u32, link: &Link) -> u32 {
     }
 }
 
-fn next_in(window: &Window, have: &Bits, busy: &Bits, link: &Link) -> Option<Window> {
+fn next_in(window: &Window, stock: &Stock<'_>, link: &Link) -> Option<Window> {
+    let Stock { have, busy, .. } = stock;
     let end = window.blocks.end.min(have.len());
     let shortest = match window.need {
         // The window moves on by a block at a time: wait until a request is
@@ -143,7 +167,7 @@ fn next_in(window: &Window, have: &Bits, busy: &Bits, link: &Link) -> Option<Win
         if closed || gap_end - start >= shortest {
             return Some(Window {
                 need: window.need,
-                blocks: start..gap_end.min(start + share(window, start, link).max(1)),
+                blocks: start..gap_end.min(start + share(window, start, stock, link).max(1)),
             });
         }
         at = gap_end;
@@ -185,6 +209,13 @@ mod tests {
 
     fn window(need: Need, blocks: Range<u32>) -> Window {
         Window { need, blocks }
+    }
+
+    /// What to fetch next while whole blocks are on their way.
+    fn next(windows: &[Window], have: &Bits, busy: &Bits, link: &Link) -> Option<Window> {
+        let bytes = |run: Range<u32>| u64::from(run.start) * BLOCK..u64::from(run.end) * BLOCK;
+        let coming: Vec<_> = busy.runs().into_iter().map(bytes).collect();
+        super::next(windows, &Stock { have, busy, coming: &coming }, link)
     }
 
     #[test]
@@ -300,6 +331,23 @@ mod tests {
             parts.push(next.blocks);
         }
         assert_eq!(parts, [20..28, 28..36, 36..44, 44..50]);
+    }
+
+    #[test]
+    fn divides_what_is_still_to_come() {
+        let windows = [window(Need::Goal, 20..38)];
+        let (mut have, mut busy) = (Bits::new(1000), Bits::new(1000));
+        have.insert(20);
+        // The next one is all but here, and sixteen are left.
+        busy.insert(21);
+        let mut coming: Vec<_> = std::iter::once(22 * BLOCK - 9000..22 * BLOCK).collect();
+        let mut parts = Vec::new();
+        while let Some(next) = super::next(&windows, &Stock { have: &have, busy: &busy, coming: &coming }, &LINK) {
+            busy.insert_range(next.blocks.clone());
+            coming.push(u64::from(next.blocks.start) * BLOCK..u64::from(next.blocks.end) * BLOCK);
+            parts.push(next.blocks);
+        }
+        assert_eq!(parts, [22..26, 26..30, 30..34, 34..38]);
     }
 
     #[test]

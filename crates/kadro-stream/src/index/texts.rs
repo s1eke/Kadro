@@ -511,7 +511,7 @@ pub(crate) mod tests {
             let mut before = (0, 0.0);
             for len in (0..=film.len()).step_by(500) {
                 fs::write(&begun, &film[..len]).unwrap();
-                let source = Source::File(File::open(&begun).unwrap(), size);
+                let source = Source::File(Arc::new(File::open(&begun).unwrap()), size);
                 let said = at_once(async { Ok(reading.read(&source, 0.0).await) }).unwrap();
                 let now = (said.texts.len(), said.until);
                 assert!(now >= before, "{now:?} after {before:?} with {len} bytes");

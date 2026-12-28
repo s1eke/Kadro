@@ -14,14 +14,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use kadro_stream::{Appetite, Descriptor, Goal, Pace, Playing, Role, Session, Streams};
+use kadro_stream::{Appetite, Descriptor, Goal, Pace, Playing, Role, Session, StreamFile, Streams};
 use tokio::{
     sync::{mpsc, watch},
     task::JoinHandle,
     time::sleep,
 };
-
-use crate::read;
 
 /// What the system asks for at a time.
 const PART: u64 = 128 * 1024;
@@ -138,7 +136,7 @@ pub struct Player {
 impl Player {
     pub fn new(session: &Session, film: Film) -> Self {
         Player {
-            file: Pages::of(Descriptor::new(session.clone(), Role::Player)),
+            file: Pages::of(StreamFile::Plain(Box::new(Descriptor::new(session.clone(), Role::Player)))),
             held: session.held(),
             app: App::Session(session.clone()),
             film,
@@ -285,13 +283,13 @@ struct Pages {
 }
 
 impl Pages {
-    fn of(mut file: Descriptor) -> Self {
+    fn of(mut file: StreamFile) -> Self {
         let (ask, mut asked) = mpsc::unbounded_channel();
         let (tell, here) = watch::channel(HashSet::new());
         tokio::spawn(async move {
             while let Some(part) = asked.recv().await {
                 if !tell.borrow().contains(&part) {
-                    read(&mut file, part * PART, PART).await;
+                    file.read(part * PART, &mut vec![0; PART as usize]).await.unwrap();
                     tell.send_modify(|here| {
                         here.insert(part);
                     });

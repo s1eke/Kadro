@@ -21,22 +21,23 @@ pub(crate) mod ts;
 use std::{
     collections::HashMap,
     fs::File,
-    io::{self, Read, Seek, SeekFrom},
+    io,
     ops::Range,
     path::Path,
     pin::pin,
+    sync::Arc,
     task::{Context, Poll, Waker},
 };
 
 use self::ts::packets::Layout;
-use crate::{Appetite, Error, Result, Role, Session};
+use crate::{Appetite, Error, Result, Role, Session, session::Reader};
 pub use tracks::Track;
 
 /// What a file says of itself, near its start or its end.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Contents {
     /// `None` when it has none that is any good.
-    pub index: Option<Index>,
+    pub index: Option<Arc<Index>>,
     /// Frames a second.
     pub frame_rate: Option<f64>,
     pub tracks: Vec<Track>,
@@ -51,18 +52,22 @@ pub struct Index {
     /// Moments, and where they are. Both rise from one to the next.
     points: Vec<Point>,
     keyframes: Keyframes,
+    /// How far the sound of a moment lies behind its picture, in seconds of film.
+    /// It is only known where that is much.
+    behind: f64,
 }
 
 /// What is known of the moments a player can start from.
 #[derive(Clone, Debug, PartialEq)]
-enum Keyframes {
+pub(crate) enum Keyframes {
     /// They are the points.
     All,
-    /// A player of this file asks for one of some moments, `every` so many
+    /// A player of this file asks for one of `count` moments, `every` so many
     /// seconds, and starts from the keyframe before that. Here are those that
     /// were looked for. The others are about so many seconds `apart`.
     Found {
         every: f64,
+        count: u64,
         starts: HashMap<u64, Point>,
         apart: f64,
     },
@@ -84,6 +89,8 @@ struct Found {
     tracks: Vec<Track>,
 }
 
+/// Moments so many seconds apart tell where one between them is.
+const CLOSE: f64 = 2.0;
 /// An index larger than this is not worth reading ahead of the player.
 const LARGEST: u64 = 64 * 1024 * 1024;
 
@@ -118,7 +125,7 @@ impl Contents {
         };
         let found = found.unwrap_or_default();
         Ok(Contents {
-            index: Index::new(found.duration, found.points, source.size()),
+            index: Index::new(found.duration, found.points, source.size()).map(Arc::new),
             frame_rate: found.frame_rate.filter(|rate| (1.0..1000.0).contains(rate)),
             tracks: found.tracks,
         })
@@ -143,28 +150,19 @@ impl Index {
             size,
             points,
             keyframes: Keyframes::All,
+            behind: 0.0,
         })
     }
 
-    /// The index of a file that has none, as far as somebody looked into it: see
-    /// [`Keyframes::Found`]. `points` are any moments.
-    pub(crate) fn found(
-        duration: f64,
-        size: u64,
-        points: Vec<Point>,
-        starts: HashMap<u64, Point>,
-        every: f64,
-        apart: f64,
-    ) -> Self {
+    /// The index of a file that has none, as far as somebody looked into it.
+    /// `points` are any moments, at least one.
+    pub(crate) fn found(duration: f64, size: u64, points: Vec<Point>, keyframes: Keyframes, behind: f64) -> Self {
         Index {
             duration,
             size,
             points,
-            keyframes: Keyframes::Found {
-                every,
-                starts,
-                apart,
-            },
+            keyframes,
+            behind,
         }
     }
 
@@ -176,6 +174,7 @@ impl Index {
             size,
             points: vec![Point { time: 0.0, pos: 0 }],
             keyframes: Keyframes::All,
+            behind: 0.0,
         }
     }
 
@@ -186,22 +185,50 @@ impl Index {
 
     /// Whether it is known where a player starts from to show `time`.
     pub fn knows(&self, time: f64) -> bool {
+        match self.keyframes {
+            Keyframes::All => self.is_exact(),
+            Keyframes::Found { .. } => self.start(time).is_some(),
+        }
+    }
+
+    /// Whether it is known at least about where that is.
+    pub(crate) fn nears(&self, time: f64) -> bool {
+        self.knows(time) || {
+            let from = self.point(time).time;
+            let after = self.points.partition_point(|point| point.time <= from);
+            let before = after.checked_sub(1).map(|at| self.points[at].time);
+            before.is_some_and(|before| from - before < CLOSE)
+        }
+    }
+
+    /// The keyframe that was found for `time`, where the file does not list them.
+    fn start(&self, time: f64) -> Option<Point> {
         match &self.keyframes {
-            Keyframes::All => true,
-            Keyframes::Found { every, starts, .. } => starts.contains_key(&((time / every) as u64)),
+            Keyframes::All => None,
+            Keyframes::Found {
+                every, count, starts, ..
+            } => starts.get(&((time / every) as u64).min(count - 1)).copied(),
+        }
+    }
+
+    /// The place of a player that shows `time`, as far as that is known.
+    pub fn whereabouts(&self, time: f64) -> Option<u64> {
+        match &self.keyframes {
+            Keyframes::All => Some(self.point(time).pos),
+            Keyframes::Found { .. } => {
+                let after = self.points.partition_point(|point| point.time <= time);
+                let (before, after) = (self.points.get(after.checked_sub(1)?)?, self.points.get(after)?);
+                (after.time - before.time < CLOSE).then(|| self.place_of(time))
+            }
         }
     }
 
     /// The keyframe a player starts from to show `time`.
     pub fn point(&self, time: f64) -> Point {
-        if let Keyframes::Found {
-            every,
-            starts,
-            apart,
-        } = &self.keyframes
-        {
-            return starts.get(&((time / every) as u64)).copied().unwrap_or_else(|| {
-                let time = (time - apart).max(0.0);
+        if let Keyframes::Found { apart, .. } = self.keyframes {
+            return self.start(time).unwrap_or_else(|| {
+                // It is as far before that as not, see `Remux::looks_from`.
+                let time = (time.min(self.duration) - apart / 2.0).max(0.0);
                 Point {
                     time,
                     pos: self.place_of(time),
@@ -264,7 +291,7 @@ impl Index {
     /// keyframe before it, and `more` seconds after it to start with.
     pub fn stretch(&self, time: f64, more: f64) -> Range<u64> {
         let start = self.point(time).pos;
-        start..self.place_of(time + more).max(start + 1)
+        start..self.place_of(time + more + self.behind).max(start + 1)
     }
 
     /// The playing time that stretches of the file hold.
@@ -344,12 +371,16 @@ impl Container {
 pub(crate) enum Source {
     /// One from the network, and who reads it.
     Stream(Session, Role),
-    File(File, u64),
+    /// One here, and its size.
+    File(Arc<File>, u64),
 }
 
 impl Source {
-    pub fn file(path: &Path) -> io::Result<Self> {
-        let file = File::open(path)?;
+    fn file(path: &Path) -> io::Result<Self> {
+        Source::open(Arc::new(File::open(path)?))
+    }
+
+    pub fn open(file: Arc<File>) -> io::Result<Self> {
         let size = file.metadata()?.len();
         Ok(Source::File(file, size))
     }
@@ -368,19 +399,27 @@ impl Source {
         }
         match self {
             Source::Stream(session, role) => session.read_all(pos..pos + len, *role).await,
-            Source::File(file, _) => {
-                let mut file = file;
-                let mut bytes = Vec::new();
-                let read = file
-                    .seek(SeekFrom::Start(pos))
-                    .and_then(|_| file.take(len).read_to_end(&mut bytes));
-                read.map(|_| bytes).map_err(|error| Error::Protocol(error.to_string()))
+            Source::File(file, size) => {
+                let mut bytes = vec![0; len.min(size.saturating_sub(pos)) as usize];
+                let read = read_at(file, pos, &mut bytes);
+                let read = read.map_err(|error| Error::Protocol(error.to_string()))?;
+                bytes.truncate(read);
+                Ok(bytes)
             }
         }
     }
 }
 
 impl Source {
+    /// Has a stretch fetched that is going to be read bit by bit, for as long as
+    /// what this gives is kept.
+    fn ahead(&self, stretch: Range<u64>) -> Option<Reader> {
+        match self {
+            Source::Stream(session, role) => Some(session.read(stretch, *role)),
+            Source::File(..) => None,
+        }
+    }
+
     /// What is here of `len` bytes from `pos` on, without waiting for more.
     async fn at_hand(&self, pos: u64, len: u64) -> Vec<u8> {
         match self {
@@ -388,6 +427,30 @@ impl Source {
             Source::File(..) => self.bytes(pos, len).await.unwrap_or_default(),
         }
     }
+}
+
+/// Fills `into` with the bytes from `pos` on, but at the end of the file. Tells
+/// how many. Others may read the same file meanwhile.
+fn read_at(file: &File, pos: u64, into: &mut [u8]) -> io::Result<usize> {
+    #[cfg(unix)]
+    use std::os::unix::fs::FileExt;
+    #[cfg(windows)]
+    use std::os::windows::fs::FileExt;
+    let mut filled = 0;
+    while filled < into.len() {
+        let (pos, rest) = (pos + filled as u64, &mut into[filled..]);
+        #[cfg(unix)]
+        let read = file.read_at(rest, pos);
+        #[cfg(windows)]
+        let read = file.seek_read(rest, pos);
+        match read {
+            Ok(0) => break,
+            Ok(read) => filled += read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(filled)
 }
 
 /// The outcome of what has nothing to wait for: a file here is read at once.

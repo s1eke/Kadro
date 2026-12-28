@@ -5,17 +5,19 @@ mod android;
 
 use std::{
     path::Path,
+    pin::pin,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use android::{Film, Played, Player};
 use kadro_origin::{Conditions, Files, LoginKind, Origin, PASSWORD, USER, made};
-use kadro_stream::{Access, Config, Dav, Descriptor, Error, Http, HttpFile, Playing, Role, Streams};
+use kadro_stream::{Access, Config, Dav, Error, Http, HttpFile, Playing, Role, Streams};
 use tempfile::{TempDir, tempdir};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
+    select,
     time::sleep,
 };
 
@@ -43,10 +45,6 @@ async fn get(url: &str, start: u64, len: u64) -> (u16, Vec<u8>) {
     let head = String::from_utf8_lossy(&answer[..split]).into_owned();
     let status = head[9..12].parse().unwrap();
     (status, answer[split + 4..].to_vec())
-}
-
-async fn read(file: &mut Descriptor, pos: u64, len: u64) {
-    file.read(pos, &mut vec![0; len as usize]).await.unwrap();
 }
 
 fn url_file(origin: &Origin, path: &str) -> HttpFile {
@@ -294,7 +292,8 @@ async fn goes_on_at_the_keyframe_before_where_a_film_was_left() {
     near(id, 78.0, 78.0).await;
 }
 
-/// A player that opens a film takes in its beginning, wherever it is sent.
+/// A player that opens a film takes in its beginning, wherever it is sent: 128
+/// packets of sound, and the pictures with them.
 #[tokio::test(flavor = "multi_thread")]
 async fn brings_the_beginning_then_the_place_and_nothing_else() {
     // A megabyte a second, a keyframe every ten.
@@ -315,10 +314,10 @@ async fn brings_the_beginning_then_the_place_and_nothing_else() {
     streams.go(id, place, 1.0);
     let mut held = streams.held(id).unwrap();
     let mut file = streams.descriptor(id, Role::Player).unwrap();
-    file.read(0, &mut vec![0; 2_200_000]).await.unwrap();
+    file.read(0, &mut vec![0; 2_900_000]).await.unwrap();
     // It had the line to itself, and what is needed there comes after it.
     let took = begun.elapsed();
-    assert!(took < Duration::from_millis(1250), "{took:?}");
+    assert!(took < Duration::from_millis(1400), "{took:?}");
     // The line is known by now: it is to wait for all it needs on this one.
     assert!(*held.borrow_and_update());
     held.changed().await.unwrap();
@@ -326,12 +325,45 @@ async fn brings_the_beginning_then_the_place_and_nothing_else() {
     for request in origin.served() {
         let start = request.range.unwrap().start;
         let place = 69_900_000..76_000_000;
-        assert!(start < 2_600_000 || place.contains(&start), "why {start}?");
+        assert!(start < 3_300_000 || place.contains(&start), "why {start}?");
     }
     // What it begins with there is here by then.
     let begun = Instant::now();
     file.read(70_005_000, &mut vec![0; 1_800_000]).await.unwrap();
     assert!(begun.elapsed() < Duration::from_millis(100), "{:?}", begun.elapsed());
+}
+
+/// Some take in more of it than most. That is no film running dry.
+#[tokio::test(flavor = "multi_thread")]
+async fn pauses_nobody_on_the_way_to_where_they_are_sent() {
+    let folder = tempdir().unwrap();
+    write(&folder, "a.mp4", &film(100, 10, 100_000));
+    let slow = Conditions {
+        delay: Duration::from_millis(50),
+        total: Some(2_500_000),
+        ..Conditions::default()
+    };
+    let origin = Origin::start(Files::Folder(folder.path().to_owned()), slow).await;
+    let streams = Streams::start(None, 0).await.unwrap();
+    let ready = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());
+    let id = ready.await.unwrap().id;
+    // Its index is read before it is sent anywhere, and then the player opens it.
+    streams.resume(id, 70.0).await;
+    streams.go(id, 70.0, 1.0);
+    let mut held = streams.held(id).unwrap();
+    let mut file = streams.descriptor(id, Role::Player).unwrap();
+    file.read(0, &mut vec![0; 2_900_000]).await.unwrap();
+    held.wait_for(|held| !held).await.unwrap();
+    // Longer than what it begins with lasts.
+    sleep(Duration::from_millis(1200)).await;
+    let mut more = vec![0; 1_000_000];
+    let mut reading = pin!(file.read(4_000_000, &mut more));
+    loop {
+        select! {
+            read = &mut reading => break assert_eq!(read, Ok(1_000_000)),
+            _ = held.changed() => assert!(!*held.borrow_and_update(), "it is only passing"),
+        }
+    }
 }
 
 /// Opens a film on a line some way off, and has it played for a while.

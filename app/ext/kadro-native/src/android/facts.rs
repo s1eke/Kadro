@@ -7,7 +7,7 @@ use nsh::{
 use nsh_core::prelude::*;
 
 use super::{Jni, class, context, list};
-use crate::facts::{Film, Work};
+use crate::facts::{Film, Work, name_of};
 
 /// What the film at an address says of itself. It reads the film's beginning
 /// and its index.
@@ -22,6 +22,29 @@ fn read(address: &str) -> Option<Film> {
         texts(env, told)
     });
     told.ok()?
+}
+
+/// Whether this device decodes sound of a format, by the name people call it.
+pub fn hears(format: &str) -> bool {
+    const TYPES: [&str; 7] = [
+        "audio/mp4a-latm",
+        "audio/mpeg",
+        "audio/mpeg-L2",
+        "audio/ac3",
+        "audio/eac3",
+        "audio/vnd.dts",
+        "audio/vnd.dts.hd",
+    ];
+    let Some(kind) = TYPES.into_iter().find(|kind| name_of(kind) == format) else {
+        return false;
+    };
+    let decoder = with_env(|env| {
+        let (facts, kind) = (class(env, "app.kadro.Facts")?, env.new_string(kind)?);
+        let what = "(Ljava/lang/String;)Ljava/lang/String;";
+        env.call_static_method(facts, "decoder", what, &[(&kind).into()])?.l()
+            .map(|decoder| !decoder.is_null())
+    });
+    decoder.unwrap_or(false)
 }
 
 /// The activity in front, or `null`.
