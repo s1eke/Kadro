@@ -161,17 +161,24 @@ impl Line {
     /// The seconds of film it brings, right behind what is here, while `film`
     /// seconds of it are played.
     fn brings(&self, film: f64) -> f64 {
-        let all = self.headroom * film;
+        let Link { delay, alone, .. } = self.link;
         let connections = self.link.connections as f64;
-        // Each of them brings a stretch of its own. Until those are complete,
-        // only what the first one brings follows on the rest.
-        let stretch = self.link.stretch() / self.pace.bitrate;
+        let stretch = self.link.stretch();
+        // After every stretch a connection waits for the answer to its next
+        // request. The others bring more meanwhile, unless it is the server
+        // that gives each of them only so much.
+        let each = stretch / (delay.as_secs_f64() + stretch / alone);
+        let most = connections * each / self.pace.demand();
+        let all = most.min(self.headroom * IN_STRETCHES) * film;
+        // Until those stretches are complete, only what the first connection
+        // brings follows on the rest.
+        let stretch = stretch / self.pace.bitrate;
         let first = all / connections * SURELY;
         if first < stretch {
             return first;
         }
         // Half of the others are not through with theirs, as a rule.
-        (all * IN_STRETCHES - stretch * (connections - 1.0) / 2.0).max(first)
+        (all - stretch * (connections - 1.0) / 2.0).max(first)
     }
 
     /// The seconds of film a player needs in hand to have its sound in time.

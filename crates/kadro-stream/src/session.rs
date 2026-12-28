@@ -7,7 +7,7 @@
 //! to wake up: a seek has its requests on the way before the call returns.
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet},
     ops::Range,
     pin::pin,
     sync::{Arc, Mutex, MutexGuard},
@@ -27,6 +27,7 @@ use crate::{
     bits::Bits,
     descriptor::{Appetite, BEYOND},
     disk::{Disk, FileKey},
+    line::{Line, SPEED_OVER},
     plan::{self, BLOCK, Link, Need, Window},
     source::{FileInfo, Opened, RemoteFile},
 };
@@ -59,12 +60,6 @@ const SOON: f64 = 3.0;
 const GOAL_NEAR: u32 = 32;
 /// The time after which what a reader took counts for half as much.
 const TAKEN_OVER: Duration = Duration::from_secs(2);
-/// The time the download speed is averaged over.
-const SPEED_OVER: Duration = Duration::from_secs(2);
-/// For how many seconds the line has to be at work to tell something about it,
-/// and how many tell more.
-const TOLD_BY: f64 = 0.25;
-const SHOWN_IN: f64 = 0.4;
 const TICK: Duration = Duration::from_millis(500);
 
 /// How much to use of the network and of the machine.
@@ -161,36 +156,9 @@ struct State {
     most_connections: usize,
     /// Told once it plays.
     pace: Option<Pace>,
-    /// What the server has been like, and whether as many requests as there
-    /// may be were seen being answered together.
-    link: Link,
-    together: bool,
-    arrivals: VecDeque<Arrival>,
-    /// The most bytes a second that came for a while, soon after opening.
-    shown: Option<f64>,
-    /// Since when every connection has had work to do, and the bytes a second
-    /// that came then.
-    full: Option<Instant>,
-    capacity: Option<f64>,
+    line: Line,
     trouble: Option<Trouble>,
     closed: Option<Error>,
-}
-
-/// Bytes that came in.
-struct Arrival {
-    at: Instant,
-    len: u64,
-    /// How many requests were being answered until then.
-    answered: u32,
-}
-
-/// What came in while something was on its way.
-#[derive(Default)]
-struct Flow {
-    bytes: f64,
-    /// Seconds, and the same for every request that was being answered.
-    time: f64,
-    times: f64,
 }
 
 enum Block {
@@ -399,16 +367,11 @@ impl Session {
             next_id: 0,
             most_connections: connections,
             pace: None,
-            link: Link {
+            line: Line::new(Link {
                 delay,
                 connections,
                 ..Link::default()
-            },
-            together: false,
-            arrivals: VecDeque::new(),
-            shown: None,
-            full: None,
-            capacity: None,
+            }),
             trouble: None,
             closed: None,
         };
@@ -442,7 +405,7 @@ impl Session {
                 if state.closed.is_some() {
                     break;
                 }
-                state.measure(Instant::now());
+                state.line.measure(Instant::now());
                 inner.pump(&mut state);
             }
         });
@@ -634,20 +597,20 @@ impl Session {
     /// Bytes a second the connection has room for, as far as it has shown.
     /// `None` while that is not known.
     pub fn room(&self) -> Option<f64> {
-        self.0.lock().room()
+        self.0.lock().line.room()
     }
 
     /// The same, as soon as most of the requests it takes were answered at
     /// once: what all of them will bring at the speed those had.
     pub fn promise(&self) -> Option<f64> {
-        self.0.lock().promise()
+        self.0.lock().line.promise()
     }
 
     /// Waits until [`room`](Self::room) is known, or the session is closed.
     pub async fn known(&self) {
         let known = || {
             let state = self.0.lock();
-            state.closed.is_some() || state.room().is_some()
+            state.closed.is_some() || state.line.room().is_some()
         };
         loop {
             let mut changed = pin!(self.0.changed.notified());
@@ -698,8 +661,8 @@ impl Session {
                 .into_iter()
                 .map(|run| start_of(run.start)..start_of(run.end).min(self.0.size))
                 .collect(),
-            speed: state.speed(now, SPEED_OVER),
-            capacity: state.capacity,
+            speed: state.line.speed(now, SPEED_OVER),
+            capacity: state.line.capacity(),
             // A moment's wait is not worth a word.
             waiting: state.readers.values().any(|cursor| {
                 cursor.role == Role::Player
@@ -719,7 +682,7 @@ impl Session {
     /// What one connection to the server brings, and the time it takes to
     /// answer.
     pub fn link(&self) -> Link {
-        self.0.lock().link
+        self.0.lock().line.link
     }
 
     /// Stops everything. Readers fail with [`Error::Closed`].
@@ -812,7 +775,7 @@ impl Reader {
 
     /// See [`Session::link`].
     pub fn link(&self) -> Link {
-        self.inner.lock().link
+        self.inner.lock().line.link
     }
 
     /// Whether its player is sent elsewhere.
@@ -958,103 +921,6 @@ impl State {
     /// Bytes a second the player uses up.
     fn demand(&self) -> f64 {
         self.pace.map_or(USUAL_DEMAND, |pace| pace.demand())
-    }
-
-    /// Bytes a second, `over` the last moments: [`SPEED_OVER`] at most.
-    fn speed(&self, now: Instant, over: Duration) -> f64 {
-        let recent = self.arrivals.iter().filter(|arrival| now - arrival.at < over);
-        let bytes: u64 = recent.map(|arrival| arrival.len).sum();
-        bytes as f64 / over.as_secs_f64()
-    }
-
-    /// For how long a request that is being answered may bring nothing. More
-    /// than that tells about the server, or the connection, not the line.
-    fn stuck(&self) -> Duration {
-        (self.link.delay * 2).max(Duration::from_millis(100))
-    }
-
-    /// What came in since a moment, over `most` seconds at the most, while at
-    /// least so many requests were being answered.
-    fn flow(&self, since: Instant, most: f64, answered: u32) -> Flow {
-        let stuck = self.stuck();
-        let mut flow = Flow::default();
-        let latest = self.arrivals.iter().rev();
-        for (next, before) in latest.clone().zip(latest.skip(1)) {
-            if before.at < since || flow.time >= most {
-                break;
-            }
-            let gap = next.at - before.at;
-            if next.answered >= answered && gap < stuck {
-                flow.bytes += next.len as f64;
-                flow.time += gap.as_secs_f64();
-                flow.times += gap.as_secs_f64() * f64::from(next.answered);
-            }
-        }
-        flow
-    }
-
-    /// Bytes a second the line has room for. Soon after opening that is the
-    /// best it has shown: it may turn out to have more, never less by much.
-    fn room(&self) -> Option<f64> {
-        self.capacity.or(self.shown)
-    }
-
-    /// What it will have room for, see [`Session::promise`].
-    fn promise(&self) -> Option<f64> {
-        self.room().map(|room| {
-            let all = self.link.connections as u32;
-            if self.capacity.is_some() {
-                return room;
-            }
-            if self.together {
-                // When fewer of them are at work, each may have more of the line.
-                return room.max(self.link.speed * f64::from(all));
-            }
-            let begun = self.arrivals.front().map(|arrival| arrival.at);
-            let flow = begun.map(|at| self.flow(at, SHOWN_IN, (all * 3).div_ceil(4)));
-            match flow.filter(|flow| flow.time >= TOLD_BY) {
-                Some(flow) => flow.bytes / flow.times * f64::from(all),
-                None => room,
-            }
-        })
-    }
-
-    /// Looks at what the line can do, when there was enough to do to tell. A
-    /// player that has all it wants takes no more than it plays.
-    fn measure(&mut self, now: Instant) {
-        let over = self.full.map_or(Duration::ZERO, |since| (now - since).min(SPEED_OVER));
-        if over > SPEED_OVER.mul_f64(0.8) {
-            let speed = self.speed(now, over);
-            self.capacity = Some(match self.capacity {
-                Some(known) => known * 0.6 + speed * 0.4,
-                None => speed,
-            });
-        }
-        self.expect();
-    }
-
-    /// Looks at what to expect of one connection beside the others. As long as
-    /// they were not seen at work together, it may be that they have to divide
-    /// what there is.
-    fn expect(&mut self) {
-        if let Some(first) = self.arrivals.front().filter(|_| self.capacity.is_none()) {
-            let flow = self.flow(first.at, SHOWN_IN, 1);
-            let told = if self.shown.is_none() { TOLD_BY } else { SHOWN_IN };
-            if flow.time >= told {
-                self.shown = Some((flow.bytes / flow.time).max(self.shown.unwrap_or(0.0)));
-            }
-        }
-        let Some(room) = self.room() else {
-            return;
-        };
-        let together = self.full.map(|since| self.flow(since, f64::MAX, 1));
-        if let Some(flow) = together.filter(|flow| flow.time >= TOLD_BY) {
-            self.link.speed = flow.bytes / flow.times;
-            self.together = true;
-        } else if let Some(shown) = self.shown.filter(|_| !self.together) {
-            self.link.speed = shown / self.link.connections as f64;
-        }
-        self.link.alone = self.link.alone.min(room).max(self.link.speed);
     }
 
     /// Has a request end at `end`, and leaves the blocks after it to others.
@@ -1236,8 +1102,8 @@ impl Inner {
             })
             .sum();
         // As long as nothing is known, it may have room for one request.
-        let speed = state.room().unwrap_or(state.link.alone);
-        missing as f64 <= speed * state.link.delay.as_secs_f64()
+        let speed = state.line.room().unwrap_or(state.line.link.alone);
+        missing as f64 <= speed * state.line.link.delay.as_secs_f64()
     }
 
     /// Bytes to have in hand in front of a player.
@@ -1295,7 +1161,7 @@ impl Inner {
             return;
         }
         let now = Instant::now();
-        state.link.demand = state.demand();
+        state.line.link.demand = state.demand();
         let windows = self.windows(state, now);
         self.drop_unwanted(state, &windows);
         self.help_waiting(state, now);
@@ -1304,10 +1170,7 @@ impl Inner {
             self.ask(state, &windows);
             self.level(state, &windows, now);
         }
-        match state.jobs.len() >= state.link.connections {
-            true => _ = state.full.get_or_insert(now),
-            false => state.full = None,
-        }
+        state.line.is_full(state.jobs.len() >= state.line.link.connections, now);
     }
 
     /// Asks for the most pressing of what is wanted and not under way, with as
@@ -1318,15 +1181,15 @@ impl Inner {
         // nearly here. What was begun for later goes on: it comes to an end.
         // When a request has gone quiet, the others show whether the line has.
         let mut soon = windows.iter().filter(|window| window.need == Need::Soon);
-        let quiet = (state.link.delay * 3).max(Duration::from_millis(300));
+        let quiet = (state.line.link.delay * 3).max(Duration::from_millis(300));
         if soon.any(|window| !self.nearly_here(state, window.blocks.clone()))
             && state.jobs.iter().all(|job| job.alive.elapsed() < quiet)
         {
             let later = windows.partition_point(|window| window.need < Need::Ahead);
             windows = &windows[..later];
         }
-        while let Some(next) = plan::next(windows, &state.have, &state.busy, &state.link) {
-            if state.jobs.len() >= state.link.connections
+        while let Some(next) = plan::next(windows, &state.have, &state.busy, &state.line.link) {
+            if state.jobs.len() >= state.line.link.connections
                 && !self.make_way(state, windows, next.need)
             {
                 break;
@@ -1342,12 +1205,12 @@ impl Inner {
         let Some(aim) = windows.iter().find(|window| window.need == Need::Aim) else {
             return;
         };
-        if state.link.connections < 2 || state.jobs.iter().any(|job| job.works_on(aim)) {
+        if state.line.link.connections < 2 || state.jobs.iter().any(|job| job.works_on(aim)) {
             return;
         }
         let aim = std::slice::from_ref(aim);
-        if let Some(next) = plan::next(aim, &state.have, &state.busy, &state.link) {
-            if state.jobs.len() >= state.link.connections {
+        if let Some(next) = plan::next(aim, &state.have, &state.busy, &state.line.link) {
+            if state.jobs.len() >= state.line.link.connections {
                 self.end_least_pressing(state, windows, |_| true);
             }
             self.fetch(state, next.blocks);
@@ -1370,6 +1233,7 @@ impl Inner {
     /// Sees to it that what a player needs before it goes on, or a reader
     /// waits for, is really on its way.
     fn help_waiting(&self, state: &mut State, now: Instant) {
+        let link = state.line.link;
         let readers = state.readers.values();
         let mut waiting: Vec<u64> = readers
             .filter(|cursor| cursor.waiting.is_some())
@@ -1393,13 +1257,13 @@ impl Inner {
             let others = state.jobs.iter().enumerate().filter(|(i, _)| *i != index);
             let alone = others.map(|(_, job)| job.alive).all(|alive| now - alive > TICK);
             let least = Duration::from_secs(if alone { 2 } else { 1 });
-            let patience = (state.link.delay * 6).max(least);
+            let patience = (link.delay * 6).max(least);
             let job = &state.jobs[index];
             if now - job.alive > patience {
                 // The connection has gone quiet: another may do better.
                 log::debug!("a request gave nothing for {patience:?}: asking again");
                 state.stop(index);
-            } else if start.saturating_sub(job.next) > state.link.catch_up(state.link.speed) {
+            } else if start.saturating_sub(job.next) > link.catch_up(link.speed) {
                 // It would get here, but asking for this place is faster.
                 state.cut(index, start);
             }
@@ -1412,7 +1276,7 @@ impl Inner {
     fn share_out(&self, state: &mut State, windows: &[Window], now: Instant) {
         // A goal is waited for as a whole, see `level`.
         let goal = windows.iter().any(|window| window.need == Need::Goal);
-        if goal || state.link.connections < 2 {
+        if goal || state.line.link.connections < 2 {
             return;
         }
         for window in windows.iter().filter(|window| window.need == Need::Waiting) {
@@ -1427,10 +1291,10 @@ impl Inner {
             let Some(own) = job.speed(now) else {
                 continue;
             };
-            let cut = start_of(first + plan::share(window, first, &state.link));
+            let cut = start_of(first + plan::share(window, first, &state.line.link));
             let end = job.end.min(start_of(window.blocks.end));
             // The rest of it has to be worth another round trip.
-            if end >= cut + state.link.catch_up(state.link.speed.max(own)) {
+            if end >= cut + state.line.link.catch_up(state.line.link.speed.max(own)) {
                 state.cut(index, cut);
             }
         }
@@ -1444,7 +1308,7 @@ impl Inner {
         let goals: Vec<Range<u64>> = goals
             .map(|goal| start_of(goal.blocks.start)..start_of(goal.blocks.end))
             .collect();
-        while !goals.is_empty() && state.jobs.len() < state.link.connections {
+        while !goals.is_empty() && state.jobs.len() < state.line.link.connections {
             let rest = |job: &Job| {
                 let goal = goals.iter().find(|goal| goal.contains(&job.next));
                 goal.map_or(0, |goal| job.end.min(goal.end) - job.next)
@@ -1458,8 +1322,8 @@ impl Inner {
             let (next, left) = (state.jobs[index].next, rest(&state.jobs[index]) as f64);
             // It goes on while the other one asks. As the last one it may have
             // the whole line, and be done before that has got anywhere.
-            let delay = state.link.delay.as_secs_f64();
-            let alone = state.room().map_or(own, |_| state.link.alone.max(own));
+            let delay = state.line.link.delay.as_secs_f64();
+            let alone = state.line.room().map_or(own, |_| state.line.link.alone.max(own));
             let cut = blocks_to(next + ((left + own * delay) / 2.0) as u64);
             let end = blocks_to(next + left as u64);
             if left < alone * delay * 3.0 || cut >= end {
@@ -1489,7 +1353,7 @@ impl Inner {
         let mut aimed = (0..state.jobs.len())
             .filter(|index| aim.is_some_and(|aim| state.jobs[*index].works_on(aim)));
         let last_aimed = match (aimed.next(), aimed.next()) {
-            (Some(index), None) if state.link.connections > 1 => Some(index),
+            (Some(index), None) if state.line.link.connections > 1 => Some(index),
             _ => None,
         };
         let victim = state
@@ -1529,7 +1393,7 @@ impl Inner {
             inner.check(&opened, range.start)?;
             {
                 let mut state = inner.lock();
-                state.link.delay = round_trip(state.link.delay, asked.elapsed());
+                state.line.answered(asked.elapsed());
             }
             inner.drain(id, opened.body).await
         });
@@ -1590,9 +1454,10 @@ impl Inner {
     fn receive(self: &Arc<Self>, id: u64, data: &[u8]) -> bool {
         let mut guard = self.lock();
         let state = &mut *guard;
-        let stuck = state.stuck();
-        let flows = |job: &&Job| job.first.is_some() && job.alive.elapsed() < stuck;
-        let answered = state.jobs.iter().filter(flows).count() as u32;
+        let stuck = state.line.stuck();
+        let begun = state.jobs.iter().filter(|job| job.first.is_some());
+        let flowing = begun.clone().filter(|job| job.alive.elapsed() < stuck).count() as u32;
+        let begun = begun.count() as u32;
         let Some(job) = state.jobs.iter_mut().find(|job| job.id == id) else {
             return false;
         };
@@ -1605,11 +1470,7 @@ impl Inner {
         job.next += len;
         job.got += len;
         let goes_on = job.next < job.end;
-        state.arrivals.push_back(Arrival { at: now, len, answered });
-        let old = |arrival: &Arrival| now - arrival.at > SPEED_OVER;
-        while state.arrivals.front().is_some_and(old) {
-            state.arrivals.pop_front();
-        }
+        state.line.brought(now, len, flowing, begun);
         // The server answers: whatever was wrong is over.
         state.trouble = None;
 
@@ -1633,11 +1494,11 @@ impl Inner {
                 state.have.insert(block);
                 state.busy.remove(block);
                 self.keep(state, block / PART);
-                state.expect();
+                state.line.expect();
             }
         }
         self.judge(state);
-        if state.jobs.len() < state.link.connections {
+        if state.jobs.len() < state.line.link.connections {
             // What follows a goal is asked for in time: the line would stand
             // idle until the answer comes.
             let goals = self.goals(state);
@@ -1658,23 +1519,18 @@ impl Inner {
             return;
         };
         let now = Instant::now();
-        let job = &state.jobs[index];
-        let complete = job.next >= job.end;
-        if let Some(first) = job.first
-            && job.got >= BLOCK / 2
-        {
-            // Some of it may have waited on the way, and come at once.
-            let took = (now - first).max(Duration::from_millis(50));
-            let speed = job.got as f64 / took.as_secs_f64();
-            if state.full.is_none_or(|since| since > first) {
-                state.link.alone = state.link.alone * 0.7 + speed * 0.3;
-            }
+        let Job { first, got, next, end, .. } = state.jobs[index];
+        let complete = next >= end;
+        if let Some(first) = first.filter(|_| got >= BLOCK / 2) {
+            state.line.finished(first, now, got);
         }
-        state.expect();
+        state.line.expect();
         state.stop(index);
         match result {
             Ok(()) if complete => {
-                state.link.connections = (state.link.connections + 1).min(state.most_connections);
+                let most = state.most_connections;
+                let link = &mut state.line.link;
+                link.connections = (link.connections + 1).min(most);
             }
             Ok(()) => self.failed(&mut state, Error::Protocol("cut short".into()), now),
             Err(error) => self.failed(&mut state, error, now),
@@ -1694,10 +1550,11 @@ impl Inner {
             // It said so: this server takes fewer requests at once.
             state.most_connections = (state.most_connections / 2).max(1);
         }
+        let link = &mut state.line.link;
         if !state.jobs.is_empty() {
-            state.link.connections = (state.link.connections - 1).max(1);
+            link.connections = (link.connections - 1).max(1);
         }
-        state.link.connections = state.link.connections.min(state.most_connections);
+        link.connections = link.connections.min(state.most_connections);
         let (attempts, since) = match &state.trouble {
             Some(trouble) => (trouble.attempts + 1, trouble.since),
             None => (1, now),
@@ -1874,13 +1731,6 @@ impl Inner {
             }
         }
     }
-}
-
-/// What a round trip takes, after another one took `new`. A long one may have
-/// been an exception, or had a connection to make; a short one was possible.
-fn round_trip(old: Duration, new: Duration) -> Duration {
-    let share = if new < old { 0.5 } else { 0.2 };
-    old.mul_f64(1.0 - share) + new.mul_f64(share)
 }
 
 fn block_of(pos: u64) -> u32 {

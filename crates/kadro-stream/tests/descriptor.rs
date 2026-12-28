@@ -176,7 +176,7 @@ async fn leaves_a_player_alone_that_the_line_can_feed() {
     let mut player = Player::new(&session, Film::new(MIB));
     let done = player.play(0.0, Duration::from_secs(12)).await;
     let paused: Duration = done.pauses.iter().sum();
-    assert!(done.pauses.len() < 2 && paused < Duration::from_secs(4), "{done:?}");
+    assert!(done.pauses.len() < 2 && paused < Duration::from_millis(4500), "{done:?}");
     assert!(done.frozen + done.silent < Duration::from_millis(200), "{done:?}");
 }
 

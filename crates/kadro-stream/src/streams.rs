@@ -473,7 +473,10 @@ impl Stream {
     }
 
     fn lasts(&self, duration: f64) {
-        if let Some(session) = self.session.as_ref().filter(|_| duration > 0.0 && self.exact().is_none()) {
+        if let Some(session) = &self.session
+            && duration > 0.0
+            && self.exact().is_none()
+        {
             *self.even.lock().unwrap() = Some(Index::even(duration, session.size()));
         }
     }
@@ -492,10 +495,11 @@ impl Stream {
     /// How fast the player uses the file up at `time`.
     fn pace(&self, index: &Index, time: f64) -> Pace {
         let sound = self.sound.load(Ordering::Relaxed);
+        let appetite = self.contents.get().map(|contents| contents.appetite(sound));
         Pace {
             bitrate: index.bitrate(time, AHEAD),
             rate: *self.rate.lock().unwrap(),
-            appetite: self.contents.get().map(|contents| contents.appetite(sound)).unwrap_or_default(),
+            appetite: appetite.unwrap_or_default(),
         }
     }
 

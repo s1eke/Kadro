@@ -15,6 +15,7 @@
 //! - [`source`]: what a kind of remote file has to offer.
 //! - [`plan`]: which part to fetch next, as a pure function.
 //! - [`session`]: one open file, its blocks, readers and requests.
+//! - `line`: what the way to the server has shown it can do.
 //! - [`server`]: the loopback server players read from.
 //! - [`descriptor`]: the same as a file, for players that take one.
 //! - [`index`]: what the video is made of, and which byte a moment of it is at.
@@ -28,6 +29,7 @@ mod disk;
 mod error;
 mod http;
 pub mod index;
+mod line;
 pub mod plan;
 pub mod server;
 pub mod session;
