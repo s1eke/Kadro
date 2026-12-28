@@ -32,9 +32,14 @@ mod engine;
 mod facts;
 mod graphics;
 mod media_file;
+mod rests;
 mod still;
 mod streams;
 mod tone;
+
+#[cfg(test)]
+#[path = "../tests/films/mod.rs"]
+mod films;
 
 use std::{cell::RefCell, collections::HashMap};
 
@@ -153,8 +158,22 @@ pub fn install() -> Result<(), InstallError> {
         media_file::EXTENSION,
         PRIORITY,
     );
+    if let Some(app) = gio::Application::default() {
+        app.connect_shutdown(|_| leave());
+    }
     log::info!("kadro media backend: {}", gst::version_string());
     Ok(())
+}
+
+/// Takes down every pipeline, as the program ends. What still plays would go
+/// on while the graphics card's driver is unloaded beneath it, and the last
+/// thing the program did would now and then be to crash.
+fn leave() {
+    still::leave();
+    let open = STREAMS.take();
+    for stream in open.iter().filter_map(glib::WeakRef::upgrade) {
+        stream.leave();
+    }
 }
 
 /// Plays `source` at `rate` (clamped to [`MIN_RATE`]..=[`MAX_RATE`]), now and
@@ -273,9 +292,11 @@ mod tests {
         let rank = |name: &str| gst::ElementFactory::find(name).map(|decoder| decoder.rank());
         let ours = rank("dav1ddec").unwrap();
         assert!(rank("av1dec").is_none_or(|slow| slow < ours));
-        // The graphics card still comes first.
-        for card in ["nvav1dec", "vaav1dec"] {
-            assert!(rank(card).is_none_or(|card| card > ours), "{card}");
+        // The graphics card still comes first. What it has just now is no
+        // answer: other tests take stills meanwhile, which do without it.
+        for (card, rank) in super::decoders::hardware() {
+            let av1 = ["nvav1dec", "vaav1dec"].contains(&card.name().as_str());
+            assert!(!av1 || *rank > ours, "{card:?}");
         }
     }
 }

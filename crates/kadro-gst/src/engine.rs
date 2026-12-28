@@ -14,6 +14,7 @@ use gst::{glib, prelude::*};
 use crate::{
     decoders::{self, Software},
     facts::{self, Facts},
+    rests::{self, Rests},
     streams::{self, Choice, Lacking, Sound},
 };
 
@@ -62,6 +63,8 @@ pub(crate) enum Event {
 struct Seek {
     to: gst::ClockTime,
     rate: f64,
+    /// The picture that belongs there is on the screen already.
+    pictured: bool,
 }
 
 pub(crate) struct Engine {
@@ -97,6 +100,8 @@ pub(crate) struct Engine {
     last: Cell<gst::ClockTime>,
     /// The video decoder in use, from the moment it is made.
     decoder: Arc<glib::WeakRef<gst::Element>>,
+    /// Which picture is the one to show where few come.
+    rests: Rests,
     /// The graphics card's decoder failed on this stream.
     fell_back: Cell<bool>,
     /// Keeps the graphics card out while the stream opens again after that.
@@ -136,8 +141,18 @@ impl Engine {
         set_up_source(&playbin);
         let choice = Choice::default();
         streams::pick(&playbin, Some(&choice));
+        rests::make_room(&playbin);
         let decoder = Arc::new(glib::WeakRef::new());
-        watch_decoder(&playbin, &decoder);
+        let rests = Rests::default();
+        decoders::watch(&playbin, {
+            let (decoder, rests, sink) = (decoder.clone(), rests.clone(), video_sink.downgrade());
+            move |element| {
+                decoder.set(Some(element));
+                if let Some(sink) = sink.upgrade() {
+                    rests.watch(element, &sink);
+                }
+            }
+        });
         keep_fields_in_memory(video_sink, &decoder);
 
         let engine = Rc::new(Engine {
@@ -160,6 +175,7 @@ impl Engine {
             next: Cell::new(None),
             last: Cell::new(gst::ClockTime::ZERO),
             decoder,
+            rests,
             fell_back: Cell::new(false),
             software: RefCell::new(None),
             watch: RefCell::new(None),
@@ -200,10 +216,7 @@ impl Engine {
     /// follows it, so a dragged seek bar stays in step with the finger.
     pub(crate) fn seek(&self, to: gst::ClockTime) {
         self.ended.set(false);
-        let seek = Seek {
-            to,
-            rate: self.rate.get(),
-        };
+        let seek = self.to(to);
         if !self.prepared.get() || self.seeking.get().is_some() {
             self.next.set(Some(seek));
         } else {
@@ -252,16 +265,18 @@ impl Engine {
     /// What there is to hear in the film.
     pub(crate) fn sounds(&self) -> Vec<Sound> {
         let playing = self.streams.borrow();
-        let asked = self.asked.get().and_then(|sound| self.sound(sound));
-        // The one asked for last, though the other may still be playing out.
-        streams::sounds(&self.all_streams(), asked.as_ref().map_or(&playing, std::slice::from_ref))
+        let chosen = self.chosen().map(|(_, sound)| sound);
+        // The user's choice, though the other may still be playing out.
+        streams::sounds(&self.all_streams(), chosen.as_ref().map_or(&playing, std::slice::from_ref))
     }
 
     /// Plays the sound with this number, now and whenever the stream opens
     /// anew.
     pub(crate) fn choose_sound(&self, sound: usize) {
         self.choice.set(sound);
-        if self.prepared.get() && self.take_choice() {
+        // On its way somewhere it changes when it is there: GStreamer may lock
+        // up for good when streams are exchanged that have only just begun.
+        if self.prepared.get() && self.seeking.get().is_none() && self.take_choice() {
             // What is on its way to the speakers is still the other one.
             self.seek(self.position());
         }
@@ -269,7 +284,7 @@ impl Engine {
 
     /// Asks for the sound of the user's choice, unless it plays already.
     fn take_choice(&self) -> bool {
-        let Some((number, sound)) = self.choice.get().and_then(|n| Some((n, self.sound(n)?))) else {
+        let Some((number, sound)) = self.chosen() else {
             return false;
         };
         let plays = match self.asked.get() {
@@ -290,9 +305,12 @@ impl Engine {
         self.playbin.send_event(gst::event::SelectStreams::new(ids))
     }
 
-    /// The sound with this number.
-    fn sound(&self, number: usize) -> Option<gst::Stream> {
-        streams::in_file_order(&self.all_streams()).into_iter().nth(number)
+    /// The sound of the user's choice, and its number, where there is one that
+    /// can be heard.
+    fn chosen(&self) -> Option<(usize, gst::Stream)> {
+        let number = self.choice.get()?;
+        let sound = streams::in_file_order(&self.all_streams()).into_iter().nth(number)?;
+        streams::can_decode(&sound).then_some((number, sound))
     }
 
     fn all_streams(&self) -> Vec<gst::Stream> {
@@ -311,11 +329,7 @@ impl Engine {
 
     /// Opens the stream anew, to go on where it is.
     fn reopen(&self) {
-        let to = self.position();
-        self.next.set(Some(Seek {
-            to,
-            rate: self.rate.get(),
-        }));
+        self.next.set(Some(self.to(self.position())));
         self.seeking.set(None);
         self.prepared.set(false);
         self.buffering.set(false);
@@ -325,9 +339,23 @@ impl Engine {
         self.asked.set(None);
         self.lacking.take();
         (self.listener)(Event::Reopening);
-        let _ = self.playbin.set_state(gst::State::Null);
+        self.shut();
         let _ = self.playbin.set_state(gst::State::Paused);
         self.sync_state();
+    }
+
+    /// Takes the pipeline down, to be opened again.
+    ///
+    /// It gives up its outputs on the way back from `Paused`. One that failed
+    /// before it had a first frame never got there, and would leave that out:
+    /// GStreamer 1.24 then finds them in place when it opens the next time, and
+    /// aborts the program. So it is told that it got there.
+    fn shut(&self) {
+        let (last, _, pending) = self.playbin.state(gst::ClockTime::ZERO);
+        if last.is_err() && pending != gst::State::VoidPending {
+            let _ = self.playbin.continue_state(gst::StateChangeSuccess::Success);
+        }
+        let _ = self.playbin.set_state(gst::State::Null);
     }
 
     pub(crate) fn facts(&self) -> Facts {
@@ -373,10 +401,7 @@ impl Engine {
     /// takes its speed from the segment, which that leaves alone: at 4× it
     /// passes four seconds of sound a second on to the sink, unstretched.
     fn apply_rate(&self) {
-        let seek = Seek {
-            to: self.position(),
-            rate: self.rate.get(),
-        };
+        let seek = self.to(self.position());
         if self.seeking.get().is_some() {
             self.next.set(Some(seek));
         } else {
@@ -384,8 +409,18 @@ impl Engine {
         }
     }
 
+    /// The seek to `to`, at the speed the app wants.
+    fn to(&self, to: gst::ClockTime) -> Seek {
+        Seek {
+            to,
+            rate: self.rate.get(),
+            pictured: false,
+        }
+    }
+
     fn start(&self, seek: Seek) {
         let _ = self.playbin.set_state(gst::State::Paused);
+        self.rests.send(seek.to);
         let flags = gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE;
         let started = self.playbin.seek(
             seek.rate,
@@ -411,6 +446,7 @@ impl Engine {
             MessageView::AsyncDone(_) => self.on_async_done(),
             MessageView::StreamCollection(told) => {
                 self.collection.replace(Some(told.stream_collection()));
+                self.lacking.borrow_mut().look_through(&self.all_streams(), &self.choice);
             }
             MessageView::StreamsSelected(selected) => {
                 self.streams.replace(selected.streams().collect());
@@ -494,12 +530,24 @@ impl Engine {
             self.on_open();
         } else if let Some(done) = self.seeking.take() {
             self.last.set(done.to);
-            match self.next.take() {
+            // One chosen on the way waited for this.
+            let other_sound = self.take_choice();
+            match self.next.take().or_else(|| self.for_its_picture(done)) {
                 Some(seek) => self.start(seek),
+                None if other_sound => self.start(self.to(done.to)),
                 None => (self.listener)(Event::Seeked),
             }
         }
         self.sync_state();
+    }
+
+    /// The seek that puts the right picture on the screen, when `done` got
+    /// there without it: to the moment that one came up. The way back from
+    /// there follows, and leaves it where it is.
+    fn for_its_picture(&self, done: Seek) -> Option<Seek> {
+        let to = self.rests.missing().filter(|_| !done.pictured)?;
+        self.next.set(Some(Seek { pictured: true, ..done }));
+        Some(Seek { to, ..done })
     }
 
     /// The decoders are chosen, and it can seek.
@@ -523,10 +571,9 @@ impl Engine {
         match self.next.take() {
             Some(seek) => self.start(seek),
             // Unless it was sent somewhere just now, on being prepared.
-            None if (rate != 1.0 || other_sound) && self.seeking.get().is_none() => self.start(Seek {
-                to: gst::ClockTime::ZERO,
-                rate,
-            }),
+            None if (rate != 1.0 || other_sound) && self.seeking.get().is_none() => {
+                self.start(self.to(gst::ClockTime::ZERO));
+            }
             None => {}
         }
     }
@@ -542,31 +589,6 @@ impl Drop for Engine {
         self.watch.take();
         let _ = self.playbin.set_state(gst::State::Null);
     }
-}
-
-/// Keeps `decoder` at the video decoder `playbin` made last.
-fn watch_decoder(playbin: &gst::Element, decoder: &Arc<glib::WeakRef<gst::Element>>) {
-    fn decodes(element: &gst::Element) -> bool {
-        element.factory().is_some_and(|factory| decoders::decodes_video(&factory))
-    }
-    let decoder = decoder.clone();
-    playbin.connect("deep-element-added", false, move |args| {
-        let element = args.get(2).and_then(|value| value.get::<gst::Element>().ok());
-        if let Some(element) = element
-            && decodes(&element)
-        {
-            // Some are made of others: the outermost is the one chosen.
-            let mut parent = element.parent();
-            while let Some(object) = parent {
-                if object.downcast_ref::<gst::Element>().is_some_and(decodes) {
-                    return None;
-                }
-                parent = object.parent();
-            }
-            decoder.set(Some(&element));
-        }
-        None
-    });
 }
 
 /// Has the decoder leave pictures made of two fields in the processor's

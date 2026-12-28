@@ -5,6 +5,8 @@
 
 #![cfg(target_os = "linux")]
 
+mod films;
+
 use std::{
     cell::RefCell,
     path::Path,
@@ -45,6 +47,57 @@ fn make_clip(path: &Path) {
     );
     pipeline.set_state(gst::State::Null).unwrap();
     assert_eq!(done.unwrap().type_(), gst::MessageType::Eos);
+}
+
+/// How bright the picture of `stream` is as `window` draws it, from 0 to 255.
+fn brightness(stream: &gtk::MediaFile, window: &gtk::Window) -> u8 {
+    let snapshot = gtk::Snapshot::new();
+    stream.snapshot(&snapshot, 32.0, 18.0);
+    let drawn = snapshot.to_node().expect("there is a picture");
+    let drawn = window.renderer().unwrap().render_texture(drawn, None);
+    let mut points = vec![0; 4 * 32 * 18];
+    drawn.download(&mut points, 4 * 32);
+    // Blue, green and red of a grey are the same.
+    points[4 * (9 * 32 + 16)]
+}
+
+/// A recording of a screen on which little happens: whoever goes to a moment
+/// in between sees what was on the screen then.
+fn a_film_that_rests_shows_what_belongs_there(folder: &Path) {
+    let path = folder.join("slides.mkv");
+    let slides = [(0, 40), (1, 130), (9, 220), (10, 220), (11, 220), (12, 220)];
+    films::make(&path, &slides, "vp8enc deadline=1 ! matroskamux");
+    let [first, second, third] = [28, 133, 237];
+    let source = path.to_str().unwrap();
+    kadro_gst::set_rate(source, 4.0);
+    let stream = gtk::MediaFile::for_filename(source);
+    let window = gtk::Window::builder().child(&gtk::Picture::for_paintable(&stream)).build();
+    window.present();
+    stream.play();
+    stream.pause();
+    let shows = |grey: u8| {
+        stream.intrinsic_width() > 0 && brightness(&stream, &window).abs_diff(grey) < 12
+    };
+    until("the first slide", || stream.is_prepared() && shows(first));
+    for time in [5_000_000, 8_000_000, 500_000, 2_000_000] {
+        stream.seek(time);
+        until("the seek", || !stream.is_seeking());
+        assert!((stream.timestamp() - time).abs() < 50_000, "{}", stream.timestamp());
+        // GTK takes a picture over a moment after it came.
+        run_for(Duration::from_millis(100));
+        let slide = if time < 1_000_000 { first } else { second };
+        assert!(shows(slide), "at {time}: {}", brightness(&stream, &window));
+    }
+    stream.play();
+    until("the time before the next slide", || stream.timestamp() > 8_000_000);
+    assert!(shows(second), "{} is early", brightness(&stream, &window));
+    until("the next slide", || shows(third));
+    // GTK is told the time every now and then only, and four times as much of
+    // it passes.
+    assert!((8_500_000..10_000_000).contains(&stream.timestamp()), "{}", stream.timestamp());
+    window.destroy();
+    drop(stream);
+    kadro_gst::release(source);
 }
 
 #[test]
@@ -141,6 +194,8 @@ fn gtk_plays_through_the_backend() {
     kadro_gst::release(source);
     assert_eq!(kadro_gst::open_streams(), 0);
     assert_eq!(kept.intrinsic_width(), 320);
+
+    a_film_that_rests_shows_what_belongs_there(folder.path());
 
     // A file that is not there is an error, not a hang.
     let missing = gtk::MediaFile::for_filename("/nowhere/at-all.mp4");

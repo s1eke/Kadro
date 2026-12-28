@@ -75,24 +75,35 @@ pub(crate) fn pick(playbin: &gst::Element, choice: Option<&Choice>) {
     });
 }
 
-/// Whether `stream` is one to play of `all`.
+/// Whether to ask for `stream` of `all`.
+///
+/// Not when nothing here decodes it: GStreamer finds that out by itself, but
+/// asks once more in the meantime, and version 1.24 then waits for it for good.
+/// Where there is nothing else to play, it is the one to fail with.
 fn is_wanted(all: &[gst::Stream], stream: &gst::Stream, choice: Option<&Choice>) -> bool {
-    let kind = stream.stream_type();
-    if kind.contains(gst::StreamType::AUDIO) {
-        let Some(choice) = choice else {
-            return false;
-        };
-        let chosen = choice.get().and_then(|sound| in_file_order(all).into_iter().nth(sound));
-        if let Some(chosen) = chosen {
-            return &chosen == stream;
-        }
-    } else if !kind.contains(gst::StreamType::VIDEO) {
+    if !stream.stream_type().intersects(gst::StreamType::VIDEO | gst::StreamType::AUDIO) {
         return false;
     }
-    let same = || all.iter().filter(|other| other.stream_type() == kind);
-    // Where nothing plays any of them, the first is the one to complain about.
-    let best = same().find(|stream| can_decode(stream)).or_else(|| same().next());
-    best == Some(stream)
+    let best = best(all, choice);
+    if best.iter().any(can_decode) {
+        best.contains(stream) && can_decode(stream)
+    } else {
+        best.first() == Some(stream)
+    }
+}
+
+/// The picture and the sound of `all` that are to be played, if they can be.
+fn best(all: &[gst::Stream], choice: Option<&Choice>) -> Vec<gst::Stream> {
+    let first = |kind| {
+        let same = || all.iter().filter(|stream| stream.stream_type().contains(kind));
+        // Where nothing plays any of them, the first is the one to complain about.
+        same().find(|stream| can_decode(stream)).or_else(|| same().next()).cloned()
+    };
+    let sound = choice.and_then(|choice| {
+        let chosen = choice.get().and_then(|sound| in_file_order(all).into_iter().nth(sound));
+        chosen.filter(can_decode).or_else(|| first(gst::StreamType::AUDIO))
+    });
+    first(gst::StreamType::VIDEO).into_iter().chain(sound).collect()
 }
 
 /// The sounds among `all` as the file has them. GStreamer puts those first
@@ -127,7 +138,7 @@ pub(crate) fn sounds(all: &[gst::Stream], playing: &[gst::Stream]) -> Vec<Sound>
 }
 
 /// Whether anything here takes what is in `stream`.
-fn can_decode(stream: &gst::Stream) -> bool {
+pub(crate) fn can_decode(stream: &gst::Stream) -> bool {
     let Some(caps) = stream.caps() else {
         // Nobody knows yet.
         return true;
@@ -146,7 +157,19 @@ fn can_decode(stream: &gst::Stream) -> bool {
 pub(crate) struct Lacking(Vec<gst::Caps>);
 
 impl Lacking {
-    /// Takes in a message of the pipeline, which may tell of such a stream.
+    /// Goes through the streams of a film for what [`pick`] had to leave out.
+    pub(crate) fn look_through(&mut self, all: &[gst::Stream], choice: &Choice) {
+        for stream in best(all, Some(choice)) {
+            if let Some(format) = stream.caps()
+                && !can_decode(&stream)
+            {
+                self.add(format);
+            }
+        }
+    }
+
+    /// Takes in a message of the pipeline, which may tell of a stream that no
+    /// decoder took in the end.
     pub(crate) fn hear(&mut self, message: &gst::Message) {
         if !gst_pbutils::MissingPluginMessage::is(message) {
             return;
@@ -157,7 +180,14 @@ impl Lacking {
         if told.get::<&str>("type") == Ok("decoder")
             && let Ok(format) = told.get::<gst::Caps>("detail")
         {
-            log::warn!("nothing here decodes {format}");
+            self.add(format);
+        }
+    }
+
+    fn add(&mut self, format: gst::Caps) {
+        let name = name_of(&format);
+        if self.0.iter().all(|known| name_of(known) != name) {
+            log::warn!("nothing here decodes {name}: {format}");
             self.0.push(format);
         }
     }
@@ -169,5 +199,72 @@ impl Lacking {
             name.is_some_and(|name| kinds.iter().any(|kind| name.starts_with(kind)))
         };
         self.0.iter().find(of_kind).map(name_of)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A film with streams of these formats.
+    fn film(formats: &[&str]) -> Vec<gst::Stream> {
+        gst::init().unwrap();
+        let stream = |(number, format): (usize, &&str)| {
+            let kind = match format.split_once('/').unwrap().0 {
+                "video" => gst::StreamType::VIDEO,
+                "audio" => gst::StreamType::AUDIO,
+                _ => gst::StreamType::TEXT,
+            };
+            let caps = gst::Caps::new_empty_simple(*format);
+            let flags = gst::StreamFlags::empty();
+            gst::Stream::new(Some(&format!("{number:03}")), Some(&caps), kind, flags)
+        };
+        formats.iter().enumerate().map(stream).collect()
+    }
+
+    fn asked_for(film: &[gst::Stream], choice: Option<&Choice>) -> Vec<bool> {
+        film.iter().map(|stream| is_wanted(film, stream, choice)).collect()
+    }
+
+    fn lacking(film: &[gst::Stream], choice: &Choice) -> Vec<String> {
+        let mut lacking = Lacking::default();
+        lacking.look_through(film, choice);
+        lacking.0.iter().map(name_of).collect()
+    }
+
+    // `x-raw` needs no decoder: it plays whatever is installed.
+
+    #[test]
+    fn a_picture_and_a_sound_are_asked_for() {
+        let film = film(&["video/x-raw", "audio/x-raw", "audio/x-raw", "text/x-raw"]);
+        let choice = Choice::default();
+        assert_eq!(asked_for(&film, Some(&choice)), [true, true, false, false]);
+        assert_eq!(asked_for(&film, None), [true, false, false, false]);
+        choice.set(1);
+        assert_eq!(asked_for(&film, Some(&choice)), [true, false, true, false]);
+        assert!(lacking(&film, &choice).is_empty());
+    }
+
+    #[test]
+    fn what_nothing_decodes_is_told_of_and_not_asked_for() {
+        let choice = Choice::default();
+        let unheard = film(&["video/x-raw", "audio/x-kadro", "audio/x-other"]);
+        assert_eq!(asked_for(&unheard, Some(&choice)), [true, false, false]);
+        assert_eq!(lacking(&unheard, &choice), ["KADRO"]);
+        let unseen = film(&["video/x-kadro", "audio/x-kadro", "audio/x-raw"]);
+        assert_eq!(asked_for(&unseen, Some(&choice)), [false, false, true]);
+        assert_eq!(lacking(&unseen, &choice), ["KADRO"]);
+        // A choice of what cannot be heard is none.
+        choice.set(0);
+        assert_eq!(asked_for(&unseen, Some(&choice)), [false, false, true]);
+    }
+
+    #[test]
+    fn a_film_of_which_nothing_plays_fails_with_one_of_its_streams() {
+        let film = film(&["audio/x-kadro", "video/x-other", "video/x-kadro"]);
+        let choice = Choice::default();
+        assert_eq!(asked_for(&film, Some(&choice)), [false, true, false]);
+        assert_eq!(asked_for(&film, None), [false, true, false]);
+        assert_eq!(lacking(&film, &choice), ["OTHER", "KADRO"]);
     }
 }

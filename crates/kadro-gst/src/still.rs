@@ -1,10 +1,7 @@
 //! Still pictures out of a video: for lists, and for the seek bar.
 
 use std::{
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU32, Ordering},
-    },
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Instant,
 };
 
@@ -12,7 +9,9 @@ use gst::prelude::*;
 
 use crate::{
     decoders::{self, Software},
-    engine, streams,
+    engine,
+    rests::Rests,
+    streams,
     tone::Tone,
 };
 
@@ -24,8 +23,30 @@ const PATIENCE: gst::ClockTime = gst::ClockTime::from_seconds(12);
 /// a black or white frame.
 const EMPTY: usize = 40;
 
-/// How many videos are open for pictures.
-static OPEN: AtomicU32 = AtomicU32::new(0);
+/// The videos open for pictures.
+static OPEN: Mutex<Open> = Mutex::new(Open { playbins: Vec::new(), left: false });
+
+struct Open {
+    playbins: Vec<gst::Element>,
+    /// The program ends: none starts any more.
+    left: bool,
+}
+
+fn open() -> MutexGuard<'static, Open> {
+    OPEN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Stops them all for good, whoever waits for them: the program ends.
+pub(crate) fn leave() {
+    let playbins = {
+        let mut open = open();
+        open.left = true;
+        std::mem::take(&mut open.playbins)
+    };
+    for playbin in playbins {
+        let _ = playbin.set_state(gst::State::Null);
+    }
+}
 
 /// Why there is no picture.
 #[derive(Debug)]
@@ -38,6 +59,8 @@ pub enum StillError {
     Timeout,
     /// The file has no picture (music).
     NoPicture,
+    /// The program ends.
+    Leaving,
 }
 
 impl std::fmt::Display for StillError {
@@ -47,6 +70,7 @@ impl std::fmt::Display for StillError {
             StillError::Failed(error) => write!(f, "{error}"),
             StillError::Timeout => write!(f, "it took too long"),
             StillError::NoPicture => write!(f, "there is no picture in it"),
+            StillError::Leaving => write!(f, "the program ends"),
         }
     }
 }
@@ -61,6 +85,7 @@ pub struct Stills {
     playbin: gst::Element,
     sink: gst_app::AppSink,
     bus: gst::Bus,
+    rests: Rests,
 }
 
 impl Stills {
@@ -95,13 +120,23 @@ impl Stills {
         playbin.set_property_from_str("flags", "video+deinterlace");
         engine::set_up_source(&playbin);
         streams::pick(&playbin, None);
+        let rests = Rests::default();
+        let watching = rests.clone();
+        decoders::watch(&playbin, move |decoder| watching.watch(decoder, bin.upcast_ref()));
         let bus = playbin.bus().expect("a playbin has a bus");
-        OPEN.fetch_add(1, Ordering::Relaxed);
-        Ok(Stills { playbin, sink, bus })
+        Ok(Stills { playbin, sink, bus, rests })
     }
 
     fn start(&self) -> Result<(), StillError> {
-        if self.playbin.set_state(gst::State::Paused).is_err() {
+        let started = {
+            let mut open = open();
+            if open.left {
+                return Err(StillError::Leaving);
+            }
+            open.playbins.push(self.playbin.clone());
+            self.playbin.set_state(gst::State::Paused)
+        };
+        if started.is_err() {
             // The bus knows more.
             self.settle()?;
             return Err(StillError::NoPicture);
@@ -118,17 +153,26 @@ impl Stills {
     /// The picture at `time`, as a JPEG: that of the keyframe before it, or
     /// the very one when `exact`, which takes longer.
     pub fn at(&self, time: f64, exact: bool) -> Result<Vec<u8>, StillError> {
-        let how = if exact {
-            gst::SeekFlags::ACCURATE
-        } else {
-            gst::SeekFlags::KEY_UNIT | gst::SeekFlags::SNAP_BEFORE
-        };
         let to = gst::ClockTime::from_seconds_f64(time.max(0.0));
-        // One that cannot seek still has the picture it opened with.
-        if self.playbin.seek_simple(gst::SeekFlags::FLUSH | how, to).is_ok() {
-            self.settle()?;
+        if !exact {
+            self.go(to, gst::SeekFlags::KEY_UNIT | gst::SeekFlags::SNAP_BEFORE)?;
+            return self.picture();
+        }
+        self.rests.send(to);
+        self.go(to, gst::SeekFlags::ACCURATE)?;
+        if let Some(due) = self.rests.missing() {
+            self.go(due, gst::SeekFlags::ACCURATE)?;
         }
         self.picture()
+    }
+
+    /// Goes to `to`. A video that cannot do that still has the picture it
+    /// opened with.
+    fn go(&self, to: gst::ClockTime, how: gst::SeekFlags) -> Result<(), StillError> {
+        match self.playbin.seek_simple(gst::SeekFlags::FLUSH | how, to) {
+            Ok(()) => self.settle(),
+            Err(_) => Ok(()),
+        }
     }
 
     /// A picture that says something about the video: not the black or the
@@ -201,7 +245,9 @@ impl Stills {
 impl Drop for Stills {
     fn drop(&mut self) {
         let _ = self.playbin.set_state(gst::State::Null);
-        if OPEN.fetch_sub(1, Ordering::Relaxed) == 1 {
+        let mut open = open();
+        open.playbins.retain(|playbin| *playbin != self.playbin);
+        if open.playbins.is_empty() {
             give_back();
         }
     }
@@ -287,6 +333,7 @@ fn give_back() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::films;
 
     /// Ten seconds of a test picture, black for the first `black` of them, and
     /// where they are.
@@ -345,6 +392,22 @@ mod tests {
         assert_ne!(first, second);
         let whole = Stills::open(&uri, None).unwrap();
         assert_eq!(size_of(&whole.at(2.0, true).unwrap()), (640, 360));
+    }
+
+    #[test]
+    fn takes_what_is_on_the_screen_while_a_film_rests() {
+        gst::init().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("slides.mkv");
+        let slides = [(0, 40), (1, 130), (9, 220), (10, 220)];
+        films::make(&path, &slides, "vp8enc deadline=1 ! matroskamux");
+        let uri = gst::glib::filename_to_uri(&path, None).unwrap();
+        let stills = Stills::open(&uri, None).unwrap();
+        let first = stills.at(0.5, true).unwrap();
+        let second = stills.at(1.5, true).unwrap();
+        assert_ne!(first, second);
+        assert!(stills.at(5.0, true).unwrap() == second);
+        assert!(stills.at(9.5, true).unwrap() != second);
     }
 
     #[test]

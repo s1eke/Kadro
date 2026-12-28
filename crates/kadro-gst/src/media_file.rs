@@ -296,6 +296,13 @@ mod imp {
             self.frame.replace(still);
             drop(self.engine.take());
         }
+
+        /// The same when nobody will look any more. The picture goes as well:
+        /// it keeps the graphics card's thread.
+        pub(super) fn leave(&self) {
+            self.shut_down();
+            self.frame.take();
+        }
     }
 }
 
@@ -328,6 +335,10 @@ impl MediaFile {
 
     pub(crate) fn shut_down(&self) {
         self.imp().shut_down();
+    }
+
+    pub(crate) fn leave(&self) {
+        self.imp().leave();
     }
 
     pub(crate) fn choose_decoder(&self) {

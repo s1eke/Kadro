@@ -33,7 +33,7 @@ pub(crate) fn is_hardware(decoder: &gst::Element) -> bool {
 
 /// The graphics cards' decoders, with the rank each has while they are used.
 /// Those GStreamer never picks by itself are left out.
-fn hardware() -> &'static [(gst::ElementFactory, gst::Rank)] {
+pub(crate) fn hardware() -> &'static [(gst::ElementFactory, gst::Rank)] {
     static ALL: OnceLock<Vec<(gst::ElementFactory, gst::Rank)>> = OnceLock::new();
     ALL.get_or_init(|| {
         let nvidia = crate::graphics::driver().is_none_or(|driver| driver == "nvidia");
@@ -126,4 +126,31 @@ pub(crate) fn find(
             Ok(None) | Err(_) => return None,
         }
     }
+}
+
+/// Tells `made` of each video decoder that comes to be in `pipeline`.
+pub(crate) fn watch(
+    pipeline: &gst::Element,
+    made: impl Fn(&gst::Element) + Send + Sync + 'static,
+) {
+    fn decodes(element: &gst::Element) -> bool {
+        element.factory().is_some_and(|factory| decodes_video(&factory))
+    }
+    pipeline.connect("deep-element-added", false, move |args| {
+        let element = args.get(2).and_then(|value| value.get::<gst::Element>().ok());
+        if let Some(element) = element
+            && decodes(&element)
+        {
+            // Some are made of others: the outermost is the one chosen.
+            let mut parent = element.parent();
+            while let Some(object) = parent {
+                if object.downcast_ref::<gst::Element>().is_some_and(decodes) {
+                    return None;
+                }
+                parent = object.parent();
+            }
+            made(&element);
+        }
+        None
+    });
 }

@@ -46,9 +46,12 @@ fn main() {
     stream.connect_error_notify(|stream| eprintln!("error: {:?}", stream.error()));
     stream.play();
     window.present();
-    glib::timeout_add_seconds_local_once(2, move || match kadro_gst::facts(&source) {
+    let playing = source.clone();
+    glib::timeout_add_seconds_local_once(2, move || match kadro_gst::facts(&playing) {
         Some(facts) => println!("{facts:#?}"),
         None => println!("nothing plays"),
     });
     main_loop.run();
+    // An application ([`gtk::Application`]) has this done when it ends.
+    kadro_gst::release(&source);
 }
