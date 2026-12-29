@@ -1,4 +1,4 @@
-import { type JSX, platform, Scroll, Text, View, windowSize } from "nsh";
+import { type JSX, platform, Scroll, Text, View, type ViewRef, windowSize } from "nsh";
 import { TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import { layout, nav, open, type Route, touch } from "../nav";
@@ -195,9 +195,11 @@ function Way(props: {
   onPress?: () => void;
 }) {
   const rail = () => layout() === "rail";
+  let way: ViewRef | undefined;
   return (
-    <ContextMenu entries={() => props.entries?.() ?? []} disabled={!props.entries}>
+    <ContextMenu entries={() => props.entries?.() ?? []} disabled={!props.entries} focus={() => way?.focus()}>
       <View
+        ref={(view) => (way = view)}
         role="link"
         accessibilityLabel={props.text}
         accessibilityState={{ selected: props.current }}

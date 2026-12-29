@@ -10,6 +10,7 @@ import {
   Text,
   token,
   View,
+  type ViewRef,
   type ViewStyle,
 } from "nsh";
 import { labelOf } from "../store/format";
@@ -186,6 +187,7 @@ export interface FrameProps {
   width?: number;
   /** For screen readers, in place of title and note. */
   label?: string;
+  ref?: (view: ViewRef) => void;
   onPress?: () => void;
 }
 
@@ -195,6 +197,7 @@ export function Frame(props: FrameProps) {
   const holes = () => Math.round(width() / PITCH);
   return (
     <View
+      ref={(view) => props.ref?.(view)}
       class="group"
       style={{ width: width() }}
       role="button"

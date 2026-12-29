@@ -1,5 +1,5 @@
 // Films of many frames: a strip to pull through, and a proof sheet.
-import { computed, type JSX, List, Scroll, type ScrollRef, signal, View } from "nsh";
+import { computed, type JSX, List, Scroll, type ScrollRef, signal, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { touch } from "../nav";
 import { inset } from "./page";
@@ -24,9 +24,10 @@ const filmHeight = (pitch: number) => Math.round(((pitch - 12) * 9) / 16) + 50;
 
 function ShotFrame<T>(props: { item: T; index: number; shotOf: Shots<T>["shotOf"]; pitch: number }) {
   const shot = computed(() => props.shotOf(props.item, props.index));
+  let frame: ViewRef | undefined;
   return (
-    <ContextMenu entries={() => shot().entries?.() ?? []}>
-      <Frame {...shot()} width={props.pitch} />
+    <ContextMenu entries={() => shot().entries?.() ?? []} focus={() => frame?.focus()}>
+      <Frame {...shot()} width={props.pitch} ref={(view) => (frame = view)} />
     </ContextMenu>
   );
 }

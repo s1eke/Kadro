@@ -1,6 +1,6 @@
 // Menus: the actions of a thing, as data, so that its button and its context
 // menu offer the same. A popup where there is room, a sheet on phones.
-import { type JSX, platform, safeArea, Text, View } from "nsh";
+import { type ContextMenuEvent, type JSX, platform, type Point, safeArea, signal, Text, View } from "nsh";
 import {
   ContextMenu as BaseContextMenu,
   Menu as BaseMenu,
@@ -117,7 +117,8 @@ function Entries(props: { of: Entry[] }) {
             role={action.checked === undefined ? undefined : choice ? "menuitemradio" : "menuitemcheckbox"}
             indicatorClass="w-4 opacity-0 checked:opacity-100"
             indicator={choice ? <Icon name="check" class="size-4" /> : undefined}
-            onSelect={() => action.run?.()}
+            // Once the keyboard is back where it was: there a dialog returns it to when it closes.
+            onSelect={() => setTimeout(() => action.run?.())}
           >
             <Face action={action} />
           </MenuItem>
@@ -157,8 +158,12 @@ export function ContextMenu(props: {
   entries: () => Entry[];
   class?: string;
   disabled?: boolean;
+  /** Has the content take the focus again that it had when a key opened the menu. */
+  focus?: () => void;
   children: JSX.Element;
 }) {
+  // By a key or a finger. That is NSH's own menu, below the content or the finger.
+  const asked = signal(false);
   return (
     <BaseContextMenu
       {...POPUP}
@@ -168,9 +173,59 @@ export function ContextMenu(props: {
       backdropClass="bg-scrim"
       class={props.class}
       disabled={props.disabled}
-      trigger={props.children}
+      open={asked()}
+      onOpenChange={({ open, reason }) => {
+        asked.set(open);
+        if (platform.desktop && (reason === "cancel" || reason === "select")) props.focus?.();
+      }}
+      trigger={
+        platform.desktop ? (
+          <View class="grow">
+            <Clicked {...props} onKey={() => asked.set(true)} />
+          </View>
+        ) : (
+          props.children
+        )
+      }
     >
       <Entries of={props.entries()} />
     </BaseContextMenu>
+  );
+}
+
+/** NSH opens a context menu below the pointer or above it, and cuts it short where neither has room for all of it.
+ * This one opens beside the pointer, and as much higher as it has to be. */
+function Clicked(props: { entries: () => Entry[]; disabled?: boolean; children: JSX.Element; onKey: () => void }) {
+  const at = signal<Point | null>(null);
+  const open = signal(false);
+  const show = ({ position, pointerType }: ContextMenuEvent) => {
+    if (pointerType === null) return props.onKey();
+    at.set(position);
+    open.set(true);
+  };
+  return (
+    <View class="grow" onContextMenu={props.disabled ? undefined : show}>
+      {props.children}
+      <If when={at()}>
+        {(point) => (
+          <BaseMenu
+            {...POPUP}
+            presentation="popover"
+            popupClass={menuClass()}
+            class="absolute left-0 top-0"
+            placement="right"
+            open={open()}
+            // Another click of that kind moves it at once.
+            closeOnPressOutside={false}
+            onCancel={() => open.set(false)}
+            onOpenChange={(event) => open.set(event.open)}
+            onClose={() => !open() && at.set(null)}
+            trigger={<View class="absolute size-0" style={{ left: point().x, top: point().y }} />}
+          >
+            <Entries of={props.entries()} />
+          </BaseMenu>
+        )}
+      </If>
+    </View>
   );
 }

@@ -1,5 +1,5 @@
 import type { Playlist } from "kadro-native";
-import { Scroll, Text, View } from "nsh";
+import { Scroll, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { nav } from "../nav";
 import { newPlaylist } from "../store/actions";
@@ -50,9 +50,11 @@ function Roll(props: { list: Playlist; onPress: () => void }) {
     const media = props.list.first[at];
     return media && stillOf(media.place, media);
   };
+  let card: ViewRef | undefined;
   return (
-    <ContextMenu entries={() => listEntries(props.list)}>
+    <ContextMenu entries={() => listEntries(props.list)} focus={() => card?.focus()}>
       <View
+        ref={(view) => (card = view)}
         role="button"
         class={`group w-[273px] ${RING}`}
         accessibilityLabel={labelOf(props.list.name, sumOf(props.list))}

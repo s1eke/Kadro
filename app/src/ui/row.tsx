@@ -30,10 +30,14 @@ export function Row(props: {
   ref?: (view: ViewRef) => void;
   onPress?: () => void;
 }) {
+  let row: ViewRef | undefined;
   return (
-    <ContextMenu entries={() => props.entries?.() ?? []} disabled={!props.entries}>
+    <ContextMenu entries={() => props.entries?.() ?? []} disabled={!props.entries} focus={() => row?.focus()}>
       <View
-        ref={(view) => props.ref?.(view)}
+        ref={(view) => {
+          row = view;
+          props.ref?.(view);
+        }}
         role="button"
         testID={props.testID}
         accessibilityLabel={props.label ?? labelOf(props.title, props.note)}

@@ -1,6 +1,6 @@
 // What plays, and what comes after it: a strip of film that hangs down the
 // side of the picture.
-import { effect, List, type ListRef, Text, untracked, View } from "nsh";
+import { effect, List, type ListRef, Text, untracked, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { entriesOf, noteOf } from "../store/actions";
 import { keyOf, markOf, seenOf, stillOf } from "../store/library";
@@ -34,6 +34,7 @@ export function QueueStrip() {
 function Piece(props: { item: Item; index: number }) {
   const on = () => props.index === at();
   const still = () => stillOf(props.item.place, props.item.media);
+  let piece: ViewRef | undefined;
   return (
     <ContextMenu
       entries={() =>
@@ -41,8 +42,10 @@ function Piece(props: { item: Item; index: number }) {
           !on() && { label: t("player.takeOut"), icon: "x", run: () => takeOut(props.index) },
         ])
       }
+      focus={() => piece?.focus()}
     >
       <View
+        ref={(view) => (piece = view)}
         role="button"
         accessibilityLabel={props.item.title}
         accessibilityState={{ selected: on() }}
