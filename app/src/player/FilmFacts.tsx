@@ -145,7 +145,7 @@ export function FilmFacts(props: PlayerParts) {
             <View class="pointer-events-none flex-row gap-3">
               <Text class="line-clamp-1 w-20 text-label text-muted-foreground">{t(fact().name)}</Text>
               <View class="min-w-0 flex-1">
-                <Text class={`font-mono text-code text-foreground ${fact().own ? "line-clamp-2" : ""}`}>
+                <Text class={`text-foreground ${fact().own ? "line-clamp-2 text-label" : "font-mono text-code"}`}>
                   {fact().text}
                 </Text>
                 <If when={fact().note}>

@@ -15,7 +15,7 @@ use crate::{player::Open, stills::Pictures, values::Failure};
 
 /// How much of what was played from the network is kept on the disk, until
 /// the user chooses.
-const BUDGET: u64 = 2 * 1024 * 1024 * 1024;
+const BUDGET: u64 = 2_000_000_000;
 
 pub struct Core {
     pub library: Library,
