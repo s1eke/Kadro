@@ -25,7 +25,6 @@ miniz_oxide = "0.9"
 percent-encoding = "2.3"
 quick-xml = "0.43"
 reqwest = { version = "0.13", default-features = false, features = [
-    "http2",
     "rustls-no-provider",
     "stream",
     "system-proxy",

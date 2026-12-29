@@ -22,6 +22,10 @@ async fn origin(size: u64, conditions: Conditions) -> Origin {
 
 fn file(origin: &Origin, access: Access) -> Arc<HttpFile> {
     let url = origin.url("/films/a.mkv").parse().unwrap();
+    let access = Access {
+        any_certificate: true,
+        ..access
+    };
     Arc::new(HttpFile::new(Http::new().unwrap(), url, access).unwrap())
 }
 
@@ -553,6 +557,71 @@ async fn tells_of_a_server_that_does_not_answer() {
     let came = tokio::time::timeout(Duration::from_secs(40), came).await;
     assert_eq!(came.expect("it ends"), Err(Error::Timeout));
     assert_eq!(session.status().failed, Some(Error::Timeout));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn uses_its_connections_again() {
+    for secure in [false, true] {
+        let size = 20 * MIB;
+        let line = Conditions {
+            secure,
+            delay: Duration::from_millis(5),
+            ..Conditions::default()
+        };
+        let origin = origin(size, line).await;
+        let session = open(&origin).await;
+        read(&session, 0..size).await.unwrap();
+        let (connections, requests) = (origin.connections(), origin.served().len());
+        assert!((2..=5).contains(&connections), "{connections}");
+        assert!(requests > 5, "{requests}");
+    }
+}
+
+/// Nobody vouches for its certificate, and nobody said to take any.
+#[tokio::test(flavor = "multi_thread")]
+async fn refuses_a_server_it_cannot_trust() {
+    let line = Conditions {
+        secure: true,
+        ..Conditions::default()
+    };
+    let origin = origin(MIB, line).await;
+    let url = origin.url("/films/a.mkv").parse().unwrap();
+    let file = HttpFile::new(Http::new().unwrap(), url, Access::default()).unwrap();
+    let opened = Session::open(Arc::new(file), None, Config::default()).await;
+    let error = opened.err().expect("it is refused");
+    assert!(matches!(error, Error::Certificate(_)), "{error:?}");
+    assert_eq!(origin.served().len(), 0);
+}
+
+/// The network is left for another: what comes over the connections there were
+/// is lost, and nobody tells.
+#[tokio::test(flavor = "multi_thread")]
+async fn gets_over_a_change_of_networks() {
+    for secure in [false, true] {
+        let line = Conditions {
+            secure,
+            per_connection: Some(2 * MIB),
+            ..Conditions::default()
+        };
+        let origin = origin(400 * MIB, line).await;
+        let session = open(&origin).await;
+        read(&session, 0..3 * MIB).await.unwrap();
+        origin.cut();
+        let start = Instant::now();
+        let needed = 300 * MIB..304 * MIB;
+        let goal = Goal {
+            ranges: vec![needed.clone()],
+            place: needed.start,
+            pause: true,
+        };
+        session.go(needed, Some(goal));
+        let mut held = session.held();
+        let goes_on = held.wait_for(|held| !held);
+        let goes_on = tokio::time::timeout(Duration::from_secs(40), goes_on).await;
+        goes_on.expect("it goes on").unwrap();
+        assert!(start.elapsed() < Duration::from_secs(8), "{:?}", start.elapsed());
+        session.close();
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

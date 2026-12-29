@@ -3,12 +3,11 @@
 use std::{
     ops::Range,
     sync::{Arc, Mutex},
-    time::Duration,
 };
 
 use futures_util::StreamExt;
 use reqwest::{
-    Method, Response, StatusCode,
+    Method, StatusCode,
     header::{self, HeaderMap, HeaderName, HeaderValue},
 };
 use url::Url;
@@ -16,137 +15,26 @@ use url::Url;
 use crate::{
     Error, Result,
     auth::Login,
+    client::{Answer, Client},
     source::{FileInfo, Opened, RemoteFile},
 };
-
-/// No answer for this long counts as none at all.
-const PATIENCE: Duration = Duration::from_secs(15);
-const CONNECT: Duration = Duration::from_secs(10);
-
-/// What servers see. Nothing about the user or their machine.
-const USER_AGENT: &str = concat!("Kadro/", env!("CARGO_PKG_VERSION"));
 
 /// The HTTP clients every source shares, so their connections are reused.
 #[derive(Clone)]
 pub struct Http {
     /// Checks certificates.
-    strict: reqwest::Client,
+    strict: Arc<Client>,
     /// Takes any certificate, for servers whose owner said so (a NAS at home
     /// with one it signed itself).
-    lenient: reqwest::Client,
+    lenient: Arc<Client>,
 }
 
 impl Http {
     pub fn new() -> Result<Self> {
         Ok(Http {
-            strict: client(false)?,
-            lenient: client(true)?,
+            strict: Client::new(false)?,
+            lenient: Client::new(true)?,
         })
-    }
-
-    fn client(&self, any_certificate: bool) -> &reqwest::Client {
-        if any_certificate {
-            &self.lenient
-        } else {
-            &self.strict
-        }
-    }
-}
-
-fn client(any_certificate: bool) -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .tls_backend_preconfigured(tls(any_certificate)?)
-        .user_agent(USER_AGENT)
-        .connect_timeout(CONNECT)
-        .read_timeout(PATIENCE)
-        .pool_idle_timeout(Duration::from_secs(90))
-        .tcp_nodelay(true)
-        .build()
-        .map_err(Error::from)
-}
-
-fn tls(any_certificate: bool) -> Result<rustls::ClientConfig> {
-    // Deprecated for want of post-quantum algorithms. The provider that has
-    // them needs a C++ toolchain and CMake for every mobile target.
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let broken = |error: rustls::Error| Error::Certificate(error.to_string());
-    let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .map_err(broken)?;
-    let mut config = if any_certificate {
-        builder
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(AnyCertificate(provider)))
-            .with_no_client_auth()
-    } else {
-        #[cfg(not(target_os = "android"))]
-        {
-            let verifier = rustls_platform_verifier::Verifier::new(provider).map_err(broken)?;
-            builder
-                .dangerous()
-                .with_custom_certificate_verifier(Arc::new(verifier))
-                .with_no_client_auth()
-        }
-        #[cfg(target_os = "android")]
-        {
-            let roots = rustls::RootCertStore {
-                roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-            };
-            builder.with_root_certificates(roots).with_no_client_auth()
-        }
-    };
-    config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
-    Ok(config)
-}
-
-/// Takes any certificate, but still has the server prove it holds its key.
-#[derive(Debug)]
-struct AnyCertificate(Arc<rustls::crypto::CryptoProvider>);
-
-mod any_certificate {
-    use rustls::{
-        DigitallySignedStruct, Error, SignatureScheme,
-        client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-        crypto::{verify_tls12_signature, verify_tls13_signature},
-        pki_types::{CertificateDer, ServerName, UnixTime},
-    };
-
-    impl ServerCertVerifier for super::AnyCertificate {
-        fn verify_server_cert(
-            &self,
-            _: &CertificateDer<'_>,
-            _: &[CertificateDer<'_>],
-            _: &ServerName<'_>,
-            _: &[u8],
-            _: UnixTime,
-        ) -> Result<ServerCertVerified, Error> {
-            Ok(ServerCertVerified::assertion())
-        }
-
-        fn verify_tls12_signature(
-            &self,
-            message: &[u8],
-            certificate: &CertificateDer<'_>,
-            signed: &DigitallySignedStruct,
-        ) -> Result<HandshakeSignatureValid, Error> {
-            let schemes = &self.0.signature_verification_algorithms;
-            verify_tls12_signature(message, certificate, signed, schemes)
-        }
-
-        fn verify_tls13_signature(
-            &self,
-            message: &[u8],
-            certificate: &CertificateDer<'_>,
-            signed: &DigitallySignedStruct,
-        ) -> Result<HandshakeSignatureValid, Error> {
-            let schemes = &self.0.signature_verification_algorithms;
-            verify_tls13_signature(message, certificate, signed, schemes)
-        }
-
-        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-            self.0.signature_verification_algorithms.supported_schemes()
-        }
     }
 }
 
@@ -191,13 +79,14 @@ impl Http {
         url: &Url,
         headers: &[(HeaderName, String)],
         body: Option<&'static str>,
-    ) -> Result<Response> {
+    ) -> Result<Answer> {
         let own = access.header_map()?;
+        let client = if access.any_certificate { &self.lenient } else { &self.strict };
+        let exchange = client.exchange();
         // Asked at most three times: without a login, with one, and with a
         // fresh nonce.
         for _ in 0..3 {
-            let client = self.client(access.any_certificate);
-            let mut request = client.request(method.clone(), url.clone());
+            let mut request = exchange.http().request(method.clone(), url.clone());
             request = request.headers(own.clone());
             for (name, value) in headers {
                 request = request.header(name, value);
@@ -214,7 +103,7 @@ impl Http {
             }
             let response = request.send().await?;
             if response.status() != StatusCode::UNAUTHORIZED {
-                return Ok(response);
+                return Ok(exchange.answer(response));
             }
             let asked = response
                 .headers()
@@ -233,12 +122,13 @@ impl Http {
 impl Http {
     /// Reads a whole file of at most `most` bytes.
     pub(crate) async fn read(&self, access: &Access, url: &Url, most: usize) -> Result<Vec<u8>> {
-        let mut response = self.send(access, Method::GET, url, &[], None).await?;
-        if !response.status().is_success() {
-            return Err(Error::of_status(response.status().as_u16()));
+        let mut answer = self.send(access, Method::GET, url, &[], None).await?;
+        let status = answer.head().status();
+        if !status.is_success() {
+            return Err(Error::of_status(status.as_u16()));
         }
         let mut data = Vec::new();
-        while let Some(part) = response.chunk().await? {
+        while let Some(part) = answer.chunk().await? {
             data.extend_from_slice(&part);
             if data.len() > most {
                 return Err(Error::Protocol(format!("more than {most} bytes")));
@@ -362,15 +252,15 @@ impl HttpFile {
         self.moved.lock().unwrap().clone()
     }
 
-    async fn request(&self, range: &Range<u64>) -> Result<Response> {
+    async fn request(&self, range: &Range<u64>) -> Result<Answer> {
         let mut stale = None;
         loop {
             let moved = self.moved();
             if let Some(url) = &moved
                 && moved != stale
             {
-                if let Ok(response) = self.ask(url, range).await {
-                    return Ok(response);
+                if let Ok(answer) = self.ask(url, range).await {
+                    return Ok(answer);
                 }
                 // Signed addresses run out: start over from the one we know.
                 stale = moved;
@@ -384,15 +274,15 @@ impl HttpFile {
                 drop(turn);
                 continue;
             }
-            let response = self.ask(&self.url, range).await?;
-            let landed = Some(response.url().clone()).filter(|url| *url != self.url);
+            let answer = self.ask(&self.url, range).await?;
+            let landed = Some(answer.head().url().clone()).filter(|url| *url != self.url);
             *self.moved.lock().unwrap() = landed;
-            return Ok(response);
+            return Ok(answer);
         }
     }
 
     /// Asks `url` for `range`. Any status but success is an error.
-    async fn ask(&self, url: &Url, range: &Range<u64>) -> Result<Response> {
+    async fn ask(&self, url: &Url, range: &Range<u64>) -> Result<Answer> {
         let range = if range.end == u64::MAX {
             format!("bytes={}-", range.start)
         } else {
@@ -401,11 +291,12 @@ impl HttpFile {
         let headers = [(header::RANGE, range)];
         let access = self.access_for(url);
         let sent = self.http.send(&access, Method::GET, url, &headers, None);
-        let response = sent.await?;
-        if response.status().is_success() {
-            Ok(response)
+        let answer = sent.await?;
+        let status = answer.head().status();
+        if status.is_success() {
+            Ok(answer)
         } else {
-            Err(Error::of_status(response.status().as_u16()))
+            Err(Error::of_status(status.as_u16()))
         }
     }
 }
@@ -413,7 +304,8 @@ impl HttpFile {
 impl RemoteFile for HttpFile {
     fn open(&self, range: Range<u64>) -> futures_util::future::BoxFuture<'_, Result<Opened>> {
         Box::pin(async move {
-            let response = self.request(&range).await?;
+            let answer = self.request(&range).await?;
+            let response = answer.head();
             let headers = response.headers();
             let text = |name| headers.get(name).and_then(|value| value.to_str().ok());
             let partial = response.status() == StatusCode::PARTIAL_CONTENT;
@@ -437,11 +329,10 @@ impl RemoteFile for HttpFile {
                     .and_then(disposition_name)
                     .or_else(|| last_segment(&self.url)),
             };
-            let body = response.bytes_stream().map(|data| data.map_err(Error::from));
             Ok(Opened {
                 info,
                 start,
-                body: body.boxed(),
+                body: answer.body(),
             })
         })
     }

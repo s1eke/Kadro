@@ -6,6 +6,8 @@
 //!
 //! It is for tests only: it reads any file under the folder it is given.
 
+mod secure;
+
 use std::{
     collections::BTreeMap,
     convert::Infallible,
@@ -13,10 +15,12 @@ use std::{
     net::SocketAddr,
     ops::Range,
     path::PathBuf,
+    pin::Pin,
     sync::{
         Arc, Mutex,
         atomic::{AtomicU32, AtomicUsize, Ordering},
     },
+    task::{Context, Poll},
     time::{Duration, SystemTime},
 };
 
@@ -27,13 +31,14 @@ use hyper::{
     HeaderMap, Method, Request, Response, StatusCode,
     body::{Frame, Incoming},
     header::{self, HeaderValue},
+    server::conn::http1,
     service::service_fn,
 };
 use hyper_util::rt::TokioIo;
 use md5::{Digest, Md5};
 use tokio::{
-    io::{AsyncReadExt, AsyncSeekExt},
-    net::TcpListener,
+    io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, ReadBuf},
+    net::{TcpListener, TcpStream},
     task::JoinHandle,
     time::Instant,
 };
@@ -41,6 +46,8 @@ use tokio::{
 /// How the server and the line to it behave.
 #[derive(Clone, Debug, Default)]
 pub struct Conditions {
+    /// Speak HTTPS, with a certificate nobody vouches for.
+    pub secure: bool,
     /// Added to every new connection: the round trips of TCP and TLS.
     pub handshake: Duration,
     /// Added to every request: the round trip, and the server's thinking.
@@ -123,6 +130,9 @@ struct Shared {
     signature: AtomicU32,
     signature_uses: AtomicU32,
     nonces: AtomicU32,
+    /// How many connections there were, and how many of them are cut.
+    connections: AtomicU32,
+    cut: AtomicU32,
 }
 
 type Body = Either<Full<Bytes>, StreamBody<BoxStream<'static, io::Result<Frame<Bytes>>>>>;
@@ -153,23 +163,14 @@ impl Origin {
             signature: AtomicU32::new(1),
             signature_uses: AtomicU32::new(0),
             nonces: AtomicU32::new(1),
+            connections: AtomicU32::new(0),
+            cut: AtomicU32::new(0),
         });
         let serving = shared.clone();
         let task = tokio::spawn(async move {
-            while let Ok((socket, _)) = listener.accept().await {
-                let _ = socket.set_nodelay(true);
-                let shared = serving.clone();
-                tokio::spawn(async move {
-                    let handshake = shared.conditions.lock().unwrap().handshake;
-                    tokio::time::sleep(handshake).await;
-                    let service = service_fn(move |request| {
-                        let shared = shared.clone();
-                        async move { Ok::<_, Infallible>(shared.answer(request).await) }
-                    });
-                    let _ = hyper::server::conn::http1::Builder::new()
-                        .serve_connection(TokioIo::new(socket), service)
-                        .await;
-                });
+            while let Ok((stream, _)) = listener.accept().await {
+                let _ = stream.set_nodelay(true);
+                tokio::spawn(serving.clone().serve(stream));
             }
         });
         Ok(Origin {
@@ -181,12 +182,26 @@ impl Origin {
 
     /// The address of a path on this server.
     pub fn url(&self, path: &str) -> String {
-        format!("http://{}{path}", self.address)
+        let secure = self.shared.conditions.lock().unwrap().secure;
+        let scheme = if secure { "https" } else { "http" };
+        format!("{scheme}://{}{path}", self.address)
     }
 
     /// Changes the conditions from the next request on.
     pub fn change(&self, change: impl FnOnce(&mut Conditions)) {
         change(&mut self.shared.conditions.lock().unwrap());
+    }
+
+    /// Has nothing get through any more on the connections there are, and tells
+    /// nobody: as when a network is left for another. New ones are fine.
+    pub fn cut(&self) {
+        let all = self.shared.connections.load(Ordering::Relaxed);
+        self.shared.cut.store(all, Ordering::Relaxed);
+    }
+
+    /// How many connections there were so far.
+    pub fn connections(&self) -> u32 {
+        self.shared.connections.load(Ordering::Relaxed)
     }
 
     /// Every request so far.
@@ -260,6 +275,49 @@ impl Drop for Active {
     }
 }
 
+/// A connection, until it is cut.
+struct Socket {
+    stream: TcpStream,
+    number: u32,
+    shared: Arc<Shared>,
+}
+
+impl Socket {
+    /// The stream, as long as something gets through.
+    fn open(&mut self) -> Option<Pin<&mut TcpStream>> {
+        let cut = self.shared.cut.load(Ordering::Relaxed);
+        (self.number > cut).then(|| Pin::new(&mut self.stream))
+    }
+}
+
+impl AsyncRead for Socket {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        self.open().map_or(Poll::Pending, |stream| stream.poll_read(cx, buf))
+    }
+}
+
+impl AsyncWrite for Socket {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        data: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        self.open().map_or(Poll::Pending, |stream| stream.poll_write(cx, data))
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.open().map_or(Poll::Pending, |stream| stream.poll_flush(cx))
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.open().map_or(Poll::Pending, |stream| stream.poll_shutdown(cx))
+    }
+}
+
 /// What a path names.
 enum Found {
     File { size: u64, modified: SystemTime },
@@ -275,6 +333,29 @@ struct Listed {
 }
 
 impl Shared {
+    async fn serve(self: Arc<Self>, stream: TcpStream) {
+        let socket = Socket {
+            stream,
+            number: self.connections.fetch_add(1, Ordering::Relaxed) + 1,
+            shared: self.clone(),
+        };
+        let conditions = self.conditions.lock().unwrap().clone();
+        tokio::time::sleep(conditions.handshake).await;
+        let service = service_fn(move |request| {
+            let shared = self.clone();
+            async move { Ok::<_, Infallible>(shared.answer(request).await) }
+        });
+        let server = http1::Builder::new();
+        // Whatever ends a connection, a new one can be made.
+        let _ = if !conditions.secure {
+            server.serve_connection(TokioIo::new(socket), service).await
+        } else if let Ok(stream) = secure::accept(socket).await {
+            server.serve_connection(TokioIo::new(stream), service).await
+        } else {
+            Ok(())
+        };
+    }
+
     async fn answer(self: Arc<Self>, request: Request<Incoming>) -> Response<Body> {
         let (active, now) = Active::new(&self);
         let conditions = self.conditions.lock().unwrap().clone();

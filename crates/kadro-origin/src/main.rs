@@ -10,6 +10,7 @@ Serves a folder over HTTP and WebDAV as badly as you say.
 Usage: kadro-origin [OPTIONS] <FOLDER>
 
   --listen <ADDRESS>     where to listen [127.0.0.1:8099]
+  --secure               speak HTTPS, with a certificate nobody vouches for
   --handshake <MS>       added to every new connection
   --delay <MS>           added to every request
   --per-connection <N>   bytes a second for each connection (2M, 500K, …)
@@ -31,6 +32,7 @@ fn main() {
         let mut value = || args.next().unwrap_or_else(|| fail(&format!("{arg} needs a value")));
         match arg.as_str() {
             "--listen" => listen = parse(&value()),
+            "--secure" => conditions.secure = true,
             "--handshake" => conditions.handshake = Duration::from_millis(parse(&value())),
             "--delay" => conditions.delay = Duration::from_millis(parse(&value())),
             "--per-connection" => conditions.per_connection = Some(bytes(&value())),
@@ -62,7 +64,7 @@ fn main() {
     runtime.block_on(async {
         let origin = Origin::listen(Files::Folder(folder), conditions, listen).await;
         let origin = origin.unwrap_or_else(|error| fail(&format!("{listen}: {error}")));
-        println!("http://{}/", origin.address);
+        println!("{}", origin.url("/"));
         let _ = tokio::signal::ctrl_c().await;
     });
 }

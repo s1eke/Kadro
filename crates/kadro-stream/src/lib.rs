@@ -26,6 +26,7 @@
 
 mod auth;
 mod bits;
+mod client;
 pub mod descriptor;
 mod disk;
 mod error;

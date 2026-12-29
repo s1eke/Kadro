@@ -98,8 +98,8 @@ impl Dav {
         let sent = self
             .http
             .send(&self.access, method, &url, &headers, Some(PROPERTIES));
-        let mut response = sent.await?;
-        match response.status().as_u16() {
+        let mut answer = sent.await?;
+        match answer.head().status().as_u16() {
             207 => {}
             // A web server, but not one for WebDAV.
             200 | 405 | 501 => {
@@ -108,7 +108,7 @@ impl Dav {
             status => return Err(Error::of_status(status)),
         }
         let mut body = Vec::new();
-        while let Some(data) = response.chunk().await? {
+        while let Some(data) = answer.chunk().await? {
             body.extend_from_slice(&data);
             if body.len() > LARGEST {
                 return Err(Error::Protocol("the listing is too long".into()));
