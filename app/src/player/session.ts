@@ -301,9 +301,15 @@ export function createSession(shown: () => boolean) {
     repeat(currentTime);
   }
 
+  /** Why it does not come any further, if that is so. */
+  const lost = (video: Opened) => (video.cached ? (Player.progress(video.id, time())?.failed ?? null) : null);
+
   function onEnd() {
     const now = opened();
     if (!now || ended()) return;
+    // Android's player takes a film that cannot be read any further for one that is over.
+    const broken = lost(now);
+    if (broken) return failure.set(broken);
     const part = loop();
     if (part?.end) return seek(part.start);
     batch(() => {
@@ -325,7 +331,7 @@ export function createSession(shown: () => boolean) {
       fell = performance.now();
       return again(playing());
     }
-    const broken = now.cached ? Player.progress(now.id, time())?.failed : null;
+    const broken = lost(now);
     if (!broken && !loaded() && now.spare) {
       // It cannot open the film this way.
       opened.set({ ...now, src: now.spare, spare: null });
@@ -408,7 +414,7 @@ export function createSession(shown: () => boolean) {
     batch(() => {
       net.set(seen);
       // What is here already still plays.
-      if (seen?.failed && (seen.waiting || !rolling())) failure.set(seen.failed);
+      if (seen?.failed && (seen.waiting || dry() || !rolling())) failure.set(seen.failed);
     });
   });
   effect(() => {

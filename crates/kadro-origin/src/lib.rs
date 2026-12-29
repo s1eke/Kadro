@@ -4,12 +4,13 @@
 //! kadro-origin -- --help`. It serves a folder, or files made up on the spot
 //! whose every byte is known, and behaves as badly as its [`Conditions`] say.
 //!
-//! It is for tests only: it reads any file under the folder it is given.
+//! It is for tests only: it reads any file under the folder it is given. It
+//! writes none: one that is deleted is there again the next time.
 
 mod secure;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     convert::Infallible,
     io,
     net::SocketAddr,
@@ -133,6 +134,8 @@ struct Shared {
     signature: AtomicU32,
     signature_uses: AtomicU32,
     nonces: AtomicU32,
+    /// Files somebody asked to delete: they are only denied.
+    gone: Mutex<HashSet<String>>,
     /// How many connections there were, and how many of them are cut.
     connections: AtomicU32,
     cut: AtomicU32,
@@ -166,6 +169,7 @@ impl Origin {
             signature: AtomicU32::new(1),
             signature_uses: AtomicU32::new(0),
             nonces: AtomicU32::new(1),
+            gone: Mutex::default(),
             connections: AtomicU32::new(0),
             cut: AtomicU32::new(0),
         });
@@ -440,6 +444,13 @@ impl Shared {
         let name = percent_encoding::percent_decode_str(path)
             .decode_utf8_lossy()
             .into_owned();
+        if method == Method::DELETE {
+            self.gone.lock().unwrap().insert(name);
+            return plain(StatusCode::NO_CONTENT);
+        }
+        if self.gone.lock().unwrap().contains(&name) {
+            return plain(StatusCode::NOT_FOUND);
+        }
         let found = self.find(&name).await;
         match (method.as_str(), found) {
             (_, Found::Nothing) => plain(StatusCode::NOT_FOUND),

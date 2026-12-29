@@ -1784,9 +1784,13 @@ impl Inner {
             state.stop(0);
         }
         state.blocks.clear();
-        state.closed.get_or_insert(error);
         state.goal = None;
-        self.judge(state);
+        if error == Error::Closed {
+            self.judge(state);
+        }
+        // Otherwise a player that pauses until there is enough stays as it is:
+        // there never will be, and whoever shows it can tell.
+        state.closed.get_or_insert(error);
         self.changed.notify_waiters();
     }
 
