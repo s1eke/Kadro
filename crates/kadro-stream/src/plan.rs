@@ -72,7 +72,10 @@ impl Default for Link {
 }
 
 /// The seconds one connection works for a stretch right in front of a player.
-const SIDE_BY_SIDE: f64 = 0.25;
+/// It has to have all of them in time, and one that has just lost a packet
+/// brings a fifth of what it did for a while: the less there is in each, the
+/// sooner it is here all the same.
+const SIDE_BY_SIDE: f64 = 0.14;
 /// The longest stretch asked for in one request.
 const LONGEST: f64 = 16.0 * 1024.0 * 1024.0;
 /// So much of a block more than what can be divided evenly is not worth another
@@ -237,7 +240,7 @@ mod tests {
             busy.insert_range(next.blocks.clone());
             stripes.push((next.need, next.blocks));
         }
-        // A quarter of a second each, side by side.
+        // One block each, side by side.
         assert_eq!(
             stripes,
             [

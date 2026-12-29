@@ -211,9 +211,12 @@ async fn keeps_ahead_of_picture_and_sound_far_apart() {
     let paused: Duration = done.pauses.iter().sum();
     assert!(done.pauses.len() < 2 && paused < Duration::from_secs(1), "{done:?}");
     assert!(done.frozen + done.silent < Duration::from_millis(100), "{done:?}");
-    // The two places are read on, not begun anew at every turn.
-    let asked = origin.served().len();
-    assert!(asked < 80, "{asked} requests");
+    // The two places are read on, not begun anew at every turn: hardly anything
+    // is asked for twice.
+    let mut asked: Vec<_> = origin.served().into_iter().filter_map(|request| request.range).collect();
+    asked.sort_by_key(|range| range.start);
+    let again = asked.windows(2).map(|two| two[0].end.saturating_sub(two[1].start)).sum::<u64>();
+    assert!(again < 2 * MIB, "{} KiB of {asked:?}", again / KIB);
 }
 
 /// A phone's line, some way from the server: `total` bytes a second.
