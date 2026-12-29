@@ -4,6 +4,7 @@ import { t } from "nsh/i18n";
 import { touch } from "../nav";
 import { inset } from "./page";
 import { Button } from "./button";
+import { FOUND } from "./field";
 import { Blank, Frame, type FrameProps } from "./film";
 import { ContextMenu, type Entry } from "./menu";
 
@@ -125,6 +126,7 @@ export function Proof<T>(
   };
   return (
     <List
+      {...FOUND}
       class={props.inPage ? "" : "flex-1"}
       viewport={props.inPage ? "parent" : "own"}
       each={rows()}

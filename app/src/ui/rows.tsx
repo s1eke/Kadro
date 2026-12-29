@@ -1,4 +1,5 @@
 import { effect, type JSX, List, type ListRef, View, type ViewRef } from "nsh";
+import { FOUND } from "./field";
 import { ROW_INSET } from "./row";
 
 /**
@@ -47,6 +48,7 @@ export function Rows<T>(props: {
       }}
     >
       <List
+        {...FOUND}
         ref={(node) => (list = node)}
         class="flex-1"
         contentClass={`${ROW_INSET} pb-6`}

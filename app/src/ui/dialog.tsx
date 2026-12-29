@@ -73,7 +73,12 @@ export function Dialog(props: {
         <If when={low()}>{buttons()}</If>
       </View>
       <If when={props.children}>
-        <Scroll class="min-h-0 shrink" contentClass={`px-5 ${low() ? "gap-2 pb-1.5" : "gap-4 pt-4"}`}>
+        <Scroll
+          class="min-h-0 shrink"
+          contentClass={`px-5 ${low() ? "gap-2 pb-1.5" : "gap-4 pt-4"}`}
+          // With the keyboard up, the first tap on a switch turns it.
+          keyboardShouldPersistTaps="handled"
+        >
           {props.children}
         </Scroll>
       </If>

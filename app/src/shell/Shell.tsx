@@ -1,8 +1,8 @@
-import { effect, keymap, platform, signal, Text, View } from "nsh";
+import { effect, Keyboard, keymap, platform, signal, Text, View } from "nsh";
 import { NavPage, NavStack } from "nsh/base";
 import { t } from "nsh/i18n";
 import { BackHandler } from "nsh/mobile";
-import { atStart, layout, nav, open, openTab } from "../nav";
+import { atStart, layout, nav, open, openTab, touch } from "../nav";
 import { DevicePage, FilesPage } from "../pages/FilesPage";
 import { FolderPage } from "../pages/FolderPage";
 import { HistoryPage } from "../pages/HistoryPage";
@@ -35,6 +35,12 @@ export function Shell() {
       openTab("library");
       return true;
     });
+  });
+  // The keyboard a search brought up has no business on the page of what was found.
+  effect(() => {
+    nav.routes();
+    playerShown();
+    if (touch) Keyboard.dismiss();
   });
   return (
     <NavPage headerVisible={false} class="flex-1 bg-background">

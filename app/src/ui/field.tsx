@@ -68,6 +68,10 @@ export function Field(props: FieldProps) {
   );
 }
 
+/** For the list below a `Search`: with the keyboard up, the first tap on something in it counts, and pulling it puts
+ * the keyboard away. */
+export const FOUND = { keyboardShouldPersistTaps: "handled", keyboardDismissMode: "on-drag" } as const;
+
 /** A field that narrows down what is below it. */
 export function Search(props: {
   value: string;
