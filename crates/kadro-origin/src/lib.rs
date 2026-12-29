@@ -64,6 +64,8 @@ pub struct Conditions {
     /// Go quiet, without hanging up, in every n-th answer after this many
     /// bytes.
     pub go_quiet: Option<(u32, u64)>,
+    /// The same, in the first answer that comes to this place in a file.
+    pub quiet_at: Option<u64>,
     /// Refuse everything, as when the server is down.
     pub down: bool,
     /// Do nothing at all, as a machine that sleeps, or one behind a line that is
@@ -627,6 +629,12 @@ impl Shared {
         }
     }
 
+    /// Whether this is where an answer is to go quiet. The next one gets past.
+    fn goes_quiet(&self, range: Range<u64>) -> bool {
+        let mut conditions = self.conditions.lock().unwrap();
+        conditions.quiet_at.take_if(|at| range.contains(at)).is_some()
+    }
+
     /// Waits until `len` more bytes fit through the shared line.
     async fn wait_for_line(&self, len: u64) {
         let Some(total) = self.conditions.lock().unwrap().total else {
@@ -736,7 +744,8 @@ impl Sending {
         if self.break_off.is_some_and(|after| self.sent >= after) {
             return Err(io::ErrorKind::ConnectionReset.into());
         }
-        if self.go_quiet.is_some_and(|after| self.sent >= after) {
+        let quiet = self.go_quiet.is_some_and(|after| self.sent >= after);
+        if quiet || self.shared.goes_quiet(self.at..self.at + len) {
             std::future::pending::<()>().await;
         }
         self.shared.awake().await;

@@ -171,6 +171,24 @@ async fn has_a_player_pause_before_it_runs_dry() {
     assert!(done.seconds > 10.0, "{done:?}");
 }
 
+/// The line is fast enough, but the request that brings what the player takes in
+/// next goes quiet. The others go on meanwhile, and so does the player as soon as
+/// it has that: it does not wait for a good deal more.
+#[tokio::test(flavor = "multi_thread")]
+async fn waits_for_no_more_than_what_is_late() {
+    let film = Film::new(MIB);
+    let (origin, session) = open(1000 * MIB, line(9 * MIB / 4)).await;
+    let mut player = Player::new(&session, film);
+    player.play(0.0, Duration::from_secs(4)).await;
+    // It goes on with a little more than three seconds of film, and takes in
+    // four of them at once.
+    origin.change(|conditions| conditions.quiet_at = Some(film.picture(203_700)));
+    let start = start(&session, film.pace());
+    let done = player.go(200.0, start.film, start.pause, Duration::from_secs(5)).await;
+    assert_eq!(done.pauses.len(), 1, "{done:?}");
+    assert!(done.pauses[0] < Duration::from_millis(1000), "{done:?}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn leaves_a_player_alone_that_the_line_can_feed() {
     let (_origin, session) = open(1000 * MIB, line(5 * MIB / 4)).await;

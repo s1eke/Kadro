@@ -62,6 +62,13 @@ const UNEVEN: f64 = 0.15;
 /// A line that brings less than this many times what is used up is tight. The
 /// player then has up to a second of playing more in hand.
 const TIGHT: f64 = 1.6;
+/// One that brings this much feeds its player. When that runs dry all the same,
+/// something was late.
+const FEEDS: f64 = 1.1;
+/// The seconds of film a player that ran dry waits for, at the least.
+const LEAST: f64 = 0.5;
+/// One that reads nothing for so long has taken in all it wanted.
+const RESTS: Duration = Duration::from_millis(60);
 /// How much further than the player the system reads, in bytes.
 pub(crate) const BEYOND: u64 = 128 * 1024;
 /// How many pictures there are to be seen while the player waits, and how long
@@ -198,8 +205,26 @@ impl Line {
         let plays = appetite.sound - LEFT - LEFT_FASTER * (faster - 1.0);
         let after = (plays + BEGINS * rate).max(0.0) * (plays / 0.45).clamp(0.0, 1.0);
         let film = 3.0 * appetite.sound + UNEVEN - self.brings(after);
+        film.max(appetite.first()) + self.spare()
+    }
+
+    /// The seconds of film to have in hand beyond that, on a line that is tight.
+    fn spare(&self) -> f64 {
         let tight = ((TIGHT - self.headroom) * 2.0).clamp(0.0, 1.0);
-        film.max(appetite.first()) + tight * faster
+        tight * self.pace.rate.clamp(1.0, 2.0)
+    }
+
+    /// The seconds of film a player that ran dry needs in hand to go on. It has
+    /// taken in so many since it last rested.
+    fn lacks(&self, taken: f64) -> f64 {
+        if self.headroom < FEEDS {
+            // The line does not keep up, whatever it did before. The next wait is
+            // to be a good while off.
+            return Line { headroom: 1.0, ..*self }.needs();
+        }
+        // The line brings in time what it takes in after that.
+        let rest = 2.0 * self.pace.appetite.sound + UNEVEN - taken;
+        rest.max(LEAST) + self.spare()
     }
 }
 
@@ -215,6 +240,9 @@ pub struct Descriptor {
 struct Place {
     reader: Reader,
     used: Instant,
+    /// Where it was read on after a rest: from there on, a player takes in so
+    /// much before it rests again.
+    since: u64,
 }
 
 impl Descriptor {
@@ -243,10 +271,13 @@ impl Descriptor {
         self.turn_to(pos..pos.saturating_add(into.len() as u64));
         let pace = self.pace();
         let place = self.places.last_mut().expect("the one turned to");
+        if place.used.elapsed() > RESTS {
+            place.since = pos;
+        }
         let mut filled = 0;
         loop {
             let data = match pace {
-                Some(pace) => self.patience.next(&mut place.reader, pace).await?,
+                Some(pace) => self.patience.next(place, pace).await?,
                 None => place.reader.next().await?,
             };
             let Some(data) = data else {
@@ -285,6 +316,7 @@ impl Descriptor {
                     reader.begins(start.film, start.pause);
                 }
                 Place {
+                    since: reader.pos(),
                     reader,
                     used: Instant::now(),
                 }
@@ -313,7 +345,8 @@ impl Patience {
     }
 
     /// The next bytes. The player is told to pause when they take too long.
-    async fn next(&mut self, reader: &mut Reader, pace: Pace) -> Result<Option<Bytes>> {
+    async fn next(&mut self, place: &mut Place, pace: Pace) -> Result<Option<Bytes>> {
+        let Place { reader, since, .. } = place;
         let most = pace.appetite.patience().div_f64(pace.rate.max(1.0));
         loop {
             if reader.is_passed() {
@@ -333,13 +366,12 @@ impl Patience {
                 Ok(data) => return data,
                 Err(_) if reader.is_passed() => {}
                 Err(_) => {
-                    // The line does not keep up, whatever it did before.
                     let line = Line {
                         pace,
-                        headroom: 1.0,
+                        headroom: reader.speed() / pace.demand(),
                         link: reader.link(),
                     };
-                    reader.hold(line.needs());
+                    reader.hold(line.lacks(reader.lasts(*since)));
                     self.late = Duration::ZERO;
                 }
             }

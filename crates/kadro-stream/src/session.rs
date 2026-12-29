@@ -858,6 +858,19 @@ impl Reader {
         self.inner.lock().line.link
     }
 
+    /// Bytes a second that came in the last one, for anybody.
+    pub fn speed(&self) -> f64 {
+        self.inner.lock().line.speed(Instant::now(), Duration::from_secs(1))
+    }
+
+    /// How many seconds of film there are from a place on to where it reads.
+    pub fn lasts(&self, since: u64) -> f64 {
+        let state = self.inner.lock();
+        let share = state.readers.get(&self.id).map_or(1.0, |cursor| state.share(cursor, Instant::now()));
+        let bytes = self.pos.saturating_sub(since) as f64;
+        state.pace.map_or(0.0, |pace| bytes / (pace.bitrate * share))
+    }
+
     /// Whether its player is sent elsewhere.
     pub fn is_leaving(&self) -> bool {
         let state = self.inner.lock();
@@ -1333,21 +1346,23 @@ impl Inner {
     /// many requests as the server takes.
     fn ask(self: &Arc<Self>, state: &mut State, mut windows: &[Window]) {
         self.serve_aim(state, windows);
-        if self.awaits(state) {
-            // Anything else would only take the line from it.
-            let later = windows.partition_point(|window| window.need <= Need::Goal);
-            windows = &windows[..later];
-        }
-        // What a player reaches in a moment has the line to itself until it is
-        // nearly here. What was begun for later goes on: it comes to an end.
-        // When a request has gone quiet, the others show whether the line has.
-        let mut soon = windows.iter().filter(|window| window.need == Need::Soon);
+        // What a player needs to go on has the line to itself until it is nearly
+        // here, and so has what it reaches in a moment. What was begun for later
+        // goes on: it comes to an end. When a request has gone quiet, the others
+        // show whether the line has.
         let quiet = (state.line.link.delay * 3).max(Duration::from_millis(300));
-        if soon.any(|window| !self.nearly_here(state, window.blocks.clone()))
-            && state.jobs.iter().all(|job| job.alive.elapsed() < quiet)
-        {
-            let later = windows.partition_point(|window| window.need < Need::Ahead);
-            windows = &windows[..later];
+        if state.jobs.iter().all(|job| job.alive.elapsed() < quiet) {
+            let mut soon = windows.iter().filter(|window| window.need == Need::Soon);
+            let later = if self.awaits(state) {
+                Some(Need::Soon)
+            } else if soon.any(|window| !self.nearly_here(state, window.blocks.clone())) {
+                Some(Need::Ahead)
+            } else {
+                None
+            };
+            if let Some(later) = later {
+                windows = &windows[..windows.partition_point(|window| window.need < later)];
+            }
         }
         while let Some(next) = state.next(windows) {
             if state.jobs.len() >= state.line.link.connections
