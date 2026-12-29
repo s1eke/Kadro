@@ -318,6 +318,7 @@ command:
   usualSpeed: Zurück zu 1×
 
 player:
+  brokeOff: Wiedergabe unterbrochen
   captured: Bild gespeichert
   chooseFile: Datei wählen …
   coming: "Wird gepuffert, %{speed}"

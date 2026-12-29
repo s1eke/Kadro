@@ -318,6 +318,7 @@ command:
   usualSpeed: Revenir à 1×
 
 player:
+  brokeOff: Lecture interrompue
   captured: Image enregistrée
   chooseFile: Choisir un fichier…
   coming: "Mise en mémoire, %{speed}"

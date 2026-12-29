@@ -318,6 +318,7 @@ command:
   usualSpeed: 恢复 1×
 
 player:
+  brokeOff: 播放中断了
   captured: 画面已保存
   chooseFile: 选择文件…
   coming: "正在缓冲 %{speed}"

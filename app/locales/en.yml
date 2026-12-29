@@ -318,6 +318,7 @@ command:
   usualSpeed: Back to 1×
 
 player:
+  brokeOff: Playback stopped
   captured: Frame saved
   chooseFile: Choose a file…
   coming: "Buffering %{speed}"

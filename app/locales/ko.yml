@@ -318,6 +318,7 @@ command:
   usualSpeed: "1×로 되돌리기"
 
 player:
+  brokeOff: 재생이 중단되었습니다
   captured: 장면을 저장했습니다
   chooseFile: 파일 선택…
   coming: "버퍼링 중 %{speed}"

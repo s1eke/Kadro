@@ -318,6 +318,7 @@ command:
   usualSpeed: Вернуть 1×
 
 player:
+  brokeOff: Воспроизведение прервано
   captured: Кадр сохранён
   chooseFile: Выбрать файл…
   coming: "Буферизация, %{speed}"

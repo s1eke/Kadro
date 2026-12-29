@@ -277,6 +277,7 @@ function Centre(props: PlayerParts) {
         {(code) => (
           <View class="absolute inset-0 justify-center bg-background">
             <Failed
+              title={session.rolling() ? t("player.brokeOff") : undefined}
               error={{ code: code() === "unauthorized" && locked() ? "loginNeeded" : code() }}
               note={code() === "unplayable" ? undecoded() : undefined}
               onRetry={session.retry}

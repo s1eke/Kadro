@@ -318,6 +318,7 @@ command:
   usualSpeed: Voltar a 1×
 
 player:
+  brokeOff: Reprodução interrompida
   captured: Quadro salvo
   chooseFile: Escolher um arquivo…
   coming: "Carregando, %{speed}"

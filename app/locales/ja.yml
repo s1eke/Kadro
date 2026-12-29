@@ -318,6 +318,7 @@ command:
   usualSpeed: "1× に戻す"
 
 player:
+  brokeOff: 再生が中断されました
   captured: コマを保存しました
   chooseFile: ファイルを選択…
   coming: "バッファ中 %{speed}"
