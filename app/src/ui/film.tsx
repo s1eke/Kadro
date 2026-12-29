@@ -144,7 +144,7 @@ export function Still(props: {
 /** The marks in a viewfinder's corners. They come with the pointer or the focus on the `group` around them. */
 export function Corners(props: { shown?: boolean }) {
   const place = () =>
-    `pointer-events-none absolute inset-2 transition duration-150 ease-settle motion-reduce:transition-opacity ${
+    `pointer-events-none absolute inset-2 transition duration-150 ease-settle ${
       props.shown
         ? "opacity-100"
         : "scale-104 opacity-0 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100"

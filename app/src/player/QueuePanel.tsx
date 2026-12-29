@@ -1,6 +1,6 @@
 // What plays, and what comes after it: a strip of film that hangs down the
 // side of the picture.
-import { effect, List, type ListRef, Text, untracked, View, type ViewRef } from "nsh";
+import { effect, List, type ListRef, reduceMotion, Text, untracked, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { entriesOf, noteOf } from "../store/actions";
 import { keyOf, markOf, seenOf, stillOf } from "../store/library";
@@ -15,7 +15,7 @@ export function QueueStrip() {
   let list: ListRef | undefined;
   effect(() => {
     const index = at();
-    untracked(() => list?.scrollToIndex({ index, viewPosition: 0.4, animated: true }));
+    untracked(() => list?.scrollToIndex({ index, viewPosition: 0.4, animated: !reduceMotion() }));
   });
   return (
     <List

@@ -1,4 +1,4 @@
-import { computed, platform, Scroll, type ScrollRef, View } from "nsh";
+import { computed, platform, reduceMotion, Scroll, type ScrollRef, View } from "nsh";
 import { t } from "nsh/i18n";
 import { fromEntry, fromMedia, type Item, play, playAmong } from "../player/queue";
 import { layout, nav, openTab, touch } from "../nav";
@@ -23,7 +23,7 @@ export function LibraryPage() {
   const begun = computed(() => (unfinished() ?? []).map(fromMedia));
   const fresh = computed(() => (arrivals() ?? []).map(fromEntry));
   let page: ScrollRef | undefined;
-  const table = useTable(() => page?.scrollTo({ y: 0, animated: true }));
+  const table = useTable(() => page?.scrollTo({ y: 0, animated: !reduceMotion() }));
   const { Strip, Buttons } = useStrip(table);
   const nothing = () => begun().length === 0 && fresh().length === 0;
 

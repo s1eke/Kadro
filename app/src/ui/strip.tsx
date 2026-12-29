@@ -1,5 +1,17 @@
 // Films of many frames: a strip to pull through, and a proof sheet.
-import { computed, type JSX, List, type ListRef, Scroll, type ScrollRef, signal, untracked, View, type ViewRef } from "nsh";
+import {
+  computed,
+  type JSX,
+  List,
+  type ListRef,
+  reduceMotion,
+  Scroll,
+  type ScrollRef,
+  signal,
+  untracked,
+  View,
+  type ViewRef,
+} from "nsh";
 import { t } from "nsh/i18n";
 import { touch } from "../nav";
 import { inset } from "./page";
@@ -43,8 +55,10 @@ export function useStrip(table: Table) {
   const more = signal({ before: false, after: false });
   let content = 0;
   const look = () => more.set({ before: at > 4, after: at + width < content - 4 });
-  const pull = (by: number) =>
-    scroll?.scrollTo({ x: Math.max(0, at + by * Math.max(PITCH, Math.floor(width / PITCH - 0.4) * PITCH)), animated: true });
+  const pull = (by: number) => {
+    const page = Math.max(PITCH, Math.floor(width / PITCH - 0.4) * PITCH);
+    scroll?.scrollTo({ x: Math.max(0, at + by * page), animated: !reduceMotion() });
+  };
 
   // Fingers pull the film itself.
   const Buttons = () => (
