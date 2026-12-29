@@ -680,8 +680,8 @@ impl Session {
         self.0.lock().line.room()
     }
 
-    /// The same, as soon as most of the requests it takes were answered at
-    /// once: what all of them will bring at the speed those had.
+    /// The same, once as many requests as it takes were seen being answered
+    /// together: what those bring.
     pub fn promise(&self) -> Option<f64> {
         self.0.lock().line.promise()
     }
@@ -1102,6 +1102,7 @@ impl Inner {
             }
         }
         let goals = self.goals(state);
+        let awaits = self.awaits(state);
         for goal in &goals {
             if let Some(missing) = state.have.next_clear(goal.clone()) {
                 want(Need::Goal, start_of(missing), goal.end - missing);
@@ -1163,7 +1164,8 @@ impl Inner {
         if let Some((start, blocks)) = aim.filter(|_| !held) {
             want(Need::Aim, start, blocks);
         }
-        let mut looks: Vec<_> = state.readers.values().filter(|cursor| cursor.role.looks()).collect();
+        let looks = state.readers.values().filter(|cursor| cursor.role.looks() && !awaits);
+        let mut looks: Vec<_> = looks.collect();
         looks.sort_by_key(|cursor| cursor.role != Role::Glimpse);
         for cursor in looks {
             let waits = cursor.waiting.is_some() || cursor.whole;
@@ -1193,9 +1195,11 @@ impl Inner {
         for (pos, _) in &state.left {
             want(Need::Left, *pos, seconds(4.0).max(8).min(memory / 16));
         }
-        if goals.iter().any(|goal| !self.nearly_here(state, goal.clone())) {
-            // Anything else would only take the line from it.
-            windows.retain(|window| window.need <= Need::Goal);
+        if awaits {
+            // Nothing is asked for but the goal, see `ask`. What was begun for the
+            // moment after it goes on, though: it may be there for a goal that has
+            // turned out to be less, and the player needs it right then.
+            windows.retain(|window| window.need <= Need::Soon);
         }
         windows.sort_by_key(|window| window.need);
         state.aimed = aimed;
@@ -1228,6 +1232,11 @@ impl Inner {
             block_of(range.start)..blocks_to(end)
         });
         ranges.collect()
+    }
+
+    /// Whether what comes before all others is still a while off.
+    fn awaits(&self, state: &State) -> bool {
+        self.goals(state).into_iter().any(|goal| !self.nearly_here(state, goal))
     }
 
     /// Whether what is missing of `blocks` comes sooner than the answer to a
@@ -1324,6 +1333,11 @@ impl Inner {
     /// many requests as the server takes.
     fn ask(self: &Arc<Self>, state: &mut State, mut windows: &[Window]) {
         self.serve_aim(state, windows);
+        if self.awaits(state) {
+            // Anything else would only take the line from it.
+            let later = windows.partition_point(|window| window.need <= Need::Goal);
+            windows = &windows[..later];
+        }
         // What a player reaches in a moment has the line to itself until it is
         // nearly here. What was begun for later goes on: it comes to an end.
         // When a request has gone quiet, the others show whether the line has.
@@ -1688,8 +1702,7 @@ impl Inner {
         if state.jobs.len() < state.line.link.connections {
             // What follows a goal is asked for in time: the line would stand
             // idle until the answer comes.
-            let goals = self.goals(state);
-            if !goals.is_empty() && goals.iter().all(|goal| self.nearly_here(state, goal.clone())) {
+            if !self.goals(state).is_empty() && !self.awaits(state) {
                 self.pump(state);
             }
         }

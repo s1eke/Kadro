@@ -376,6 +376,26 @@ async fn everyone_helps_with_what_is_left() {
     assert!(!session.awaits());
 }
 
+/// The same, by less: what was begun for later is needed right after that. It
+/// is not stopped, to be asked for again a moment later.
+#[tokio::test(flavor = "multi_thread")]
+async fn goes_on_with_what_is_needed_next() {
+    let (origin, session) = open(1000 * MIB, far(4 * MIB)).await;
+    session.set_pace(pace(MIB));
+    sleep(Duration::from_millis(1500)).await;
+    let mark = origin.served().len();
+    let place = 500 * MIB;
+    let first = place..place + 4 * MIB;
+    session.go(first.clone(), pausing(first));
+    sleep(Duration::from_millis(400)).await;
+    session.revise(pausing(place..place + 2 * MIB).unwrap());
+    comes(&session, place, 4 * MIB).await;
+    let served = origin.served().split_off(mark);
+    let mut asked: Vec<_> = served.into_iter().filter_map(|request| request.range).collect();
+    asked.sort_by_key(|range| range.start);
+    assert!(asked.windows(2).all(|two| two[0].end <= two[1].start), "{asked:?}");
+}
+
 /// Nothing is kept but in memory, and the keyframe before is far away: there is
 /// no room for all of it at once.
 #[tokio::test(flavor = "multi_thread")]

@@ -148,7 +148,9 @@ pub fn start(session: &Session, pace: Pace) -> Start {
     let film = line.needs().max(pictures);
     Start {
         film,
-        pause: film > appetite.first(),
+        // For what it begins with it waits by itself. To pause for hardly more
+        // than that would only take time.
+        pause: film > appetite.first() + UNEVEN,
     }
 }
 

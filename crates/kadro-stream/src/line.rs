@@ -47,9 +47,8 @@ struct Arrival {
 #[derive(Default)]
 struct Flow {
     bytes: f64,
-    /// Seconds, and the same for every request that was being answered.
+    /// Seconds.
     time: f64,
-    times: f64,
 }
 
 impl Line {
@@ -141,22 +140,9 @@ impl Line {
     /// What there will be room for, see
     /// [`Session::promise`](crate::Session::promise).
     pub fn promise(&self) -> Option<f64> {
-        self.room().map(|room| {
-            let all = self.link.connections as u32;
-            if self.capacity.is_some() {
-                return room;
-            }
-            if self.together {
-                // When fewer of them are at work, each may have more of the line.
-                return room.max(self.link.speed * f64::from(all));
-            }
-            let begun = self.arrivals.front().map(|arrival| arrival.at);
-            let flow = begun.map(|at| self.flow(at, SHOWN_IN, (all * 3).div_ceil(4)));
-            match flow.filter(|flow| flow.time >= TOLD_BY) {
-                Some(flow) => flow.bytes / flow.times * f64::from(all),
-                None => room,
-            }
-        })
+        // The best it has shown may be from when some of them still connected.
+        let all = self.link.speed * self.link.connections as f64;
+        self.capacity.or(self.shown.map(|shown| shown.max(all)))
     }
 
     /// What came in since a moment, over `most` seconds at the most, while at
@@ -172,7 +158,6 @@ impl Line {
                 let gap = (next.at - before.at).as_secs_f64();
                 flow.bytes += next.len as f64;
                 flow.time += gap;
-                flow.times += gap * f64::from(next.answered);
             }
         }
         flow
@@ -206,9 +191,12 @@ impl Line {
         let Some(room) = self.room() else {
             return;
         };
-        let together = self.full.map(|since| self.flow(since, f64::MAX, 1));
+        // One that is answered while the others still connect has the line to
+        // itself. So it is only what all of them bring at once that tells.
+        let all = self.link.connections;
+        let together = self.full.map(|since| self.flow(since, f64::MAX, all as u32));
         if let Some(flow) = together.filter(|flow| flow.time >= TOLD_BY) {
-            self.link.speed = flow.bytes / flow.times;
+            self.link.speed = flow.bytes / flow.time / all as f64;
             self.together = true;
         } else if let Some(shown) = self.shown.filter(|_| !self.together) {
             self.link.speed = shown / self.link.connections as f64;
@@ -276,6 +264,12 @@ mod tests {
             let room = self.line.room().expect("it was at work for a while");
             assert!((speed * 0.9..speed * 1.1).contains(&room), "{room:.0}, not {speed:.0}");
         }
+
+        #[track_caller]
+        fn promises(&self, speed: f64) {
+            let promise = self.line.promise().expect("it was at work for a while");
+            assert!((speed * 0.9..speed * 1.1).contains(&promise), "{promise:.0}, not {speed:.0}");
+        }
     }
 
     #[test]
@@ -311,11 +305,23 @@ mod tests {
     }
 
     #[test]
+    fn does_not_take_one_for_all() {
+        let mut test = Test::new();
+        test.line.is_full(true, test.now);
+        // One has the line to itself, as long as the others connect, and three
+        // of them divide it.
+        test.flows(1, MB, 0.5).promises(MB);
+        test.flows(3, MB, 0.5).promises(MB);
+        test.flows(4, MB, 0.5).promises(MB);
+    }
+
+    #[test]
     fn promises_what_all_connections_bring() {
         let mut test = Test::new();
-        // The server gives each of them so much.
-        test.flows(3, 1.5 * MB, 0.6);
-        let promise = test.line.promise().unwrap();
-        assert!((1.8 * MB..2.2 * MB).contains(&promise), "{promise:.0}");
+        test.line.is_full(true, test.now);
+        // The server gives each of them so much. The best of a while says less:
+        // some of it was before they all brought something.
+        test.flows(1, 0.5 * MB, 0.4);
+        test.flows(4, 2.0 * MB, 0.3).promises(2.0 * MB);
     }
 }
