@@ -78,6 +78,10 @@ const LONGEST: f64 = 16.0 * 1024.0 * 1024.0;
 /// So much of a block more than what can be divided evenly is not worth another
 /// block for every connection.
 const SLIGHT: f64 = 0.2;
+/// How much of its even share a connection gets at first of what a player needs
+/// as a whole, and the round trips the last stretches are worth.
+const AT_FIRST: f64 = 2.0 / 3.0;
+const AT_LAST: f64 = 5.0;
 
 impl Link {
     /// Blocks to ask for at once: `seconds` of what a connection brings, or
@@ -135,11 +139,16 @@ fn share(window: &Window, start: u32, stock: &Stock<'_>, link: &Link) -> u32 {
         // shorter they are, the sooner there is no gap at the front. A player
         // that has just begun takes in the next seconds all at once.
         Need::Waiting | Need::Soon => link.stripe(SIDE_BY_SIDE),
-        // The picture moves on when all of it is there: divided evenly, that
-        // takes one round trip.
+        // The picture moves on when all of it is there, and which connection
+        // is slow shows on the way. So most of it is divided evenly, then most
+        // of the rest, and so on: they all come to an end at about the same
+        // time. Nobody has to end a request to help another, and with it a
+        // connection that has got going.
         Need::Goal | Need::Aim => {
             let blocks = window.blocks.start..window.blocks.end.min(stock.have.len());
-            (stock.missing(&blocks) / link.connections as f64 - SLIGHT).ceil() as u32
+            let even = stock.missing(&blocks) / link.connections as f64;
+            let least = f64::from(link.stripe(link.delay.as_secs_f64() * AT_LAST));
+            ((even * AT_FIRST).max(least).min(even) - SLIGHT).ceil() as u32
         }
         // It has come long before the player is there, even if the connection
         // turns out to be a quarter as fast.
@@ -323,22 +332,37 @@ mod tests {
 
     #[test]
     fn divides_what_is_needed_as_a_whole() {
-        let windows = [window(Need::Goal, 20..50)];
-        let (have, mut busy) = (Bits::new(1000), Bits::new(1000));
-        let mut parts = Vec::new();
-        while let Some(next) = next(&windows, &have, &busy, &LINK) {
-            busy.insert_range(next.blocks.clone());
-            parts.push(next.blocks);
+        let windows = [window(Need::Goal, 20..84)];
+        let (mut have, mut busy) = (Bits::new(1000), Bits::new(1000));
+        let mut rounds = Vec::new();
+        // All connections are as fast as each other.
+        while next(&windows, &have, &busy, &LINK).is_some() {
+            let mut parts = Vec::new();
+            for _ in 0..LINK.connections {
+                let Some(next) = next(&windows, &have, &busy, &LINK) else {
+                    break;
+                };
+                busy.insert_range(next.blocks.clone());
+                parts.push(next.blocks);
+            }
+            for part in &parts {
+                busy.remove_range(part.clone());
+                have.insert_range(part.clone());
+            }
+            rounds.push(parts);
         }
-        assert_eq!(parts, [20..28, 28..36, 36..44, 44..50]);
+        // Two thirds of it, two thirds of the rest, and what is left.
+        assert_eq!(rounds[0], [20..31, 31..42, 42..53, 53..64]);
+        assert_eq!(rounds[1], [64..68, 68..72, 72..76, 76..80]);
+        assert_eq!(rounds[2..], [[80..81, 81..82, 82..83, 83..84]]);
     }
 
     #[test]
     fn divides_what_is_still_to_come() {
-        let windows = [window(Need::Goal, 20..38)];
+        let windows = [window(Need::Goal, 20..41)];
         let (mut have, mut busy) = (Bits::new(1000), Bits::new(1000));
         have.insert(20);
-        // The next one is all but here, and sixteen are left.
+        // The next one is all but here, and nineteen are left.
         busy.insert(21);
         let mut coming: Vec<_> = std::iter::once(22 * BLOCK - 9000..22 * BLOCK).collect();
         let mut parts = Vec::new();
@@ -347,7 +371,7 @@ mod tests {
             coming.push(u64::from(next.blocks.start) * BLOCK..u64::from(next.blocks.end) * BLOCK);
             parts.push(next.blocks);
         }
-        assert_eq!(parts, [22..26, 26..30, 30..34, 34..38]);
+        assert_eq!(parts[..4], [22..25, 25..28, 28..31, 31..34]);
     }
 
     #[test]

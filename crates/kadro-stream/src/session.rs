@@ -62,6 +62,9 @@ const GOAL_NEAR: u32 = 32;
 const THROUGH: Duration = Duration::from_millis(150);
 /// The time after which what a reader took counts for half as much.
 const TAKEN_OVER: Duration = Duration::from_secs(2);
+/// How many round trips a request has to go on for, at the least, before
+/// others take over some of it.
+const WORTH_A_CUT: f64 = 8.0;
 const TICK: Duration = Duration::from_millis(500);
 
 /// How much to use of the network and of the machine.
@@ -1471,15 +1474,21 @@ impl Inner {
         }
     }
 
-    /// While a goal is waited for, whoever has nothing left to do takes over
-    /// half of what another still has to bring: they all come to an end at the
-    /// same time.
+    /// All of a goal is under way, but one request has much more of it to bring
+    /// than the others, as one that was begun before there was a goal. Those
+    /// that have nothing left to do take their share of that: they come to an
+    /// end at the same time. It costs the connection of a request that is cut
+    /// short, so it is not done for little.
     fn level(self: &Arc<Self>, state: &mut State, windows: &[Window], now: Instant) {
         let goals = windows.iter().filter(|window| window.need == Need::Goal);
         let goals: Vec<Range<u64>> = goals
             .map(|goal| start_of(goal.blocks.start)..start_of(goal.blocks.end))
             .collect();
-        while !goals.is_empty() && state.jobs.len() < state.line.link.connections {
+        loop {
+            let free = state.line.link.connections.saturating_sub(state.jobs.len()) as f64;
+            if goals.is_empty() || free < 1.0 {
+                return;
+            }
             let rest = |job: &Job| {
                 let goal = goals.iter().find(|goal| goal.contains(&job.next));
                 goal.map_or(0, |goal| job.end.min(goal.end) - job.next)
@@ -1491,13 +1500,18 @@ impl Inner {
                 return;
             };
             let (next, left) = (state.jobs[index].next, rest(&state.jobs[index]) as f64);
-            // It goes on while the other one asks. As the last one it may have
-            // the whole line, and be done before that has got anywhere.
+            // As the last one it may have the whole line, and be done before
+            // the others have got anywhere.
             let delay = state.line.link.delay.as_secs_f64();
             let alone = state.line.room().map_or(own, |_| state.line.link.alone.max(own));
-            let cut = blocks_to(next + ((left + own * delay) / 2.0) as u64);
+            if left < alone * delay * WORTH_A_CUT {
+                return;
+            }
+            // It goes on while they ask.
+            let part = (left - own * delay) / (free + 1.0) / BLOCK as f64;
             let end = blocks_to(next + left as u64);
-            if left < alone * delay * 3.0 || cut >= end {
+            let cut = end - (part.round() as u32).max(1);
+            if cut <= block_of(next) {
                 return;
             }
             state.cut(index, start_of(cut));

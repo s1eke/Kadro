@@ -364,7 +364,7 @@ async fn everyone_helps_with_what_is_left() {
     let (_origin, session) = open(1000 * MIB, limited).await;
     sleep(Duration::from_millis(1500)).await;
     let place = 500 * MIB;
-    let first = place..place + 16 * MIB;
+    let first = place..place + 24 * MIB;
     session.go(first.clone(), pausing(first));
     sleep(Duration::from_millis(600)).await;
     let begun = Instant::now();
