@@ -45,6 +45,7 @@ export function PlaylistPage(props: { id: number }) {
           {(list) => (
             <>
               <Button
+                leads
                 icon="play"
                 text={layout() === "narrow" ? undefined : t("action.playAll")}
                 label={t("action.playAll")}

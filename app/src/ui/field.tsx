@@ -1,6 +1,7 @@
 import { type InputRef, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
+import { keyboardOn } from "../nav";
 import { Button } from "./button";
 import { Icon, type IconName } from "./icon";
 
@@ -93,6 +94,7 @@ export function Search(props: {
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="search"
+        onFocus={() => keyboardOn()}
         onChange={(event) => props.onChange(event.value)}
       />
       <If when={props.value}>

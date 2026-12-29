@@ -1,5 +1,5 @@
 import { Browser, type Crumb, type Entry, type Place } from "kadro-native";
-import { computed, resource, signal, Text, untracked, View } from "nsh";
+import { computed, resource, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { layout, nav } from "../nav";
 import { fromEntry, play, playerShown } from "../player/queue";
@@ -20,6 +20,7 @@ import { Cell, Row, Thumb } from "../ui/row";
 import { Rows } from "../ui/rows";
 import { Empty, Failed, Waiting } from "../ui/state";
 import { Proof } from "../ui/strip";
+import { useTable } from "../ui/table";
 
 /** The folders and videos at a place, on this device or on a server. */
 export function FolderPage(props: { place: Place; title: string }) {
@@ -169,15 +170,31 @@ export function Videos(props: { entries: Entry[]; order?: Order }) {
       <Empty mark="0" title={t("folder.empty")} note={t("folder.emptyNote")} />
     );
 
-  const Folders = () => (
-    <View class={`flex-row flex-wrap gap-2 ${INSET} pb-5`}>
-      <Each of={shown().filter((entry) => entry.folder)} key={(entry) => keyOf(entry.place)}>
-        {(entry) => (
-          <Button icon="folder" text={entry().name} class="max-w-60" onPress={() => enter(entry())} />
-        )}
-      </Each>
-    </View>
-  );
+  const table = useTable();
+  const Folders = () => {
+    const folders = computed(() => shown().filter((entry) => entry.folder));
+    const row = table(() => folders().length);
+    return (
+      <View {...row.keys} class={`flex-row flex-wrap gap-2 ${INSET} pb-5`}>
+        <Each of={folders()} key={(entry) => keyOf(entry.place)}>
+          {(entry, index) => {
+            let button: ViewRef | undefined;
+            row.lay(() => button, index);
+            return (
+              <Button
+                ref={(view) => (button = view)}
+                leads
+                icon="folder"
+                text={entry().name}
+                class="max-w-60"
+                onPress={() => enter(entry())}
+              />
+            );
+          }}
+        </Each>
+      </View>
+    );
+  };
 
   return (
     <>
@@ -217,6 +234,7 @@ export function Videos(props: { entries: Entry[]; order?: Order }) {
           onPress={() => change("browseAs", settings.browseAs() === "grid" ? "list" : "grid")}
         />
         <Button
+          leads
           icon="play"
           text={layout() === "narrow" ? undefined : t("action.playAll")}
           label={t("action.playAll")}
@@ -245,6 +263,7 @@ export function Videos(props: { entries: Entry[]; order?: Order }) {
         }
       >
         <Proof
+          table={table}
           header={
             <If when={shown().some((entry) => entry.folder)}>
               <Folders />

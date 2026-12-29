@@ -2,7 +2,7 @@ import { effect, Keyboard, keymap, platform, signal, Text, View } from "nsh";
 import { NavPage, NavStack } from "nsh/base";
 import { t } from "nsh/i18n";
 import { BackHandler } from "nsh/mobile";
-import { atStart, layout, nav, open, openTab, touch } from "../nav";
+import { atStart, layout, nav, open, openTab, touch, useWaysBack } from "../nav";
 import { DevicePage, FilesPage } from "../pages/FilesPage";
 import { FolderPage } from "../pages/FolderPage";
 import { HistoryPage } from "../pages/HistoryPage";
@@ -28,6 +28,7 @@ export function Shell() {
   keymap.bind("mod+u", () => addressAsk.set(true));
   keymap.bind("mod+,", () => open({ name: "settings" }));
   useMenuBar();
+  useWaysBack();
   // Back leads to the library first, and out of the app from there.
   effect(() => {
     if (platform.os !== "android" || !atStart() || playerShown()) return;

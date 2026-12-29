@@ -1,22 +1,24 @@
 import type { Playlist } from "kadro-native";
 import { Scroll, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { nav } from "../nav";
+import { keyboardOn, nav } from "../nav";
 import { newPlaylist } from "../store/actions";
 import { labelOf } from "../store/format";
 import { markOf, playlists, stillOf } from "../store/library";
 import { listEntries, sumOf } from "../store/playlists";
-import { Button, RING } from "../ui/button";
+import { Button } from "../ui/button";
 import { Corners, Holes, Still } from "../ui/film";
 import { ContextMenu } from "../ui/menu";
 import { INSET, Page } from "../ui/page";
 import { Empty } from "../ui/state";
+import { type Film, useTable } from "../ui/table";
 
 export function PlaylistsPage() {
   const make = async () => {
     const id = await newPlaylist();
     if (id !== undefined) nav.push({ name: "playlist", id });
   };
+  const film = useTable()(() => playlists().length);
   return (
     <Page
       title={t("nav.playlists")}
@@ -33,9 +35,16 @@ export function PlaylistsPage() {
           </Empty>
         }
       >
-        <Scroll class="flex-1" contentClass={`flex-row flex-wrap gap-5 ${INSET} pb-6 pt-2`}>
+        <Scroll {...film.keys} class="flex-1" contentClass={`flex-row flex-wrap gap-5 ${INSET} pb-6 pt-2`}>
           <Each of={playlists()} key={(list) => list.id}>
-            {(list) => <Roll list={list()} onPress={() => nav.push({ name: "playlist", id: list().id })} />}
+            {(list, index) => (
+              <Roll
+                list={list()}
+                index={index()}
+                film={film}
+                onPress={() => nav.push({ name: "playlist", id: list().id })}
+              />
+            )}
           </Each>
         </Scroll>
       </If>
@@ -44,21 +53,26 @@ export function PlaylistsPage() {
 }
 
 /** A playlist: a short strip with its first pictures. */
-function Roll(props: { list: Playlist; onPress: () => void }) {
+function Roll(props: { list: Playlist; index: number; film: Film; onPress: () => void }) {
   const places = [0, 1, 2];
   const stillAt = (at: number) => {
     const media = props.list.first[at];
     return media && stillOf(media.place, media);
   };
   let card: ViewRef | undefined;
+  props.film.lay(() => card, () => props.index);
   return (
-    <ContextMenu entries={() => listEntries(props.list)} focus={() => card?.focus()}>
+    <ContextMenu entries={() => listEntries(props.list)} of={() => card}>
       <View
         ref={(view) => (card = view)}
         role="button"
-        class={`group w-[273px] ${RING}`}
+        class="group w-[273px]"
         accessibilityLabel={labelOf(props.list.name, sumOf(props.list))}
-        onPress={() => props.onPress()}
+        onFocus={() => keyboardOn(card)}
+        onPress={() => {
+          keyboardOn(card);
+          props.onPress();
+        }}
       >
         <View class="gap-1 bg-film py-1">
           <Holes count={13} />

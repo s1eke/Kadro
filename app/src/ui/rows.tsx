@@ -1,11 +1,10 @@
 import { effect, type JSX, List, type ListRef, View, type ViewRef } from "nsh";
+import { useArrival } from "../nav";
 import { FOUND } from "./field";
 import { ROW_INSET } from "./row";
+import { walkBy } from "./table";
 
-/**
- * A long list of rows. The arrow keys, Home and End walk through it; Tab
- * leaves it, as it leaves any group.
- */
+/** A long list of rows. The arrow keys, Home and End walk through it. */
 export function Rows<T>(props: {
   each: readonly T[];
   keyOf: (item: T) => string;
@@ -35,17 +34,21 @@ export function Rows<T>(props: {
     if (!cell) list?.scrollToIndex({ index, viewPosition: down ? 1 : 0 });
   };
 
+  const comes = useArrival();
+  effect(() => {
+    if (props.each.length > 0 && comes()) go(0, 1);
+  });
+
   return (
     <View
       class={`flex-1 ${props.class ?? ""}`}
-      captureKeys={["ArrowUp", "ArrowDown", "Home", "End"]}
-      onKeyDown={(event) => {
+      {...walkBy(["ArrowUp", "ArrowDown", "Home", "End"], (key) => {
         if (focused < 0) return;
-        if (event.key === "ArrowDown") go(focused + 1, 1);
-        else if (event.key === "ArrowUp") go(focused - 1, -1);
-        else if (event.key === "Home") go(0, 1);
-        else if (event.key === "End") go(props.each.length - 1, -1);
-      }}
+        if (key === "ArrowDown") go(focused + 1, 1);
+        else if (key === "ArrowUp") go(focused - 1, -1);
+        else if (key === "Home") go(0, 1);
+        else if (key === "End") go(props.each.length - 1, -1);
+      })}
     >
       <List
         {...FOUND}

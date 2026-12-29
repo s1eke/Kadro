@@ -1,4 +1,5 @@
 import { type JSX, Text, View, type ViewRef } from "nsh";
+import { keyboardOn } from "../nav";
 import { labelOf } from "../store/format";
 import { RING } from "./button";
 import { Seen, Still } from "./film";
@@ -32,7 +33,7 @@ export function Row(props: {
 }) {
   let row: ViewRef | undefined;
   return (
-    <ContextMenu entries={() => props.entries?.() ?? []} disabled={!props.entries} focus={() => row?.focus()}>
+    <ContextMenu entries={() => props.entries?.() ?? []} disabled={!props.entries} of={() => row}>
       <View
         ref={(view) => {
           row = view;
@@ -42,7 +43,11 @@ export function Row(props: {
         testID={props.testID}
         accessibilityLabel={props.label ?? labelOf(props.title, props.note)}
         accessibilityState={{ selected: props.current }}
-        onPress={() => props.onPress?.()}
+        onFocus={() => keyboardOn(row)}
+        onPress={() => {
+          keyboardOn(row);
+          props.onPress?.();
+        }}
         class={`group min-h-(--row) flex-row items-center gap-3 rounded-control px-2.5 transition-colors duration-75 hover:bg-hover active:bg-press selected:bg-accent ${RING} ${props.class ?? ""}`}
       >
         <If when={props.icon && !props.lead}>

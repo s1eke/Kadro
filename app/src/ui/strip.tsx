@@ -1,5 +1,5 @@
 // Films of many frames: a strip to pull through, and a proof sheet.
-import { computed, type JSX, List, Scroll, type ScrollRef, signal, View, type ViewRef } from "nsh";
+import { computed, type JSX, List, type ListRef, Scroll, type ScrollRef, signal, untracked, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { touch } from "../nav";
 import { inset } from "./page";
@@ -7,6 +7,7 @@ import { Button } from "./button";
 import { FOUND } from "./field";
 import { Blank, Frame, type FrameProps } from "./film";
 import { ContextMenu, type Entry } from "./menu";
+import type { Film, Table } from "./table";
 
 export interface Shot extends FrameProps {
   entries?: () => Entry[];
@@ -23,18 +24,19 @@ interface Shots<T> {
 const PITCH = 252;
 const filmHeight = (pitch: number) => Math.round(((pitch - 12) * 9) / 16) + 50;
 
-function ShotFrame<T>(props: { item: T; index: number; shotOf: Shots<T>["shotOf"]; pitch: number }) {
+function ShotFrame<T>(props: { item: T; index: number; shotOf: Shots<T>["shotOf"]; pitch: number; film: Film }) {
   const shot = computed(() => props.shotOf(props.item, props.index));
   let frame: ViewRef | undefined;
+  props.film.lay(() => frame, () => props.index);
   return (
-    <ContextMenu entries={() => shot().entries?.() ?? []} focus={() => frame?.focus()}>
+    <ContextMenu entries={() => shot().entries?.() ?? []} of={() => frame}>
       <Frame {...shot()} width={props.pitch} ref={(view) => (frame = view)} />
     </ContextMenu>
   );
 }
 
-/** One strip, to pull sideways. `aside` gets the buttons that pull it. */
-export function useStrip() {
+/** One strip, to pull sideways, and the buttons that pull it. */
+export function useStrip(table: Table) {
   let scroll: ScrollRef | undefined;
   let width = 0;
   let at = 0;
@@ -66,39 +68,43 @@ export function useStrip() {
     </If>
   );
 
-  const Strip = <T,>(props: Shots<T>) => (
-    <Scroll
-      horizontal
-      scrollbar={false}
-      class="grow-0"
-      contentClass="min-w-full flex-row items-start"
-      ref={(node) => (scroll = node)}
-      onLayout={({ bounds }) => {
-        width = bounds.size.width;
-        look();
-      }}
-      onScroll={(event) => {
-        at = event.offset.x;
-        content = event.contentSize.width;
-        look();
-      }}
-    >
-      <Blank from="end" style={{ width: inset() - 6, height: filmHeight(PITCH) }} />
-      <Each of={props.each} key={(item) => props.keyOf(item)}>
-        {(item, index) => <ShotFrame item={item()} index={index()} shotOf={props.shotOf} pitch={PITCH} />}
-      </Each>
-      <View
-        class="flex-1"
-        style={{ minWidth: inset() - 6 }}
+  const Strip = <T,>(props: Shots<T>) => {
+    const film = table(() => props.each.length);
+    return (
+      <Scroll
+        {...film.keys}
+        horizontal
+        scrollbar={false}
+        class="grow-0"
+        contentClass="min-w-full flex-row items-start"
+        ref={(node) => (scroll = node)}
         onLayout={({ bounds }) => {
-          content = bounds.origin.x + bounds.size.width;
+          width = bounds.size.width;
+          look();
+        }}
+        onScroll={(event) => {
+          at = event.offset.x;
+          content = event.contentSize.width;
           look();
         }}
       >
-        <Blank style={{ height: filmHeight(PITCH) }} />
-      </View>
-    </Scroll>
-  );
+        <Blank from="end" style={{ width: inset() - 6, height: filmHeight(PITCH) }} />
+        <Each of={props.each} key={(item) => props.keyOf(item)}>
+          {(item, index) => <ShotFrame item={item()} index={index()} shotOf={props.shotOf} pitch={PITCH} film={film} />}
+        </Each>
+        <View
+          class="flex-1"
+          style={{ minWidth: inset() - 6 }}
+          onLayout={({ bounds }) => {
+            content = bounds.origin.x + bounds.size.width;
+            look();
+          }}
+        >
+          <Blank style={{ height: filmHeight(PITCH) }} />
+        </View>
+      </Scroll>
+    );
+  };
 
   return { Strip, Buttons };
 }
@@ -106,6 +112,7 @@ export function useStrip() {
 /** Films laid under one another, as on a photographer's proof sheet. */
 export function Proof<T>(
   props: Shots<T> & {
+    table: Table;
     /** It lies in a page that scrolls. */
     inPage?: boolean;
     header?: JSX.Element;
@@ -124,9 +131,16 @@ export function Proof<T>(
     }
     return rows;
   };
+  let list: ListRef | undefined;
+  const film = untracked(() => props.table)(() => props.each.length, {
+    across: columns,
+    show: (index) => list?.scrollToIndex({ index: Math.floor(index / columns()), viewPosition: 0.5 }),
+  });
   return (
     <List
-      {...FOUND}
+      {...film.keys}
+      {...(props.inPage ? {} : FOUND)}
+      ref={(node) => (list = node)}
       class={props.inPage ? "" : "flex-1"}
       viewport={props.inPage ? "parent" : "own"}
       each={rows()}
@@ -142,7 +156,13 @@ export function Proof<T>(
           <Blank from="end" style={{ width: inset() - 6, height: filmHeight(pitch()) }} />
           <Each of={row().items} key={(item) => props.keyOf(item)}>
             {(item, index) => (
-              <ShotFrame item={item()} index={row().start + index()} shotOf={props.shotOf} pitch={pitch()} />
+              <ShotFrame
+                item={item()}
+                index={row().start + index()}
+                shotOf={props.shotOf}
+                pitch={pitch()}
+                film={film}
+              />
             )}
           </Each>
           <Blank class="flex-1" style={{ height: filmHeight(pitch()) }} />

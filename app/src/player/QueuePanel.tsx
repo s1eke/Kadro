@@ -42,7 +42,7 @@ function Piece(props: { item: Item; index: number }) {
           !on() && { label: t("player.takeOut"), icon: "x", run: () => takeOut(props.index) },
         ])
       }
-      focus={() => piece?.focus()}
+      of={() => piece}
     >
       <View
         ref={(view) => (piece = view)}

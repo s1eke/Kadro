@@ -1,5 +1,6 @@
-import { type JSX, Text, View } from "nsh";
+import { type JSX, Text, View, type ViewRef } from "nsh";
 import { Button as Base, Tooltip } from "nsh/base";
+import { keyboardOn } from "../nav";
 import { Icon, type IconName } from "./icon";
 import { Keys } from "./keys";
 
@@ -70,19 +71,32 @@ function hint(props: ButtonLook): JSX.Element {
 
 export interface ButtonProps extends ButtonLook {
   disabled?: boolean;
+  /** It leads to another page. The keyboard comes back to it from there. */
+  leads?: boolean;
+  ref?: (view: ViewRef) => void;
   onPress?: () => void;
 }
 
 export function Button(props: ButtonProps) {
+  let button: ViewRef | undefined;
+  const here = () => props.leads && keyboardOn(button);
   return (
     <Base
+      ref={(view) => {
+        button = view;
+        props.ref?.(view);
+      }}
       testID={props.testID}
       class={look(props)}
       disabled={props.disabled}
       accessibilityLabel={props.label ?? props.text}
       accessibilityState={props.on === undefined ? undefined : { pressed: props.on }}
       tooltip={hint(props)}
-      onPress={() => props.onPress?.()}
+      onFocusIn={here}
+      onPress={() => {
+        here();
+        props.onPress?.();
+      }}
     >
       <Face {...props} />
     </Base>

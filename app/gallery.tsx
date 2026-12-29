@@ -19,6 +19,7 @@ import { Panel } from "./src/ui/panel";
 import { Cell, Row, Thumb } from "./src/ui/row";
 import { Empty, Failed, Waiting } from "./src/ui/state";
 import { useStrip } from "./src/ui/strip";
+import { useTable } from "./src/ui/table";
 import { Notices, say } from "./src/ui/toast";
 import { useTouchSizes } from "./src/ui/touch";
 
@@ -39,7 +40,7 @@ function Gallery() {
   const value = signal(0.4);
   const text = signal("");
   const choice = signal<"a" | "b" | "c">("a");
-  const { Strip, Buttons } = useStrip();
+  const { Strip, Buttons } = useStrip(useTable());
   return (
     <Page
       title="Components"

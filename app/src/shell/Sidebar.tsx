@@ -197,7 +197,7 @@ function Way(props: {
   const rail = () => layout() === "rail";
   let way: ViewRef | undefined;
   return (
-    <ContextMenu entries={() => props.entries?.() ?? []} disabled={!props.entries} focus={() => way?.focus()}>
+    <ContextMenu entries={() => props.entries?.() ?? []} disabled={!props.entries} of={() => way}>
       <View
         ref={(view) => (way = view)}
         role="link"

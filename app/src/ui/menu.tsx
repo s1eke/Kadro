@@ -1,6 +1,6 @@
 // Menus: the actions of a thing, as data, so that its button and its context
 // menu offer the same. A popup where there is room, a sheet on phones.
-import { type ContextMenuEvent, type JSX, platform, type Point, safeArea, signal, Text, View } from "nsh";
+import { type ContextMenuEvent, type JSX, platform, type Point, safeArea, signal, Text, View, type ViewRef } from "nsh";
 import {
   ContextMenu as BaseContextMenu,
   Menu as BaseMenu,
@@ -8,7 +8,7 @@ import {
   MenuSeparator,
   Submenu,
 } from "nsh/base";
-import { roomy } from "../nav";
+import { keyboardOn, roomy } from "../nav";
 import { Icon, type IconName } from "./icon";
 import { Keys } from "./keys";
 
@@ -158,8 +158,8 @@ export function ContextMenu(props: {
   entries: () => Entry[];
   class?: string;
   disabled?: boolean;
-  /** Has the content take the focus again that it had when a key opened the menu. */
-  focus?: () => void;
+  /** What it is about. It has the keyboard again after a menu that a key opened. */
+  of?: () => ViewRef | undefined;
   children: JSX.Element;
 }) {
   // By a key or a finger. That is NSH's own menu, below the content or the finger.
@@ -176,7 +176,7 @@ export function ContextMenu(props: {
       open={asked()}
       onOpenChange={({ open, reason }) => {
         asked.set(open);
-        if (platform.desktop && (reason === "cancel" || reason === "select")) props.focus?.();
+        if (platform.desktop && (reason === "cancel" || reason === "select")) props.of?.()?.focus();
       }}
       trigger={
         platform.desktop ? (
@@ -195,11 +195,12 @@ export function ContextMenu(props: {
 
 /** NSH opens a context menu below the pointer or above it, and cuts it short where neither has room for all of it.
  * This one opens beside the pointer, and as much higher as it has to be. */
-function Clicked(props: { entries: () => Entry[]; disabled?: boolean; children: JSX.Element; onKey: () => void }) {
+function Clicked(props: Parameters<typeof ContextMenu>[0] & { onKey: () => void }) {
   const at = signal<Point | null>(null);
   const open = signal(false);
   const show = ({ position, pointerType }: ContextMenuEvent) => {
     if (pointerType === null) return props.onKey();
+    if (props.of) keyboardOn(props.of());
     at.set(position);
     open.set(true);
   };

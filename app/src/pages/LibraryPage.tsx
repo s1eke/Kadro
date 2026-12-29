@@ -1,4 +1,4 @@
-import { computed, platform, Scroll, View } from "nsh";
+import { computed, platform, Scroll, type ScrollRef, View } from "nsh";
 import { t } from "nsh/i18n";
 import { fromEntry, fromMedia, type Item, play, playAmong } from "../player/queue";
 import { layout, nav, openTab, touch } from "../nav";
@@ -10,6 +10,7 @@ import { Button } from "../ui/button";
 import { Heading, Page } from "../ui/page";
 import { Empty, Failed, Waiting } from "../ui/state";
 import { Proof, type Shot, useStrip } from "../ui/strip";
+import { useTable } from "../ui/table";
 
 const shotOf = (item: Item, onPress: () => void): Shot => ({
   ...frameOf(item),
@@ -21,7 +22,9 @@ const shotOf = (item: Item, onPress: () => void): Shot => ({
 export function LibraryPage() {
   const begun = computed(() => (unfinished() ?? []).map(fromMedia));
   const fresh = computed(() => (arrivals() ?? []).map(fromEntry));
-  const { Strip, Buttons } = useStrip();
+  let page: ScrollRef | undefined;
+  const table = useTable(() => page?.scrollTo({ y: 0, animated: true }));
+  const { Strip, Buttons } = useStrip(table);
   const nothing = () => begun().length === 0 && fresh().length === 0;
 
   return (
@@ -30,13 +33,19 @@ export function LibraryPage() {
       testID="library"
       actions={() => (
         <If when={layout() === "narrow"}>
-          <Button kind="ghost" icon="history" label={t("nav.history")} onPress={() => nav.push({ name: "history" })} />
+          <Button
+            leads
+            kind="ghost"
+            icon="history"
+            label={t("nav.history")}
+            onPress={() => nav.push({ name: "history" })}
+          />
         </If>
       )}
     >
       <If when={!(arrivals.loading() && nothing())} else={<Waiting />}>
         <If when={!nothing()} else={<Nothing />}>
-          <Scroll class="flex-1" contentClass="grow pt-2">
+          <Scroll ref={(node) => (page = node)} class="flex-1" contentClass="grow pt-2">
             <If when={begun().length > 0}>
               <View class="pb-8">
                 <Heading class="pb-1" aside={<Buttons />}>
@@ -55,6 +64,7 @@ export function LibraryPage() {
             <If when={fresh().length > 0}>
               <Heading class="pb-1">{t("library.fresh")}</Heading>
               <Proof
+                table={table}
                 inPage
                 each={fresh()}
                 keyOf={(item) => keyOf(item.place)}

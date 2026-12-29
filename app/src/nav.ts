@@ -1,7 +1,7 @@
 // Where the user is. Two stacks: the shell with the player on top of it, and
 // the pages inside the shell.
 import type { Place } from "kadro-native";
-import { computed, platform, windowSize } from "nsh";
+import { computed, effect, inputModality, platform, untracked, type ViewRef, windowSize } from "nsh";
 import { createNavStack } from "nsh/base";
 
 export type Route =
@@ -60,6 +60,55 @@ export const tab = computed<Tab>(() => TABS[nav.routes()[0]!.name]);
 
 /** There is no way back from here but to the library, or out of the app. */
 export const atStart = () => nav.routes().length === 1 && nav.routes()[0]!.name !== "library";
+
+/** The page that is seen. */
+const seen = (): object => (root.routes().length > 1 ? root : nav).routes().at(-1)!;
+
+let last: ViewRef | undefined;
+let settled: object | undefined;
+
+/** Says where the user is on a page: with the keyboard, or with a press that may lead to another page. */
+export function keyboardOn(view?: ViewRef) {
+  last = view;
+  settled = seen();
+}
+
+export const keyboardAt = () => last;
+
+/**
+ * For what a page consists of: tells whether the first of it is to take the keyboard, now that it is there. It is for
+ * those who came from another page by a key, once, unless they went elsewhere on the page meanwhile.
+ */
+export function useArrival() {
+  const page = untracked(seen);
+  return () =>
+    untracked(() => {
+      if (touch || page !== seen() || page === settled) return false;
+      settled = page;
+      return nav.routes().length > 1 && inputModality() === "keyboard";
+    });
+}
+
+/** Has the keyboard be where it was when the user comes back to a page. Out of sight, nothing can keep it. */
+export function useWaysBack() {
+  if (touch) return;
+  const places = new WeakMap<object, ViewRef>();
+  let page = seen();
+  const goBackTo = async (view: ViewRef) => {
+    const at = await view.measure();
+    // What was scrolled out of sight before the user left would scroll the page now.
+    if (at && at.pagePosition.y + at.bounds.size.height > 0 && at.pagePosition.y < windowSize().height) view.focus();
+  };
+  effect(() => {
+    const now = seen();
+    if (now === page) return;
+    if (last) places.set(page, last);
+    last = undefined;
+    page = now;
+    const view = places.get(now);
+    if (view) void goBackTo(view);
+  });
+}
 
 const left = new Map<Tab, readonly Route[]>();
 

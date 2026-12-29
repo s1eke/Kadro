@@ -13,6 +13,7 @@ import {
   type ViewRef,
   type ViewStyle,
 } from "nsh";
+import { keyboardOn } from "../nav";
 import { labelOf } from "../store/format";
 import { retake } from "../store/library";
 import { Icon } from "./icon";
@@ -195,14 +196,22 @@ export interface FrameProps {
 export function Frame(props: FrameProps) {
   const width = () => props.width ?? 252;
   const holes = () => Math.round(width() / PITCH);
+  let frame: ViewRef | undefined;
   return (
     <View
-      ref={(view) => props.ref?.(view)}
+      ref={(view) => {
+        frame = view;
+        props.ref?.(view);
+      }}
       class="group"
       style={{ width: width() }}
       role="button"
       accessibilityLabel={props.label ?? labelOf(props.title, props.note)}
-      onPress={() => props.onPress?.()}
+      onFocus={() => keyboardOn(frame)}
+      onPress={() => {
+        keyboardOn(frame);
+        props.onPress?.();
+      }}
     >
       <View class="gap-[5px] bg-film pb-1 pt-[5px]">
         <Holes count={holes()} />
