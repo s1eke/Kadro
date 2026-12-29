@@ -165,6 +165,7 @@ tools/test.sh --linux                 # 在真实的 GTK 和 GStreamer 上播放
 
 - iOS、macOS 和 Windows 上的构建、试用和打包签名
 - iOS、macOS 和 Windows 上的进度条预览、保存画面和切换音轨
+- 媒体键和系统的播放控件上的「上一部」「下一部」：NSH 现在只传播放、暂停和停止
 - DVD 的 VobSub 字幕，和单独的 `.sup` 文件
 - Linux 上杜比视界 profile 5 的颜色
 
