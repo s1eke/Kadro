@@ -304,6 +304,7 @@ struct Job {
     next: u64,
     /// Where it stops: the end of a block, or of the file.
     end: u64,
+    asked: Instant,
     /// When the first bytes came, and how many since.
     first: Option<Instant>,
     got: u64,
@@ -328,7 +329,9 @@ impl Job {
 #[derive(Clone, Debug)]
 struct Trouble {
     error: Error,
+    /// How often it was tried in vain, and when that showed the last time.
     attempts: u32,
+    last: Instant,
     since: Instant,
     /// When to try again.
     until: Instant,
@@ -1432,8 +1435,9 @@ impl Inner {
         let latest = state.jobs.iter().enumerate().max_by_key(|(_, job)| (job.alive, job.next));
         if let Some((index, _)) = latest.filter(|(_, job)| now - job.alive > patience) {
             log::debug!("nothing came for {patience:?}: asking again");
+            let asked = state.jobs[index].asked;
             state.stop(index);
-            self.count(state, Error::Timeout, now);
+            self.count(state, asked, Error::Timeout, now);
         }
     }
 
@@ -1575,6 +1579,7 @@ impl Inner {
         F: Future<Output = Result<()>> + Send + 'static,
     {
         let id = state.id();
+        let now = Instant::now();
         let work = work(self.clone(), id);
         let inner = self.clone();
         let task = self.runtime.spawn(async move {
@@ -1585,9 +1590,10 @@ impl Inner {
             id,
             next: range.start,
             end: range.end,
+            asked: now,
             first: None,
             got: 0,
-            alive: Instant::now(),
+            alive: now,
             abort: task.abort_handle(),
         });
     }
@@ -1686,7 +1692,7 @@ impl Inner {
             return;
         };
         let now = Instant::now();
-        let Job { first, got, next, end, .. } = state.jobs[index];
+        let Job { asked, alive, first, got, next, end, .. } = state.jobs[index];
         let complete = next >= end;
         if let Some(first) = first.filter(|_| got >= BLOCK / 2) {
             state.line.finished(first, now, got);
@@ -1699,15 +1705,26 @@ impl Inner {
                 let link = &mut state.line.link;
                 link.connections = (link.connections + 1).min(most);
             }
-            Ok(()) => self.failed(&mut state, Error::Protocol("cut short".into()), now),
-            Err(error) => self.failed(&mut state, error, now),
+            result => {
+                let error = result.err().unwrap_or(Error::Protocol("cut short".into()));
+                self.failed(&mut state, asked, now - alive, error, now);
+            }
         }
         self.pump(&mut state);
         drop(state);
         self.changed.notify_waiters();
     }
 
-    fn failed(self: &Arc<Self>, state: &mut State, error: Error, now: Instant) {
+    /// A request made at `asked` came to nothing, after it was `silent` for so
+    /// long.
+    fn failed(
+        self: &Arc<Self>,
+        state: &mut State,
+        asked: Instant,
+        silent: Duration,
+        error: Error,
+        now: Instant,
+    ) {
         log::debug!("a request failed: {error}");
         if !error.is_transient() {
             self.close(state, error);
@@ -1718,35 +1735,42 @@ impl Inner {
             state.most_connections = (state.most_connections / 2).max(1);
         }
         let link = &mut state.line.link;
-        if !state.jobs.is_empty() {
+        // It may have been one too many. When more of them fail and nothing comes
+        // in between, it is not that.
+        if state.trouble.is_none() && !state.jobs.is_empty() {
             link.connections = (link.connections - 1).max(1);
         }
         link.connections = link.connections.min(state.most_connections);
-        self.count(state, error, now);
+        self.count(state, asked, error, now);
         let Some(trouble) = state.trouble.as_mut().filter(|_| state.closed.is_none()) else {
             return;
         };
-        let wait = Duration::from_millis(250 << (trouble.attempts - 1).min(5));
-        trouble.until = now + wait;
-        let inner = self.clone();
+        // One that was silent for long has done its waiting.
+        let wait = Duration::from_millis(250 << (trouble.attempts - 1).min(4));
+        trouble.until = trouble.until.max(now + wait.saturating_sub(silent));
+        let (inner, until) = (self.clone(), trouble.until);
         self.runtime.spawn(async move {
-            tokio::time::sleep(wait).await;
+            tokio::time::sleep_until(until.into()).await;
             inner.pump(&mut inner.lock());
         });
     }
 
-    /// One more attempt came to nothing. After too many of them it ends.
-    fn count(&self, state: &mut State, error: Error, now: Instant) {
-        let (attempts, since) = match &state.trouble {
-            Some(trouble) => (trouble.attempts + 1, trouble.since),
-            None => (1, now),
-        };
-        state.trouble = Some(Trouble {
+    /// An attempt made at `asked` came to nothing. All that were under way when
+    /// the one before did, are one with it. After too long it ends.
+    fn count(&self, state: &mut State, asked: Instant, error: Error, now: Instant) {
+        let trouble = state.trouble.get_or_insert_with(|| Trouble {
             error: error.clone(),
-            attempts,
-            since,
+            attempts: 0,
+            last: asked,
+            since: now,
             until: now,
         });
+        if asked >= trouble.last {
+            trouble.attempts += 1;
+            trouble.last = now;
+        }
+        trouble.error = error.clone();
+        let since = trouble.since;
         // Whoever has something to play may see the line come back.
         let patience = self.config.patience;
         let plays = state.readers.values().any(|cursor| cursor.role == Role::Player);

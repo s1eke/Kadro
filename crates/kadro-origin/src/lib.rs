@@ -65,6 +65,9 @@ pub struct Conditions {
     pub go_quiet: Option<(u32, u64)>,
     /// Refuse everything, as when the server is down.
     pub down: bool,
+    /// Do nothing at all, as a machine that sleeps, or one behind a line that is
+    /// cut. Once it wakes up, it answers who is still waiting.
+    pub asleep: bool,
     /// Ignore `Range`, as plain servers do.
     pub no_ranges: bool,
     /// Send every request on to a signed address, good for this many
@@ -339,6 +342,7 @@ impl Shared {
             number: self.connections.fetch_add(1, Ordering::Relaxed) + 1,
             shared: self.clone(),
         };
+        self.awake().await;
         let conditions = self.conditions.lock().unwrap().clone();
         tokio::time::sleep(conditions.handshake).await;
         let service = service_fn(move |request| {
@@ -357,6 +361,7 @@ impl Shared {
     }
 
     async fn answer(self: Arc<Self>, request: Request<Incoming>) -> Response<Body> {
+        self.awake().await;
         let (active, now) = Active::new(&self);
         let conditions = self.conditions.lock().unwrap().clone();
         let method = request.method().clone();
@@ -605,6 +610,12 @@ impl Shared {
         response
     }
 
+    async fn awake(&self) {
+        while self.conditions.lock().unwrap().asleep {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
     /// Waits until `len` more bytes fit through the shared line.
     async fn wait_for_line(&self, len: u64) {
         let Some(total) = self.conditions.lock().unwrap().total else {
@@ -717,6 +728,7 @@ impl Sending {
         if self.go_quiet.is_some_and(|after| self.sent >= after) {
             std::future::pending::<()>().await;
         }
+        self.shared.awake().await;
         self.shared.wait_for_line(len).await;
         if let Some(rate) = self.per_connection {
             let start = self.free.max(Instant::now());

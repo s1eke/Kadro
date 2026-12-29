@@ -624,6 +624,62 @@ async fn gets_over_a_change_of_networks() {
     }
 }
 
+/// It stands still for longer than anybody waits for an answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn goes_on_as_before_once_the_server_does() {
+    let line = Conditions {
+        per_connection: Some(MIB),
+        ..Conditions::default()
+    };
+    let origin = origin(400 * MIB, line).await;
+    let session = open(&origin).await;
+    read(&session, 0..2 * MIB).await.unwrap();
+    let asleep = |asleep: bool| origin.change(|now| now.asleep = asleep);
+    asleep(true);
+    let needed = 300 * MIB..308 * MIB;
+    let goal = Goal {
+        ranges: vec![needed.clone()],
+        place: needed.start,
+        pause: true,
+    };
+    session.go(needed, Some(goal));
+    tokio::time::sleep(Duration::from_secs(17)).await;
+    let trouble = session.status().trouble;
+    assert!(matches!(trouble, Some((Error::Timeout, _))), "{trouble:?}");
+    asleep(false);
+    let start = Instant::now();
+    let mut held = session.held();
+    let goes_on = held.wait_for(|held| !held);
+    let goes_on = tokio::time::timeout(Duration::from_secs(30), goes_on).await;
+    goes_on.expect("it goes on").unwrap();
+    // All four connections bring it: one alone would need eight seconds.
+    assert!(start.elapsed() < Duration::from_secs(4), "{:?}", start.elapsed());
+}
+
+/// Every request fails at once, as without a network. That is one attempt, however
+/// many they are.
+#[tokio::test(flavor = "multi_thread")]
+async fn notices_soon_that_the_server_is_back() {
+    let line = Conditions {
+        per_connection: Some(MIB),
+        ..Conditions::default()
+    };
+    let origin = origin(400 * MIB, line).await;
+    let session = open(&origin).await;
+    read(&session, 0..2 * MIB).await.unwrap();
+    let down = |down: bool| origin.change(|now| now.down = down);
+    down(true);
+    let waiting = tokio::spawn({
+        let session = session.clone();
+        async move { read(&session, 200 * MIB..204 * MIB).await }
+    });
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    down(false);
+    let start = Instant::now();
+    waiting.await.unwrap().unwrap();
+    assert!(start.elapsed() < Duration::from_secs(4), "{:?}", start.elapsed());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn makes_do_with_fewer_connections_when_told_to() {
     let size = 24 * MIB;
