@@ -339,6 +339,7 @@ player:
   notSubtitles: Esto no es un archivo de subtítulos.
   pause: Pausar
   pin: Mantener encima
+  pinByHand: Este escritorio no se lo permite a las aplicaciones. Haz clic derecho en la barra de título y elígelo en el menú de la ventana.
   playNow: Reproducir ahora
   position: Posición
   resumed: "Reanudado en %{time}"

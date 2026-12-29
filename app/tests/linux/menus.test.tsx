@@ -40,6 +40,16 @@ describe("a context menu", () => {
     expect(first.clipped || last.clipped).toBe(false);
   }, 60_000);
 
+  test("tells who keeps the window on top where the app cannot", async () => {
+    // No window manager runs on the screen that nobody sees.
+    const app = await start();
+    await app.dropFiles("id:library", [film("Lighthouse")]);
+    await app.waitFor("id:video", { timeout: 20_000 });
+    await app.rightClick("id:video");
+    await app.press("role:menuitem[Keep on top…]");
+    await app.waitFor("text:/Right-click the title bar/");
+  }, 60_000);
+
   test("opened by a key leaves the keyboard where it was", async () => {
     const app = await start();
     await menuByKey(app, "Remove from the sidebar");

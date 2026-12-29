@@ -1,5 +1,6 @@
 // What the player's page shows over the picture, and when.
-import { cleanup, computed, effect, linkedSignal, signal, untracked } from "nsh";
+import { System } from "kadro-native";
+import { cleanup, computed, effect, linkedSignal, platform, signal, untracked } from "nsh";
 import { currentWindow, windowState } from "nsh/desktop";
 import { touch } from "../nav";
 import type { IconName } from "../ui/icon";
@@ -16,6 +17,9 @@ export interface Note {
   text: string;
   icon?: IconName;
 }
+
+/** The window stays above the others while a film is shown, this one or a later one. */
+const pinned = signal(false);
 
 export type Stage = ReturnType<typeof createStage>;
 
@@ -85,6 +89,15 @@ export function createStage(session: Session) {
     win.setMode(on ? "fullScreen" : before);
   }
 
+  // GTK leaves that to the desktop.
+  const above = (on: boolean) =>
+    platform.os === "linux" ? System.keepAbove(on) : win?.set({ level: on ? "floating" : "normal" });
+  effect(() => {
+    if (!pinned()) return;
+    above(true);
+    return () => above(false);
+  });
+
   // The window's own buttons come and go with the controls.
   const buttons = (on: boolean) => win?.set({ titleBar: titleBar(on) });
   effect(() => {
@@ -104,7 +117,7 @@ export function createStage(session: Session) {
   });
 
   return {
-    panel, note, pointing, turned, filling, facts, shown, wake, sleep, putAway, moved, tell, full, setFull,
+    panel, note, pointing, turned, filling, facts, pinned, shown, wake, sleep, putAway, moved, tell, full, setFull,
     toggle: (name: PanelName) => panel.set(panel() === name ? null : name),
   };
 }

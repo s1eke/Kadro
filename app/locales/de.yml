@@ -339,6 +339,7 @@ player:
   notSubtitles: Das ist keine Untertiteldatei.
   pause: Anhalten
   pin: Im Vordergrund halten
+  pinByHand: Dieser Desktop erlaubt das Apps nicht. Klick mit der rechten Maustaste auf die Titelleiste und wähl es im Fenstermenü.
   playNow: Jetzt abspielen
   position: Stelle
   resumed: "Ab %{time} fortgesetzt"

@@ -5,6 +5,8 @@
 //! the interface's thread. What fails rejects with an error whose `code` the
 //! app has words for (`locales/app.yml`, `error.*`).
 
+#[cfg(target_os = "linux")]
+mod above;
 #[cfg(target_os = "android")]
 mod android;
 mod browser;

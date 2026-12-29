@@ -339,6 +339,7 @@ player:
   notSubtitles: 자막 파일이 아닙니다.
   pause: 일시정지
   pin: 항상 위에
+  pinByHand: 이 데스크톱에서는 앱이 직접 할 수 없습니다. 제목 표시줄을 오른쪽 버튼으로 눌러 창 메뉴에서 고르세요.
   playNow: 지금 재생
   position: 재생 위치
   resumed: "%{time}부터 이어서 재생"

@@ -1,12 +1,13 @@
 // What the keys, the buttons and the menu of the player do: one place, so
 // that all of them do the same, and say the same.
-import { Player } from "kadro-native";
+import { Player, System } from "kadro-native";
 import { signal } from "nsh";
-import { currentWindow, revealPath } from "nsh/desktop";
+import { revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { touch } from "../nav";
 import { attempt } from "../store/actions";
 import { clock, speed, timecode } from "../store/format";
+import { started } from "../store/library";
 import { change, settings } from "../store/settings";
 import type { IconName } from "../ui/icon";
 import type { Entry } from "../ui/menu";
@@ -144,11 +145,9 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
     tell(t(on ? "player.fill" : "player.whole"), "proportions");
   }
 
-  const pinned = signal(false);
-  const win = touch ? null : currentWindow();
-  function pin() {
-    pinned.set(!pinned());
-    win?.set({ level: pinned() ? "floating" : "normal" });
+  /** Some desktops hear the user alone, in a menu of theirs. */
+  async function askToPin() {
+    if (!(await System.showWindowMenu())) say(t("player.pinByHand"));
   }
 
   const action = (command: Command, icon?: IconName) => ({
@@ -211,7 +210,10 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
   /** What is on or off. */
   const toggles = (): Entry[] => [
     { label: t("player.fill"), icon: "proportions", checked: stage.filling(), run: () => fill(!stage.filling()) },
-    !touch && { label: t("player.pin"), icon: "pin", checked: pinned(), run: pin },
+    !touch &&
+      (started()?.above
+        ? { label: t("player.pin"), icon: "pin", checked: stage.pinned(), run: () => stage.pinned.set(!stage.pinned()) }
+        : { label: t("menu.asks", { label: t("player.pin") }), icon: "pin", run: () => void askToPin() }),
     { ...action("facts", "info"), checked: stage.facts() },
   ];
 

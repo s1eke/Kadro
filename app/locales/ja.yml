@@ -339,6 +339,7 @@ player:
   notSubtitles: 字幕ファイルではありません。
   pause: 一時停止
   pin: 手前に固定
+  pinByHand: このデスクトップでは、アプリからは固定できません。タイトルバーを右クリックして、ウィンドウメニューから選んでください。
   playNow: 今すぐ再生
   position: 再生位置
   resumed: "%{time} から再開"

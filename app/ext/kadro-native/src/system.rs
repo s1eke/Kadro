@@ -24,6 +24,9 @@ pub struct Started {
     pub hardware: bool,
     /// Pictures can be taken out of videos here.
     pub stills: bool,
+    /// The app can keep its window above the others (on Linux with
+    /// `keepAbove`). If not, that is for the user to do (`showWindowMenu`).
+    pub above: bool,
     /// The library did not open: what is played is forgotten.
     pub forgetful: bool,
 }
@@ -72,6 +75,7 @@ impl System {
             missing,
             hardware: ours,
             stills: cfg!(target_os = "android") || ours,
+            above: can_keep_above().await,
             forgetful,
         })
     }
@@ -132,6 +136,27 @@ impl System {
     /// systems whose player does not see to it.
     pub fn keep_awake(on: bool, cx: &mut ModuleCx) {
         drop(cx.run_on_main_thread(move || awake::keep(on)));
+    }
+
+    /// Linux: has the window stay above the others, or no longer.
+    pub fn keep_above(on: bool, cx: &mut ModuleCx) {
+        #[cfg(target_os = "linux")]
+        drop(cx.run_on_main_thread(move || crate::above::keep(on)));
+        #[cfg(not(target_os = "linux"))]
+        let _ = (on, cx);
+    }
+
+    /// Linux: shows the menu that the desktop has for the window, where it
+    /// was pressed last. `false` if it has none.
+    pub async fn show_window_menu() -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            let (answer, shown) = tokio::sync::oneshot::channel();
+            drop(run_on_main_thread(move || crate::above::show_menu(answer)).await);
+            shown.await.unwrap_or(false)
+        }
+        #[cfg(not(target_os = "linux"))]
+        false
     }
 
     /// Phones: how loud and how light it is, for a finger to change.
@@ -203,6 +228,13 @@ async fn install_backend() -> (bool, Option<String>) {
 #[cfg(not(target_os = "linux"))]
 async fn install_backend() -> (bool, Option<String>) {
     (false, None)
+}
+
+async fn can_keep_above() -> bool {
+    #[cfg(target_os = "linux")]
+    return run_on_main_thread(crate::above::can_keep).await.unwrap_or(false);
+    #[cfg(not(target_os = "linux"))]
+    cfg!(any(target_os = "macos", target_os = "windows"))
 }
 
 /// Linux: GTK asks the desktop, which shows who keeps it awake and why.

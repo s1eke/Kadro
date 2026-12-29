@@ -339,6 +339,7 @@ player:
   notSubtitles: 這不是字幕檔。
   pause: 暫停
   pin: 視窗置頂
+  pinByHand: 這個桌面不讓應用程式自己置頂。在標題列上按右鍵，從視窗選單裡選。
   playNow: 現在播放
   position: 播放位置
   resumed: "從 %{time} 繼續"

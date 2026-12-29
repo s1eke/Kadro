@@ -339,6 +339,7 @@ player:
   notSubtitles: Ce n’est pas un fichier de sous-titres.
   pause: Pause
   pin: Garder au premier plan
+  pinByHand: Ce bureau ne le permet pas aux applications. Faites un clic droit sur la barre de titre et choisissez-le dans le menu de la fenêtre.
   playNow: Lire maintenant
   position: Position
   resumed: "Reprise à %{time}"

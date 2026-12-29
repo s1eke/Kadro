@@ -339,6 +339,7 @@ player:
   notSubtitles: Isto não é um arquivo de legenda.
   pause: Pausar
   pin: Manter no topo
+  pinByHand: Este ambiente não permite isso aos apps. Clique com o botão direito na barra de título e escolha no menu da janela.
   playNow: Reproduzir agora
   position: Posição
   resumed: "Continuando de %{time}"

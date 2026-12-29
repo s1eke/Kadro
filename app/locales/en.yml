@@ -339,6 +339,7 @@ player:
   notSubtitles: This is not a subtitle file.
   pause: Pause
   pin: Keep on top
+  pinByHand: "This desktop does not let apps do that. Right-click the title bar, and choose it in the window’s menu."
   playNow: Play now
   position: Position
   resumed: "Resumed at %{time}"
