@@ -1,4 +1,4 @@
-import { computed, effect, Keyboard, keymap, platform, signal, Text, View } from "nsh";
+import { computed, effect, Keyboard, keymap, platform, safeArea, signal, Text, View } from "nsh";
 import { NavPage, NavStack } from "nsh/base";
 import { t } from "nsh/i18n";
 import { BackHandler } from "nsh/mobile";
@@ -91,8 +91,9 @@ export function Shell() {
           <If when={layout() !== "narrow"}>
             <Sidebar />
           </If>
-          {/* The pages' system headers know nothing of a status bar above a stack inside a page. */}
-          <View class="min-w-0 flex-1 pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]">
+          {/* The pages' system headers know nothing of a status bar above a stack inside a page. The `env()` of a page
+              has its bars only a moment after it shows, at which it would jump: hence `safeArea()`, here and beside. */}
+          <View class="min-w-0 flex-1" style={{ paddingTop: safeArea().top, paddingRight: safeArea().right }}>
             <NavStack state={nav} class="flex-1">
               {(route, index) => pageAt(index, () => pageOf(route))}
             </NavStack>

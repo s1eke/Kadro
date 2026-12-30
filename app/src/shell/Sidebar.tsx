@@ -1,5 +1,5 @@
 import type { Place } from "kadro-native";
-import { type JSX, platform, Scroll, Text, View, type ViewRef, windowSize } from "nsh";
+import { type JSX, platform, safeArea, Scroll, Text, View, type ViewRef, windowSize } from "nsh";
 import { TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import { layout, nav, open, type Route, touch } from "../nav";
@@ -38,7 +38,8 @@ export function Sidebar() {
   return (
     <View
       role="navigation"
-      class="border-r border-sidebar-border bg-sidebar pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pt-[env(safe-area-inset-top)]"
+      class="border-r border-sidebar-border bg-sidebar"
+      style={{ paddingTop: safeArea().top, paddingBottom: safeArea().bottom, paddingLeft: safeArea().left }}
     >
       <View class={`flex-1 ${rail() ? (touch ? "w-16" : "w-14") : touch ? "w-64" : "w-[216px]"}`}>
         <If when={!low()}>

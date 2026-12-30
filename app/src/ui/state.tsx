@@ -1,5 +1,5 @@
 // What stands where content would be: nothing yet, on its way, or lost.
-import { type JSX, Text, View } from "nsh";
+import { cleanup, type JSX, signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { explain } from "../store/words";
 import { Busy } from "./busy";
@@ -47,10 +47,20 @@ export function Failed(props: {
   );
 }
 
+/** Milliseconds. What is there sooner need not be waited for. */
+const MOMENT = 350;
+
 /** It takes a moment. Shown only once it does. */
 export function Waiting(props: { text?: string }) {
+  const long = signal(false);
+  const timer = setTimeout(() => long.set(true), MOMENT);
+  cleanup(() => clearTimeout(timer));
   return (
-    <View class="flex-1 flex-row items-center justify-center gap-2.5 py-12">
+    <View
+      class={`flex-1 flex-row items-center justify-center gap-2.5 py-12 transition-opacity duration-150 ${
+        long() ? "" : "opacity-0"
+      }`}
+    >
       <Busy />
       <Text class="text-body text-muted-foreground">{props.text ?? t("state.loading")}</Text>
     </View>

@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { safeArea, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import { openTab, tab, type Tab } from "../nav";
 import { Icon, type IconName } from "../ui/icon";
@@ -15,7 +15,8 @@ export function Tabs() {
   return (
     <View
       role="tablist"
-      class="flex-row border-t border-sidebar-border bg-sidebar pb-[env(safe-area-inset-bottom)]"
+      class="flex-row border-t border-sidebar-border bg-sidebar"
+      style={{ paddingBottom: safeArea().bottom }}
     >
       <Each of={TABS}>
         {(one) => (

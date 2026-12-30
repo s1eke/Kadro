@@ -236,6 +236,8 @@ function Picture(props: { session: Session }) {
             ref={session.attach}
             class="absolute inset-0 object-contain"
             src={opened().src}
+            // The system's players tell that they play before they show anything: it would be dark for a moment.
+            poster={playerIsOurs ? undefined : (still() ?? undefined)}
             paused={session.paused()}
             muted={settings.muted()}
             volume={settings.volume()}
