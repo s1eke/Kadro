@@ -60,6 +60,8 @@ export function openFolder(path: string) {
 /** The last part of a path. */
 export const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 
+const isFilm = (path: string) => EXTENSIONS.includes(/\.([^./\\]+)$/.exec(path)?.[1]?.toLowerCase() ?? "");
+
 /** Plays what is at `paths`, files and folders alike. */
 export async function playPaths(paths: readonly string[]) {
   if (paths.length === 0) return;
@@ -79,7 +81,10 @@ export function playArguments({ args, cwd }: ApplicationSecondInstance) {
     if (arg.startsWith("-")) return [];
     return isAddress(arg) ? pathsOf([arg]) : [whole(arg)];
   });
-  void playPaths(paths.filter((path) => !EXTENSIONS.includes(/\.([^./\\]+)$/.exec(path)?.[1]?.toLowerCase() ?? "")));
+  void playPaths(paths.filter((path) => !isFilm(path)));
+  // Of the files that come by themselves, those that are gone do not. This says so.
+  const films = paths.filter(isFilm);
+  if (films.length > 0) void attempt(() => Browser.videos(films));
 }
 
 /** Android: plays what other apps opened with Kadro. */

@@ -97,12 +97,15 @@ impl Browser {
     }
 
     /// The videos among files and folders the user opened or dropped, folders
-    /// looked through.
+    /// looked through. Rejects if there is none and one of them is gone.
     pub async fn videos(paths: Vec<String>) -> Result<Vec<Entry>, JsError> {
         let found = blocking(move || {
             let core = core()?;
             let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
             let videos = kadro_files::videos_in(&paths);
+            if videos.is_empty() {
+                paths.iter().try_for_each(|path| path.metadata().map(drop))?;
+            }
             known(&core, videos.into_iter().map(entry_of_file).collect())
         });
         Ok(joined(found.await)?)

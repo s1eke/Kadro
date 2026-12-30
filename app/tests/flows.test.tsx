@@ -65,10 +65,12 @@ describe("the queue", () => {
     expect(titles(app)).not.toContain("Lighthouse E02");
   });
 
-  test("stays empty for what is no video", async () => {
+  test("stays empty for what is no video, or not there", async () => {
     const app = await start();
     await app.dropFiles("id:library", [film("Lighthouse/notes.txt")]);
     await app.waitFor("There is no video to play in there");
+    await app.dropFiles("id:library", [film("Gone.mp4")]);
+    await app.waitFor("There is no such file. It may have been renamed or deleted.");
     expect(app.shows("id:player")).toBe(false);
   });
 });
