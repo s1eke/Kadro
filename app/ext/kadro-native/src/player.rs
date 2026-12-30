@@ -271,7 +271,7 @@ impl Player {
                 }
             };
             let src: Vec<String> = src;
-            let stills = cfg!(any(target_os = "linux", target_os = "android")) && !look.is_empty();
+            let stills = stills::POSSIBLE && !look.is_empty();
             let file = matches!(media.place, kadro_library::Place::File(_))
                 .then(|| PathBuf::from(media.place.path()));
             if let Some(file) = &file {

@@ -16,16 +16,20 @@ pub use crate::android::{
 };
 #[cfg(target_os = "linux")]
 pub use kadro_gst::{StillError as NoStill, Stills};
+#[cfg(windows)]
+pub use kadro_mf::{StillError as NoStill, Stills};
 
-/// Where no way to take pictures is built yet, there are none: lists show a
-/// drawing instead.
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+/// Whether pictures can be taken out of videos on this system. Where no way to do
+/// that is built yet, lists show a drawing instead.
+pub const POSSIBLE: bool = cfg!(any(target_os = "linux", target_os = "android", windows));
+
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 pub struct Stills(std::convert::Infallible);
 
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 type NoStill = &'static str;
 
-#[cfg(not(any(target_os = "linux", target_os = "android")))]
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 impl Stills {
     pub fn open(_uri: &str, _width: Option<u32>) -> Result<Self, NoStill> {
         Err("not on this system")

@@ -7,6 +7,7 @@ use nsh_core::prelude::*;
 
 use crate::{
     core::{self, core},
+    stills,
     values::Failure,
 };
 
@@ -74,7 +75,8 @@ impl System {
             settings,
             missing,
             hardware: ours,
-            stills: cfg!(target_os = "android") || ours,
+            // On Linux they take GStreamer.
+            stills: stills::POSSIBLE && (ours || cfg!(not(target_os = "linux"))),
             above: can_keep_above().await,
             forgetful,
         })
