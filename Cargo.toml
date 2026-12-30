@@ -22,3 +22,16 @@ unused_must_use = "deny"
 [workspace.lints.clippy]
 dbg_macro = "warn"
 todo = "warn"
+
+# Decoders take up to ten times as long without this, and there are sounds in many tests.
+[profile.dev.package]
+claxon.opt-level = 2
+kadro-aac.opt-level = 2
+kadro-sound.opt-level = 2
+lewton.opt-level = 2
+oxideav-aac.opt-level = 2
+oxideav-ac3.opt-level = 2
+oxideav-core.opt-level = 2
+oxideav-dts.opt-level = 2
+rusty-opus.opt-level = 2
+truehd.opt-level = 2
