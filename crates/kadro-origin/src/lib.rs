@@ -157,6 +157,8 @@ impl Origin {
         conditions: Conditions,
         address: SocketAddr,
     ) -> io::Result<Self> {
+        #[cfg(windows)]
+        tick_often();
         let listener = TcpListener::bind(address).await?;
         let address = listener.local_addr()?;
         let shared = Arc::new(Shared {
@@ -642,7 +644,7 @@ impl Shared {
         };
         let turn = {
             let mut line = self.line.lock().unwrap();
-            let start = line.unwrap_or_else(Instant::now).max(Instant::now());
+            let start = line.map_or_else(Instant::now, from);
             let end = start + Duration::from_secs_f64(len as f64 / total as f64);
             *line = Some(end);
             end
@@ -751,8 +753,7 @@ impl Sending {
         self.shared.awake().await;
         self.shared.wait_for_line(len).await;
         if let Some(rate) = self.per_connection {
-            let start = self.free.max(Instant::now());
-            self.free = start + Duration::from_secs_f64(len as f64 / rate as f64);
+            self.free = from(self.free) + Duration::from_secs_f64(len as f64 / rate as f64);
             tokio::time::sleep_until(self.free).await;
         }
         let range = self.at..self.at + len;
@@ -777,6 +778,26 @@ impl Sending {
         *self.shared.sent.lock().unwrap() += len;
         Ok(Some(Bytes::from(data)))
     }
+}
+
+/// When the next piece takes a line that is free at `free`. Whoever wakes up a
+/// little late makes up for it: a line that lost as much with every piece would be
+/// slower than it was asked to be.
+fn from(free: Instant) -> Instant {
+    let now = Instant::now();
+    if now.saturating_duration_since(free) < Duration::from_millis(20) { free } else { now }
+}
+
+/// Has this program woken up when it asked for it. By itself the clock of Windows
+/// ticks every 16 ms, and nobody wakes up between two ticks.
+#[cfg(windows)]
+fn tick_often() {
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        fn timeBeginPeriod(milliseconds: u32) -> u32;
+    }
+    // SAFETY: it takes a number, and nothing else.
+    unsafe { timeBeginPeriod(1) };
 }
 
 /// `Range: bytes=a-b` as where it starts and, exclusive, where it ends.

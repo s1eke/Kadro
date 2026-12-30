@@ -58,7 +58,9 @@ async fn browses_and_plays_from_a_webdav_server() {
     let film: Vec<u8> = (0..3 * MIB).map(|i| (i % 251) as u8).collect();
     write(&folder, "电影/第 1 季/Tom & Jerry [1080p] #1.mkv", &film);
     write(&folder, "电影/第 1 季/Tom & Jerry [1080p] #1.zh.srt", b"1\n00:00:01,000 --> 00:00:02,000\nHi\n");
-    write(&folder, "100% real?.mp4", b"x");
+    // On Windows no file has a question mark in its name.
+    let odd = if cfg!(windows) { "100% real!.mp4" } else { "100% real?.mp4" };
+    write(&folder, odd, b"x");
     for login in [LoginKind::Basic, LoginKind::Digest] {
         let conditions = Conditions {
             login: Some(login),
@@ -77,7 +79,7 @@ async fn browses_and_plays_from_a_webdav_server() {
         top.sort_by_key(|entry| !entry.folder);
         assert_eq!(top.len(), 2, "{top:?}");
         assert_eq!((top[0].name.as_str(), top[0].folder), ("电影", true));
-        assert_eq!((top[1].name.as_str(), top[1].size), ("100% real?.mp4", Some(1)));
+        assert_eq!((top[1].name.as_str(), top[1].size), (odd, Some(1)));
         assert!(top[1].modified.unwrap() > 1_700_000_000_000);
 
         let season = dav.list(&top[0].path).await.unwrap();

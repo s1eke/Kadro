@@ -190,6 +190,8 @@ async fn gives_what_is_at_hand_and_fetches_nothing_for_it() {
     // Now most of it is on the disk only.
     let before = origin.sent();
     let session = open_with(&origin, Some(disk()), Config::default()).await;
+    // What was on its way still arrives.
+    tokio::time::sleep(Duration::from_millis(100)).await;
     let begun = origin.sent();
     assert!(begun - before <= MIB, "{}", begun - before);
     let data = session.at_hand(3 * MIB - 70_000..4 * MIB + 70_000).await;
