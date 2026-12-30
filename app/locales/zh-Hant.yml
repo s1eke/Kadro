@@ -117,6 +117,7 @@ open:
   more: 選擇更多
   none: 裡面沒有能播放的影片
   settings: 開啟系統設定
+  store: 開啟 Microsoft Store
   videos: 影片
 
 server:
@@ -179,6 +180,7 @@ error:
   closed: 播放已經結束。請重新開啟。
   denied: 沒有讀取影片的權限。請在系統設定裡允許 Kadro 存取影片。
   empty: 這裡什麼也沒有。
+  extension: Microsoft Store 裡有解碼它的擴充功能。安裝後再試一次。
   file: 打不開這個檔案。它可能被移走了，或者不允許讀取。
   forbidden: 這個帳號沒有權限開啟它。
   notFound: 那裡沒有這個檔案。它可能改了名稱，或者被刪除了。

@@ -117,6 +117,7 @@ open:
   more: Choose more
   none: There is no video to play in there
   settings: Open system settings
+  store: Open Microsoft Store
   videos: Videos
 
 server:
@@ -179,6 +180,7 @@ error:
   closed: Playback has ended. Open it again.
   denied: Kadro may not read your videos. Allow it in the system’s settings.
   empty: There is nothing here.
+  extension: "The Microsoft Store has an extension that decodes it. Install it, then try again."
   file: "This file will not open. It may have been moved, or reading it is not allowed."
   forbidden: This account may not open it.
   notFound: There is no such file. It may have been renamed or deleted.

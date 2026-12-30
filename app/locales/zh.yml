@@ -117,6 +117,7 @@ open:
   more: 选择更多
   none: 里面没有能播放的视频
   settings: 打开系统设置
+  store: 打开应用商店
   videos: 视频
 
 server:
@@ -179,6 +180,7 @@ error:
   closed: 播放已经结束。重新打开试试。
   denied: 没有读取视频的权限。在系统设置里允许 Kadro 访问视频。
   empty: 这里什么也没有。
+  extension: 微软应用商店里有解码它的扩展。装好后再试一次。
   file: 打不开这个文件。它可能被移走了，或者不允许读取。
   forbidden: 这个账号没有权限打开它。
   notFound: 那里没有这个文件。它可能改了名字，或者被删除了。

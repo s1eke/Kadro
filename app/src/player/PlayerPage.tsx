@@ -6,6 +6,7 @@ import {
   effect,
   keymap,
   MediaSession,
+  openUrl,
   platform,
   safeArea,
   signal,
@@ -86,7 +87,7 @@ export function PlayerPage() {
   const mute = computed(() => (session.failure() ? null : (session.lacking()?.sound ?? null)));
   effect(() => {
     const format = mute();
-    if (format) queueMicrotask(() => say(lines(t("player.unheard", { format }), plugins()), { bad: true }));
+    if (format) queueMicrotask(() => say(lines(t("player.unheard", { format }), remedy(session)), { bad: true }));
   });
 
   const title = () => session.opened()?.media.title ?? session.item()?.title ?? "";
@@ -171,8 +172,23 @@ export function PlayerPage() {
 /** Where a card over the controls stands. */
 const above = () => BOTTOM + safeArea().bottom + 24;
 
-/** Where missing decoders come from, on systems that have them as packages. */
-const plugins = () => (platform.os === "linux" ? t("error.plugins") : "");
+/** The decoders for pictures that Windows may come without, by their numbers in Microsoft's store. */
+const EXTENSIONS: Record<string, string> = {
+  "H.265": "9NMZLZ57R3T7",
+  AV1: "9MVZQVXJBQ9V",
+  VP9: "9N4D0MSMP0PT",
+  "MPEG-2": "9N95Q1ZZPMH4",
+};
+const extension = (session: Session) => {
+  const format = session.lacking()?.picture;
+  return platform.os === "windows" && format ? EXTENSIONS[format] : undefined;
+};
+
+/** Where a missing decoder comes from, on systems that have them apart. */
+const remedy = (session: Session) => {
+  if (platform.os === "linux") return t("error.plugins");
+  return extension(session) ? t("error.extension") : "";
+};
 const lines = (...texts: string[]) => texts.filter(Boolean).join("\n");
 
 /** The format of a picture that is not to be seen while the film goes on. */
@@ -251,7 +267,7 @@ function Centre(props: PlayerParts) {
     const { picture, sound } = session.lacking() ?? {};
     const formats = [picture, sound].filter((format) => !!format);
     if (formats.length === 0) return undefined;
-    return lines(t("error.undecoded", { format: formats.join(" + ") }), plugins());
+    return lines(t("error.undecoded", { format: formats.join(" + ") }), remedy(session));
   };
   return (
     <>
@@ -297,6 +313,15 @@ function Centre(props: PlayerParts) {
                     text={t("server.edit")}
                     icon="server"
                     onPress={() => serverAsk.set({ server: server(), then: session.retry })}
+                  />
+                )}
+              </If>
+              <If when={code() === "unplayable" ? extension(session) : null}>
+                {(number) => (
+                  <Button
+                    icon="download"
+                    text={t("open.store")}
+                    onPress={() => void openUrl(`ms-windows-store://pdp/?ProductId=${number()}`)}
                   />
                 )}
               </If>
@@ -348,7 +373,7 @@ function Unseen(props: PlayerParts & { format: string; onHeight: (height: number
       >
         <View class="max-w-96 items-center gap-1">
           <Text class="text-center text-body text-foreground">{t("player.unseen", { format: props.format })}</Text>
-          <If when={plugins()}>
+          <If when={remedy(session)}>
             {(hint) => <Text class="text-center text-label text-muted-foreground">{hint()}</Text>}
           </If>
         </View>

@@ -13,7 +13,7 @@ use std::{
 };
 
 use kadro_library::title_of;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 use kadro_stream::index::tracks;
 use kadro_stream::{Config, Contents, HttpFile, Playing, Ready, parse_address};
 use nsh_core::prelude::*;
@@ -197,7 +197,22 @@ async fn sounds_of(id: u32, src: String) -> Vec<(SoundTrack, Option<usize>)> {
     #[cfg(target_os = "android")]
     let told: Vec<Told> =
         crate::android::sounds::of(open.look.first().cloned(), src, &open.sounds).await;
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    #[cfg(windows)]
+    let told: Vec<Told> = {
+        let _ = &open;
+        let told = run_on_main_thread(move || kadro_mf::film(&src)).await;
+        let sound = |sound: kadro_mf::Sound| Told {
+            codec: sound.codec,
+            channels: sound.channels,
+            sample_rate: sound.sample_rate,
+            language: sound.language.as_deref().and_then(tracks::language),
+            title: sound.title,
+            playable: sound.playable,
+            on: sound.on,
+        };
+        told.ok().flatten().map(|film| film.sounds.into_iter().map(sound).collect()).unwrap_or_default()
+    };
+    #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
     let told: Vec<Told> = {
         let _ = (&open, src);
         Vec::new()
@@ -358,8 +373,14 @@ impl Player {
     /// has.
     pub async fn facts(id: u32, src: String) -> Option<Facts> {
         let open = opened(id)?;
+        let contents = contents_of(id, SHORTLY).await;
         #[cfg(target_os = "linux")]
         let mut told = crate::facts::of(src).await;
+        #[cfg(windows)]
+        let mut told = {
+            let picture = contents.as_ref().and_then(|contents| tracks::picture(&contents.tracks));
+            crate::facts::of(src, picture.and_then(|(_, picture)| picture.bits)).await
+        };
         #[cfg(target_os = "android")]
         let mut told = {
             let film = android::film(open.look.first().cloned(), &open.film).await;
@@ -371,13 +392,13 @@ impl Player {
             }
             told
         };
-        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
         let mut told = {
             let _ = src;
             Facts::default()
         };
-        if let Some(contents) = contents_of(id, SHORTLY).await {
-            told.complete(&contents);
+        if let Some(contents) = &contents {
+            told.complete(contents);
         }
         told.size = open.size.map(|size| size as f64);
         Some(told)
@@ -408,7 +429,12 @@ impl Player {
             let contents = contents_of(id, SHORTLY).await.unwrap_or_default();
             Lacks::on_android(&film, work.as_ref(), &contents)
         }
-        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        #[cfg(windows)]
+        match contents_of(id, SHORTLY).await {
+            Some(contents) => crate::facts::lacks(src, contents).await,
+            None => Lacks::default(),
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
         {
             let _ = (id, src);
             Lacks::default()
@@ -417,7 +443,7 @@ impl Player {
 
     /// The sounds of a video to choose from, once its `Video` has loaded: `src`
     /// is what that has. There are none with only one, and where the choice is
-    /// not Kadro's to give (Apple's systems, Windows).
+    /// not Kadro's to give (Apple's systems).
     pub async fn sounds(id: u32, src: String) -> Vec<SoundTrack> {
         let sounds = sounds_of(id, src).await;
         let sounds: Vec<_> = sounds.into_iter().map(|(sound, _)| sound).collect();
@@ -437,12 +463,19 @@ impl Player {
             let chosen = run_on_main_thread(move || kadro_gst::choose_sound(&src, number as usize));
             chosen.await.is_ok()
         }
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", windows))]
         {
             let sounds = sounds_of(id, src.clone()).await;
             let chosen = match sounds.get(number as usize) {
+                #[cfg(target_os = "android")]
                 Some((SoundTrack { playable: true, .. }, Some(place))) => {
                     crate::android::sounds::choose(src, *place).await
+                }
+                #[cfg(windows)]
+                Some((SoundTrack { playable: true, .. }, Some(place))) => {
+                    let place = *place;
+                    let chosen = run_on_main_thread(move || kadro_mf::choose_sound(&src, place));
+                    chosen.await.unwrap_or(false)
                 }
                 _ => false,
             };
@@ -451,7 +484,7 @@ impl Player {
             }
             chosen
         }
-        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
         {
             let _ = (id, src, number);
             false

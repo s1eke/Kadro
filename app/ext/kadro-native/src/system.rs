@@ -227,7 +227,23 @@ async fn install_backend() -> (bool, Option<String>) {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+/// The system's player stays the one that plays. It learns a few sounds, and Kadro gets
+/// to know it.
+#[cfg(windows)]
+async fn install_backend() -> (bool, Option<String>) {
+    fn failed<T: std::fmt::Display, E: std::fmt::Display>(result: Result<Result<(), T>, E>) -> Option<String> {
+        result.map_or_else(|error| Some(error.to_string()), |done| done.err().map(|error| error.to_string()))
+    }
+    if let Some(error) = failed(blocking(kadro_mf::decode_sounds).await) {
+        log::warn!("films with Dolby's sounds or DTS do not play: {error}");
+    }
+    if let Some(error) = failed(run_on_main_thread(kadro_mf::watch).await) {
+        log::warn!("there is no choice between the sounds of a film: {error}");
+    }
+    (false, None)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 async fn install_backend() -> (bool, Option<String>) {
     (false, None)
 }

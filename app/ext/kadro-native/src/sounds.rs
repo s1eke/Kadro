@@ -1,8 +1,8 @@
 //! The sounds of a video: which there are, and which of them plays.
 //!
 //! `Video` knows of none of this. On Linux the player behind it is Kadro's, on
-//! Android the system's lets itself be asked. Elsewhere there is no way to it,
-//! and the list stays empty.
+//! Android and Windows the system's lets itself be asked. On Apple's systems there is
+//! no way to it, and the list stays empty.
 
 use kadro_stream::{
     Contents,

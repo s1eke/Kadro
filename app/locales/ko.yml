@@ -117,6 +117,7 @@ open:
   more: 더 선택하기
   none: 재생할 수 있는 동영상이 없습니다
   settings: 시스템 설정 열기
+  store: Microsoft Store 열기
   videos: 동영상
 
 server:
@@ -179,6 +180,7 @@ error:
   closed: 재생이 끝났습니다. 다시 열어 보세요.
   denied: 동영상을 읽을 권한이 없습니다. 시스템 설정에서 Kadro에 허용해 주세요.
   empty: 여기에는 아무것도 없습니다.
+  extension: Microsoft Store에 이 형식을 디코딩하는 확장이 있습니다. 설치한 뒤 다시 시도하세요.
   file: 파일을 열 수 없습니다. 옮겨졌거나 읽기가 허용되지 않은 파일일 수 있습니다.
   forbidden: 이 계정에는 열 권한이 없습니다.
   notFound: 파일이 없습니다. 이름이 바뀌었거나 삭제되었을 수 있습니다.

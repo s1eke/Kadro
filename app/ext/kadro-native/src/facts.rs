@@ -33,6 +33,17 @@ pub enum Range {
     Hlg,
 }
 
+impl Range {
+    /// By how values become light, a number of ITU-T H.273.
+    fn of(transfer: Option<u32>) -> Self {
+        match transfer {
+            Some(16) => Range::Pq,
+            Some(18) => Range::Hlg,
+            _ => Range::Standard,
+        }
+    }
+}
+
 /// What a video's picture is, and what decodes it.
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
 pub struct PictureFacts {
@@ -90,11 +101,7 @@ impl Facts {
                 codec: track.format.clone(),
                 width: picture.width,
                 height: picture.height,
-                range: match picture.transfer {
-                    Some(16) => Range::Pq,
-                    Some(18) => Range::Hlg,
-                    _ => Range::Standard,
-                },
+                range: Range::of(picture.transfer),
                 ..PictureFacts::default()
             });
             // Android goes by the profile, which does not say it for all.
@@ -154,6 +161,41 @@ pub async fn of(src: String) -> Facts {
             codec: audio.codec,
             channels: audio.channels,
             sample_rate: audio.sample_rate,
+        }),
+    }
+}
+
+/// The facts about what a `Video` plays from `src`. Its picture has so many `bits` for
+/// each colour, when that is known.
+#[cfg(windows)]
+pub async fn of(src: String, bits: Option<u32>) -> Facts {
+    let told = run_on_main_thread(move || {
+        let film = kadro_mf::film(&src)?;
+        Some((film, kadro_mf::on_card(&src, bits.unwrap_or(8))))
+    });
+    let Some((film, on_card)) = told.await.ok().flatten() else {
+        return Facts::default();
+    };
+    let heard = film.sounds.into_iter().find(|sound| sound.on);
+    Facts {
+        size: None,
+        frame_rate: film.picture.as_ref().and_then(|picture| picture.frame_rate),
+        picture: film.picture.map(|picture| PictureFacts {
+            codec: picture.codec,
+            width: picture.width,
+            height: picture.height,
+            bits,
+            range: Range::of(picture.transfer),
+            decoder: None,
+            hardware: Some(on_card),
+            fell_back: false,
+            shown: Some(picture.shown as f64),
+            lost: Some(picture.lost as f64),
+        }),
+        sound: heard.map(|sound| SoundFacts {
+            codec: sound.codec,
+            channels: sound.channels.unwrap_or_default(),
+            sample_rate: sound.sample_rate.unwrap_or_default(),
         }),
     }
 }
@@ -260,6 +302,42 @@ impl Lacks {
         };
         Lacks { picture, sound }
     }
+}
+
+#[cfg(any(windows, test))]
+impl Lacks {
+    /// What Windows leaves out of a film. `plays` has whether its player got a picture
+    /// and a sound out of it, and is `None` when that failed: then it is for the format
+    /// this device does not decode.
+    pub fn on_windows(contents: &Contents, plays: Option<(bool, bool)>, decodes: impl Fn(&str) -> bool) -> Self {
+        let (seen, heard) = plays.unzip();
+        let picture = tracks::picture(&contents.tracks).and_then(|(track, picture)| {
+            // Windows' decoder knows eight bits only.
+            let deep = picture.bits.filter(|bits| *bits > 8 && track.format == "H.264");
+            let lacks = seen.map_or_else(|| deep.is_some() || !decodes(&track.format), |seen| !seen);
+            lacks.then(|| match deep {
+                Some(bits) => format!("{} {bits} bit", track.format),
+                None => track.format.clone(),
+            })
+        });
+        let sound = tracks::sound(&contents.tracks).and_then(|(track, _)| {
+            let lacks = heard.map_or_else(|| !decodes(&track.format), |heard| !heard);
+            lacks.then(|| track.format.clone())
+        });
+        Lacks { picture, sound }
+    }
+}
+
+/// What a `Video` leaves out of the film with these `contents`, which it has from `src`.
+#[cfg(windows)]
+pub async fn lacks(src: String, contents: Contents) -> Lacks {
+    let film = run_on_main_thread(move || kadro_mf::film(&src)).await.ok().flatten();
+    let plays = film.map(|film| (film.picture.is_some(), film.sounds.iter().any(|sound| sound.on)));
+    if plays == Some((true, true)) {
+        return Lacks::default();
+    }
+    let lacks = blocking(move || Lacks::on_windows(&contents, plays, kadro_mf::decodes));
+    lacks.await.unwrap_or_default()
 }
 
 /// The bits of a format's colour values, by the profile `MediaCodecInfo`
@@ -390,6 +468,26 @@ mod tests {
         facts.complete(&contents(Some(("H.264", 8)), Some("DTS")));
         assert_eq!(facts.picture.unwrap().codec, "H.265");
         assert_eq!(facts.sound.unwrap().codec, "E-AC-3");
+    }
+
+    #[test]
+    fn tells_what_windows_cannot_play() {
+        let lacks = |film: &Contents, plays| {
+            let decodes = |format: &str| matches!(format, "H.264" | "H.265" | "AAC");
+            let lacks = Lacks::on_windows(film, plays, decodes);
+            (lacks.picture, lacks.sound)
+        };
+        let name = |name: &str| Some(name.to_owned());
+        // Its player says nothing of a sound it cannot do.
+        let silent = contents(Some(("H.265", 10)), Some("ALAC"));
+        assert_eq!(lacks(&silent, Some((true, false))), (None, name("ALAC")));
+        assert_eq!(lacks(&contents(Some(("H.265", 10)), None), Some((true, false))), (None, None));
+        assert_eq!(lacks(&contents(Some(("AV1", 8)), Some("AAC")), Some((false, true))), (name("AV1"), None));
+        // One that failed is not to blame on what there is a decoder for.
+        assert_eq!(lacks(&contents(Some(("AV1", 8)), Some("AAC")), None), (name("AV1"), None));
+        assert_eq!(lacks(&contents(Some(("H.264", 10)), Some("AAC")), None), (name("H.264 10 bit"), None));
+        assert_eq!(lacks(&contents(Some(("H.265", 10)), Some("AAC")), None), (None, None));
+        assert_eq!(lacks(&Contents::default(), None), (None, None));
     }
 
     #[test]

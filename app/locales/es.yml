@@ -117,6 +117,7 @@ open:
   more: Elegir más
   none: Ahí no hay ningún vídeo que reproducir
   settings: Abrir los ajustes del sistema
+  store: Abrir Microsoft Store
   videos: Vídeos
 
 server:
@@ -179,6 +180,7 @@ error:
   closed: La reproducción ha terminado. Ábrelo de nuevo.
   denied: Kadro no puede leer tus vídeos. Permítelo en los ajustes del sistema.
   empty: Aquí no hay nada.
+  extension: En Microsoft Store hay una extensión que lo decodifica. Instálala y vuelve a intentarlo.
   file: Este archivo no se abre. Puede que se haya movido o que no esté permitido leerlo.
   forbidden: Esta cuenta no puede abrirlo.
   notFound: Ese archivo no existe. Puede que haya cambiado de nombre o se haya eliminado.

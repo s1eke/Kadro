@@ -292,9 +292,11 @@ export function createSession(shown: () => boolean) {
       if (opened()!.cached) Player.aim(opened()!.id, null);
     }
     last = { time: currentTime, times: currentTime === last.time ? last.times + 1 : 0 };
+    // Windows' player takes the end of the picture for that of the film, once it is there. The sound may go on.
+    const cut = platform.os === "windows" && event.duration < duration();
     batch(() => {
       still.set(last.times > 1);
-      if (event.duration > 0 && Number.isFinite(event.duration)) duration.set(event.duration);
+      if (event.duration > 0 && Number.isFinite(event.duration) && !cut) duration.set(event.duration);
       if (!rolling() && currentTime > start + 0.02) rolling.set(true);
       if (scrub() === null) tell(currentTime);
     });

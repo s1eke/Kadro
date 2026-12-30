@@ -19,8 +19,8 @@ export interface Key {
   repeat?: boolean;
 }
 
-/** Whether the user can choose between the sounds of a video. Elsewhere the system's player keeps them to itself. */
-export const SOUNDS = platform.os === "linux" || platform.os === "android";
+/** Whether the user can choose between the sounds of a video. Apple's players keep them to themselves. */
+export const SOUNDS = platform.os === "linux" || platform.os === "windows" || platform.os === "android";
 
 export const KEYS: { title: TranslationKey; of: Key[] }[] = [
   {
