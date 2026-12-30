@@ -97,7 +97,12 @@ export function Sidebar() {
             <Way to={{ name: "history" }} icon="history" text={t("nav.history")} current={at().name === "history"} />
           </View>
 
-          <Group title={t("nav.device")} add={t("open.folder")} onAdd={touch ? undefined : () => void addFolder()}>
+          <Group
+            title={t("nav.device")}
+            add={t("open.folder")}
+            onAdd={touch ? undefined : () => void addFolder()}
+            empty={!touch && folders().length === 0}
+          >
             <If when={platform.os === "android"}>
               <Way
                 to={{ name: "device" }}
@@ -124,7 +129,12 @@ export function Sidebar() {
             </If>
           </Group>
 
-          <Group title={t("nav.cloud")} add={t("server.add")} onAdd={() => serverAsk.set({})}>
+          <Group
+            title={t("nav.cloud")}
+            add={t("server.add")}
+            onAdd={() => serverAsk.set({})}
+            empty={servers().length === 0}
+          >
             <Each of={servers()} key={(server) => server.id}>
               {(server) => (
                 <Way
@@ -138,7 +148,12 @@ export function Sidebar() {
             </Each>
           </Group>
 
-          <Group title={t("nav.playlists")} add={t("playlist.newMenu")} onAdd={() => void newPlaylist()}>
+          <Group
+            title={t("nav.playlists")}
+            add={t("playlist.newMenu")}
+            onAdd={() => void newPlaylist()}
+            empty={playlists().length === 0}
+          >
             <Each of={playlists()} key={(list) => list.id}>
               {(list) => (
                 <Way
@@ -161,15 +176,24 @@ export function Sidebar() {
   );
 }
 
-function Group(props: { title: string; add: string; onAdd?: () => void; children: JSX.Element }) {
+function Group(props: {
+  title: string;
+  add: string;
+  onAdd?: () => void;
+  /** Without names there is nothing to see of it then. */
+  empty?: boolean;
+  children: JSX.Element;
+}) {
   return (
     <If
       when={layout() === "wide"}
       else={
-        <View>
-          <View class="mx-3 mb-2 h-px bg-sidebar-border" />
-          {props.children}
-        </View>
+        <If when={!props.empty}>
+          <View>
+            <View class="mx-3 mb-2 h-px bg-sidebar-border" />
+            {props.children}
+          </View>
+        </If>
       }
     >
       <View class="group">
