@@ -91,7 +91,7 @@ TS（`.ts`、`.m2ts`，录下来的电视和蓝光）在 Android 上多一道工
 
 ## 构建
 
-需要 Rust 1.92 以上，和 [NSH](https://nsh.dev/docs/installation) 0.11.1：
+需要 Rust 1.97 以上，和 [NSH](https://nsh.dev/docs/installation) 0.11.1：
 
 ```sh
 curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.11.1 sh
