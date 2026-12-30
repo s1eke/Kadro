@@ -601,6 +601,15 @@ pub fn listen() {
     Owner::detached().run(|| drop(spawn(telling)));
 }
 
+/// Whether [`handed_over`] has something to tell.
+pub fn is_handed_over() -> bool {
+    let asked = with_env(|env| {
+        let activity = class(env, "app.kadro.OpenActivity")?;
+        env.call_static_method(activity, "isGiven", "()Z", &[])?.z()
+    });
+    asked.unwrap_or(false)
+}
+
 /// What other apps opened with Kadro, or shared to it, since the last call: what of
 /// it are videos. `None` if there was nothing.
 pub fn handed_over() -> Result<Option<Vec<Entry>>, Failure> {

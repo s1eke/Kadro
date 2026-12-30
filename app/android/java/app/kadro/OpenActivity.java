@@ -47,6 +47,17 @@ public final class OpenActivity extends Activity {
         }
     }
 
+    /**
+     * Whether there is something to take.
+     *
+     * @return {@code true} until Kadro took what other apps opened with it
+     */
+    public static boolean isGiven() {
+        synchronized (TAKEN) {
+            return !TAKEN.isEmpty();
+        }
+    }
+
     /** There is something to take. {@code android.rs} hears it once Kadro runs. */
     private static native void given();
 

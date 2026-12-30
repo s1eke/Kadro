@@ -1,7 +1,7 @@
 // Bringing videos in: from files, folders, drops and other apps.
 import { Browser, type Entry } from "kadro-native";
-import { platform } from "nsh";
-import { type ApplicationSecondInstance, FileDialog } from "nsh/desktop";
+import { platform, signal } from "nsh";
+import { Application, type ApplicationSecondInstance, FileDialog } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { open, root } from "../nav";
 import { fromAddress, fromEntry, type Item, play, playAmong } from "../player/queue";
@@ -61,28 +61,47 @@ export const isFolder = (address: string) => isShare(address) && !isFilm(address
 /** Plays what is at an address. Of a folder on a server it shows what is in it, once the server is added. */
 export function openAddress(address: string) {
   if (!isFolder(address)) return void playAmong(fromAddress(address));
+  opening.set(false);
   const place = placeAt(address.endsWith("/") ? address : `${address}/`);
   if (place.kind !== "server") return serverAsk.set({ address });
   root.popToRoot();
   open({ name: "folder", place, title: isTop(place) ? serverOf(place)!.name : nameAt(address) });
 }
 
+/** What there is to play, or why there is none. */
+async function find(search: () => Promise<readonly Entry[] | null>) {
+  const found = await attempt(search);
+  if (!found?.length) opening.set(false);
+  return found;
+}
+
 /** Plays what is at `paths`, files and folders alike. */
 export async function playPaths(paths: readonly string[]) {
   if (paths.length === 0) return;
-  const found = await attempt(() => Browser.videos([...paths]));
+  const found = await find(() => Browser.videos([...paths]));
   if (found) playEntries(found);
 }
 
 /**
- * Plays what a command line names beyond files, which come by themselves: addresses on the network, and folders.
- * Anybody may start the app with anything. On Windows the development host tells its own options too: they stand
- * before a `--`, and in a test there is nothing but them.
+ * What a command line names. Anybody may start the app with anything. On Windows the development host tells its own
+ * options too: they stand before a `--`, and in a test there is nothing but them.
  */
-export async function playArguments({ args, cwd }: ApplicationSecondInstance) {
+function namedIn(args: readonly string[]) {
   const end = args.indexOf("--");
   const given = end < 0 && args.includes("--dev-server") ? [] : args.slice(end + 1);
-  const named = given.filter((arg) => !arg.startsWith("-"));
+  return given.filter((arg) => !arg.startsWith("-"));
+}
+
+/**
+ * Kadro was started to play something, and has yet to. Apple's systems do not tell this early.
+ */
+export const opening = signal(
+  platform.os === "android" ? Browser.isHandedOver() : namedIn(Application.launch().args).length > 0,
+);
+
+/** Plays what a command line names beyond files, which come by themselves: addresses on the network, and folders. */
+export async function playArguments({ args, cwd }: ApplicationSecondInstance) {
+  const named = namedIn(args);
   // Windows opens \\nas\films by itself, as the files that they are to it.
   const addresses = named.filter((arg) => /^[^\\]/.test(arg) && isAddress(tidyAddress(arg)) && !/^file:/i.test(arg));
   if (addresses.length > 0) return playAddresses(addresses);
@@ -91,7 +110,7 @@ export async function playArguments({ args, cwd }: ApplicationSecondInstance) {
   void playPaths(paths.filter((path) => !isFilm(path)));
   // Of the files that come by themselves, those that are gone do not. This says so.
   const films = paths.filter(isFilm);
-  if (films.length > 0) void attempt(() => Browser.videos(films));
+  if (films.length > 0) void find(() => Browser.videos(films));
 }
 
 /** What the user dropped on Kadro, from a file manager or a browser. */
@@ -129,7 +148,7 @@ async function mounted(address: string): Promise<string | null> {
 
 /** Android: plays what other apps opened with Kadro. */
 export async function playHandedOver() {
-  const found = await attempt(() => Browser.handedOver());
+  const found = await find(() => Browser.handedOver());
   if (!found) return;
   await attempt(loadServers);
   const items = found.map((entry) => (isLocal(entry.place) ? fromEntry(entry) : fromAddress(tidyAddress(entry.place.path))));

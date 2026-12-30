@@ -207,6 +207,15 @@ impl Browser {
         }
     }
 
+    /// Whether other apps opened something with Kadro that `handedOver` has yet to
+    /// tell (Android). The library need not be open for this.
+    pub fn is_handed_over() -> bool {
+        #[cfg(target_os = "android")]
+        return crate::android::is_handed_over();
+        #[cfg(not(target_os = "android"))]
+        false
+    }
+
     /// What other apps opened with Kadro since the last call (Android; elsewhere NSH
     /// tells of it): the videos of it. `null` if there was nothing.
     pub async fn handed_over() -> Result<Option<Vec<Entry>>, JsError> {

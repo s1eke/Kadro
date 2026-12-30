@@ -13,7 +13,7 @@ import { Forms } from "./src/shell/Forms";
 import { Shell } from "./src/shell/Shell";
 import { speaking } from "./src/store/language";
 import { broken, given, start, started } from "./src/store/library";
-import { playArguments, playHandedOver, playPaths } from "./src/store/open";
+import { opening, playArguments, playHandedOver, playPaths } from "./src/store/open";
 import { settings } from "./src/store/settings";
 import { Questions } from "./src/ui/dialog";
 import { Failed } from "./src/ui/state";
@@ -29,11 +29,21 @@ Application.setQuitMode("lastWindowClosed");
 // The Dock's icon, or a second start of the app.
 Application.on("reopen", () => Window.get("main")?.focus());
 
+/** How long the film that Kadro was started for has the window to itself before it is there, in milliseconds. */
+const ALONE = 1000;
+
 function App() {
   // The lights go out for a film.
   effect(() => {
-    const scheme = playerShown() ? "dark" : settings.appearance();
+    const scheme = playerShown() || opening() ? "dark" : settings.appearance();
     queueMicrotask(() => setColorScheme(scheme));
+  });
+  // Whoever opens a film with Kadro sees that one first, and not the library for a moment, nor its light.
+  effect(() => {
+    if (!opening() || !started()) return;
+    if (playerShown()) return queueMicrotask(() => opening.set(false));
+    const timer = setTimeout(() => opening.set(false), ALONE);
+    return () => clearTimeout(timer);
   });
   let chosen = false;
   effect(() => {
@@ -71,7 +81,7 @@ function App() {
   });
   return (
     <View class="flex-1 bg-background text-body text-foreground">
-      <If when={started()} else={<Beginning />}>
+      <If when={started() && !opening()} else={<Beginning />}>
         <NavStack state={root} class="flex-1">
           {(route) => (route.name === "player" ? <PlayerPage /> : <Shell />)}
         </NavStack>
