@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use kadro_aac::{Head, Speakers};
+use kadro_aac::{Head, Speakers, latm};
 
 use super::tables::Coding;
 
@@ -46,22 +46,29 @@ pub enum Next {
     Nothing,
 }
 
-/// Reads the header of a frame.
-type Read = fn(&[u8]) -> Option<Frame>;
-
-/// The frame that begins `data`.
-pub fn frame(coding: Coding, data: &[u8]) -> Next {
-    let (needs, read): (usize, Read) = match coding {
-        Coding::Aac => (7, aac),
-        Coding::Mpeg => (4, mpeg),
-        Coding::Ac3 | Coding::Eac3 | Coding::TrueHd => (8, ac3),
-        Coding::Dts | Coding::DtsHd => (12, dts),
+/// The frame that begins `data`. AAC in LATM says only now and then what it is: in between,
+/// it is like the one `known`.
+pub fn frame(coding: Coding, data: &[u8], known: Option<&Frame>) -> Next {
+    let needs = match coding {
+        Coding::Aac => Head::ENOUGH,
+        // What it says may take any number of bytes.
+        Coding::AacLatm => latm::len(data).unwrap_or(latm::MARK),
+        Coding::Mpeg => 4,
+        Coding::Ac3 | Coding::Eac3 | Coding::TrueHd => 8,
+        Coding::Dts | Coding::DtsHd => 12,
         _ => return Next::Nothing,
     };
     if data.len() < needs {
         return Next::More;
     }
-    match read(data).filter(|frame| frame.rate > 0 && frame.len > frame.header) {
+    let found = match coding {
+        Coding::Aac => aac(data),
+        Coding::AacLatm => aac_latm(data, known),
+        Coding::Mpeg => mpeg(data),
+        Coding::Dts | Coding::DtsHd => dts(data),
+        _ => ac3(data),
+    };
+    match found.filter(|frame| frame.rate > 0 && frame.len > frame.header) {
         Some(frame) => Next::Frame(frame),
         None => Next::Nothing,
     }
@@ -83,13 +90,16 @@ pub enum First {
 pub fn first_frame(coding: Coding, data: &[u8], known: Option<&Frame>) -> First {
     let mut maybe = None;
     for at in 0..data.len() {
-        match frame(coding, &data[at..]) {
+        match frame(coding, &data[at..], known) {
             Next::Frame(found) => {
-                let next = data.get(at + found.len..).map(|next| frame(coding, next));
+                let next = data.get(at + found.len..).map(|next| frame(coding, next, Some(&found)));
+                // One in LATM may say nothing but its length, which has to be right then.
+                let like = known.is_some_and(|known| known.is_like(&found))
+                    && (next.is_some() || coding != Coding::AacLatm);
                 match next {
                     Some(Next::Frame(_)) => return First::At(at, found),
                     Some(Next::Nothing) => {}
-                    _ if known.is_some_and(|known| known.is_like(&found)) => return First::At(at, found),
+                    _ if like => return First::At(at, found),
                     _ => maybe = maybe.or(Some(First::Maybe(at, Some(found)))),
                 }
             }
@@ -100,7 +110,7 @@ pub fn first_frame(coding: Coding, data: &[u8], known: Option<&Frame>) -> First 
     maybe.unwrap_or(First::Maybe(data.len(), None))
 }
 
-/// AAC as television has it.
+/// AAC as television has it in most of the world.
 fn aac(data: &[u8]) -> Option<Frame> {
     let head = Head::read(data)?;
     Some(Frame {
@@ -113,16 +123,34 @@ fn aac(data: &[u8]) -> Option<Frame> {
     })
 }
 
+/// The same as Europe has it.
+fn aac_latm(data: &[u8], known: Option<&Frame>) -> Option<Frame> {
+    let len = latm::len(data)?;
+    match latm::told(&data[..len]) {
+        Some(told) => Some(Frame {
+            len,
+            header: 0,
+            samples: 1024 * told.packets,
+            rate: told.rate,
+            channels: told.channels,
+            sort: 0,
+        }),
+        None => known.map(|known| Frame { len, ..*known }),
+    }
+}
+
 /// How many channels a sound has, and what its decoder has to know (`AudioSpecificConfig`
-/// of AAC), by the bytes its first frame begins with. Not every header says it.
-pub fn told(coding: Coding, frame: &Frame, data: &[u8]) -> (u32, Vec<u8>) {
-    match Head::read(data).filter(|_| coding == Coding::Aac) {
-        Some(head) => {
+/// of AAC), by the bytes a frame begins with. Nothing if that frame does not say it.
+pub fn told(coding: Coding, frame: &Frame, data: &[u8]) -> Option<(u32, Vec<u8>)> {
+    match coding {
+        Coding::Aac => {
+            let head = Head::read(data)?;
             let mut speakers = Speakers::default();
             let packet = &data[..head.len.min(data.len())];
-            (speakers.channels(&head, packet), speakers.setup(&head, packet))
+            Some((speakers.channels(&head, packet), speakers.setup(&head, packet)))
         }
-        None => (frame.channels, Vec::new()),
+        Coding::AacLatm => latm::told(data).map(|told| (told.channels, told.setup)),
+        _ => Some((frame.channels, Vec::new())),
     }
 }
 
@@ -247,10 +275,40 @@ pub mod tests {
         made
     }
 
+    /// Low complexity, 48 kHz, stereo.
+    pub const STEREO: &[u8] = &[0x11, 0x90];
+
+    /// The same in LATM: a frame that says what it is, or one that does not.
+    pub fn loas(setup: Option<&[u8]>, data: &[u8]) -> Vec<u8> {
+        let mut bits = Vec::new();
+        let mut push = |value: u32, count: u32| bits.extend((0..count).rev().map(|at| value >> at & 1 == 1));
+        push(u32::from(setup.is_none()), 1);
+        if let Some(setup) = setup {
+            // One packet at a time, of one sound.
+            push(0b01, 2);
+            push(0, 6 + 4 + 3);
+            setup.iter().for_each(|byte| push(u32::from(*byte), 8));
+            // Of any length, with nothing behind it.
+            push(0, 3);
+            push(0xff, 8);
+            push(0, 2);
+        }
+        (0..data.len() / 255).for_each(|_| push(255, 8));
+        push(data.len() as u32 % 255, 8);
+        data.iter().for_each(|byte| push(u32::from(*byte), 8));
+        let len = bits.len().div_ceil(8);
+        let mut made = vec![0x56, 0xe0 | (len >> 8) as u8, len as u8];
+        made.resize(3 + len, 0);
+        for (at, _) in bits.iter().enumerate().filter(|(_, bit)| **bit) {
+            made[3 + at / 8] |= 0x80 >> (at % 8);
+        }
+        made
+    }
+
     fn read(coding: Coding, head: &[u8]) -> Option<(usize, u32, u32, u32)> {
         let mut data = head.to_vec();
         data.resize(16, 0);
-        match frame(coding, &data) {
+        match frame(coding, &data, None) {
             Next::Frame(frame) => Some((frame.len, frame.samples, frame.rate, frame.channels)),
             _ => None,
         }
@@ -260,9 +318,8 @@ pub mod tests {
     fn reads_the_headers_of_sound() {
         let made = adts(&[1; 100]);
         assert_eq!(read(Coding::Aac, &made[..16]), Some((107, 1024, 48_000, 2)));
-        let Next::Frame(aac) = frame(Coding::Aac, &made) else { panic!() };
-        // Low complexity, 48 kHz, two channels.
-        assert_eq!(told(Coding::Aac, &aac, &made), (2, vec![0x11, 0x90]));
+        let Next::Frame(aac) = frame(Coding::Aac, &made, None) else { panic!() };
+        assert_eq!(told(Coding::Aac, &aac, &made), Some((2, STEREO.to_vec())));
         // Layer II at 192 kbit/s and 48 kHz, layer III at 128 and 44.1, padded.
         assert_eq!(read(Coding::Mpeg, &[0xff, 0xfd, 0xa4, 0]), Some((576, 1152, 48_000, 2)));
         assert_eq!(read(Coding::Mpeg, &[0xff, 0xfb, 0x92, 0xc0]), Some((418, 1152, 44_100, 1)));
@@ -277,14 +334,41 @@ pub mod tests {
         );
         // DTS: 1536 kbit/s, 5.1.
         let dts = [0x7f, 0xfe, 0x80, 0x01, 0xfc, 0x3c, 0x7d, 0xb2, 0x77, 0x00, 0x02, 0x80];
-        let Next::Frame(read) = frame(Coding::Dts, &dts) else { panic!() };
+        let Next::Frame(read) = frame(Coding::Dts, &dts, None) else { panic!() };
         assert_eq!((read.samples, read.rate), (512, 48_000));
+        assert_eq!(told(Coding::Dts, &read, &dts), Some((read.channels, Vec::new())));
+    }
+
+    /// AAC in LATM says now and then what it is.
+    #[test]
+    fn a_frame_that_says_nothing_is_like_the_one_before() {
+        let latm = Coding::AacLatm;
+        let (first, second) = (loas(Some(STEREO), &[1; 300]), loas(None, &[2; 90]));
+        let Next::Frame(one) = frame(latm, &first, None) else { panic!() };
+        let usual = Frame { len: first.len(), header: 0, samples: 1024, rate: 48_000, channels: 2, sort: 0 };
+        assert_eq!(one, usual);
+        assert_eq!(told(latm, &one, &first), Some((2, STEREO.to_vec())));
+        // It takes all of it.
+        assert_eq!(frame(latm, &first[..first.len() - 1], None), Next::More);
+        let other = Frame { len: second.len(), ..one };
+        assert_eq!(frame(latm, &second, Some(&one)), Next::Frame(other));
+        assert_eq!((frame(latm, &second, None), told(latm, &other, &second)), (Next::Nothing, None));
+
+        // One is known by the next, or by its end. A mark alone may be anywhere.
+        let mut noise = [3; 60];
+        noise[20..23].copy_from_slice(&[0x56, 0xe8, 0]);
+        let find = |parts: &[&[u8]]| first_frame(latm, &parts.concat(), Some(&one));
+        assert_eq!(find(&[&noise, &second, &second[..5]]), First::At(60, other));
+        assert_eq!(find(&[&noise, &second]), First::At(60, other));
+        assert_eq!(find(&[&noise, &second[..50]]), First::Maybe(20, None));
+        noise[21..23].copy_from_slice(&[0xe0, 4]);
+        assert_eq!(find(&[&noise, &second[..50]]), First::Maybe(60, None));
     }
 
     #[test]
     fn finds_where_a_frame_begins() {
         let (first, second) = (adts(&[1; 100]), adts(&[2; 90]));
-        let Next::Frame(one) = frame(Coding::Aac, &first) else { panic!() };
+        let Next::Frame(one) = frame(Coding::Aac, &first, None) else { panic!() };
         // The end of the frame before, with what looks like a long one in it.
         let before = [&[3; 40][..], &[0xff, 0xf1, 0x50, 0x83, 0xff, 0xff, 0xfc], &[3; 30]].concat();
         let find = |parts: &[&[u8]], known| first_frame(Coding::Aac, &parts.concat(), known);
@@ -302,11 +386,13 @@ pub mod tests {
 
     #[test]
     fn waits_for_what_is_missing() {
-        assert_eq!(frame(Coding::Aac, &[0xff, 0xf1]), Next::More);
-        assert_eq!(frame(Coding::Aac, &[0; 20]), Next::Nothing);
-        assert_eq!(frame(Coding::Ac3, &[0xff; 20]), Next::Nothing);
-        assert_eq!(frame(Coding::Pcm, &[0xff; 20]), Next::Nothing);
-        for coding in [Coding::Aac, Coding::Mpeg, Coding::Ac3, Coding::Dts] {
+        assert_eq!(frame(Coding::Aac, &[0xff, 0xf1], None), Next::More);
+        assert_eq!(frame(Coding::Aac, &[0; 20], None), Next::Nothing);
+        assert_eq!(frame(Coding::AacLatm, &[0x56, 0xe0], None), Next::More);
+        assert_eq!(frame(Coding::AacLatm, &[0x56; 20], None), Next::Nothing);
+        assert_eq!(frame(Coding::Ac3, &[0xff; 20], None), Next::Nothing);
+        assert_eq!(frame(Coding::Pcm, &[0xff; 20], None), Next::Nothing);
+        for coding in [Coding::Aac, Coding::AacLatm, Coding::Mpeg, Coding::Ac3, Coding::Dts] {
             let mut noise = 1u32;
             for _ in 0..20_000 {
                 let mut data: Vec<u8> = (0..16)
@@ -317,12 +403,13 @@ pub mod tests {
                     .collect();
                 let start: &[u8] = match coding {
                     Coding::Aac => &[0xff, 0xf1],
+                    Coding::AacLatm => &[0x56, 0xe0, 0x0d],
                     Coding::Mpeg => &[0xff, 0xfb],
                     Coding::Ac3 => &[0x0b, 0x77],
                     _ => &[0x7f, 0xfe, 0x80, 0x01],
                 };
                 data[..start.len()].copy_from_slice(start);
-                if let Next::Frame(frame) = frame(coding, &data) {
+                if let Next::Frame(frame) = frame(coding, &data, None) {
                     assert!(frame.len > frame.header && frame.samples > 0 && frame.rate > 0);
                 }
             }

@@ -9,6 +9,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
+use kadro_aac::latm;
 use kadro_sound::Format;
 
 use super::{
@@ -109,11 +110,14 @@ impl Known {
 /// does it play a film whose AAC lists its speakers, unless there are two of them; of
 /// eight with a number it takes some for others.
 fn way(voice: &stream::Voice, can: Can) -> Way {
-    let aac = || Format::Aac { setup: voice.setup.clone(), heads: false };
+    let listed = kadro_aac::setting(&voice.setup) == Some(0);
     let format = match voice.coding {
-        Coding::Aac if voice.frame.channels == 0 && !(1..=2).contains(&voice.channels) => aac(),
-        Coding::Aac if voice.frame.channels > 6 && can.samples => aac(),
-        Coding::Aac => return Way::Plain,
+        Coding::Aac | Coding::AacLatm
+            if listed && !(1..=2).contains(&voice.channels) || voice.channels > 6 && can.samples =>
+        {
+            Format::Aac { setup: voice.setup.clone(), heads: false }
+        }
+        Coding::Aac | Coding::AacLatm => return Way::Plain,
         Coding::Mpeg if voice.frame.sort > 1 => return Way::Plain,
         // On Blu-rays TrueHD has the same as AC-3 beside it.
         Coding::Ac3 | Coding::Eac3 | Coding::TrueHd => Format::Ac3,
@@ -215,7 +219,7 @@ impl Film {
         more.push(matroska::number(0x23_e383, frame.lasts().as_nanos() as u64));
         more.push(matroska::element(0xe1, &audio.concat()));
         let (codec, setup) = match voice.coding {
-            Coding::Aac => ("A_AAC", &voice.setup[..]),
+            Coding::Aac | Coding::AacLatm => ("A_AAC", &voice.setup[..]),
             _ if frame.sort == 3 => ("A_MPEG/L3", &[][..]),
             _ => ("A_MPEG/L2", &[][..]),
         };
@@ -571,6 +575,8 @@ struct Coming {
     found: bool,
     /// Only the rest still belongs to the cluster.
     ending: bool,
+    /// AAC in LATM said that it is of another kind from there on.
+    other: bool,
 }
 
 impl Units {
@@ -660,7 +666,8 @@ impl Units {
         let Some(unit) = coming.unit.take() else {
             return;
         };
-        let (coding, known) = (film.voices[number].coding, &film.voices[number].frame);
+        let voice = &film.voices[number];
+        let coding = voice.coding;
         let mut data = std::mem::take(&mut coming.rest);
         let begins = data.len();
         data.extend_from_slice(unit.data());
@@ -676,7 +683,7 @@ impl Units {
             if at >= begins && told.is_some() {
                 time = told.take();
             }
-            match frame(coding, &data[at..]) {
+            match frame(coding, &data[at..], Some(&voice.frame)) {
                 Next::Frame(frame) if coming.found => {
                     if data.len() < at + frame.len {
                         // It goes on in the next unit.
@@ -696,7 +703,7 @@ impl Units {
                 }
                 Next::More if coming.found => break,
                 _ => {
-                    let first = first_frame(coding, &data[at..], Some(known));
+                    let first = first_frame(coding, &data[at..], Some(&voice.frame));
                     let (First::At(after, _) | First::Maybe(after, _)) = first;
                     at += after;
                     coming.found = matches!(first, First::At(..));
@@ -711,8 +718,23 @@ impl Units {
             coming.time = if at >= begins && told.is_some() { told } else { time };
         }
         for (time, range) in found {
-            let time = time.map(|time| (time / SECOND * kadro_sound::SECOND as f64).round() as i64);
-            cluster.hear(number, time, &data[range]);
+            let time = time.map(|time| time / SECOND);
+            let mut hear = |time: Option<f64>, packet: &[u8]| {
+                let time = time.map(|time| (time * kadro_sound::SECOND as f64).round() as i64);
+                cluster.hear(number, time, packet);
+            };
+            if coding != Coding::AacLatm {
+                hear(time, &data[range]);
+                continue;
+            }
+            let Some((told, packets)) = latm::packets(&data[range], voice.frame.samples / 1024) else {
+                continue;
+            };
+            coming.other = told.map_or(coming.other, |told| told.setup != voice.setup);
+            // The player was told once what it gets.
+            for (packet, at) in packets.iter().zip(0..).filter(|_| !coming.other) {
+                hear(time.map(|time| time + f64::from(at * 1024) / f64::from(voice.frame.rate)), packet);
+            }
         }
     }
 }

@@ -418,7 +418,7 @@ mod tests {
     fn speakers_nobody_knows_are_in_nobodys_way() {
         gst::init().unwrap();
         let films = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kadro-aac/tests/films");
-        for name in ["sides.ts", "languages.ts"] {
+        for name in ["sides.ts", "languages.ts", "latm.ts"] {
             let film = films.join(name).canonicalize().unwrap();
             let uri = gst::glib::filename_to_uri(film, None).unwrap();
             let stills = Stills::open(&uri, Some(80)).unwrap();

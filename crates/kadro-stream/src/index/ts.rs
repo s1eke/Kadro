@@ -228,8 +228,8 @@ struct Beginning {
     /// How far sound lies behind the pictures, in ticks.
     behind: i64,
     sounds: HashMap<u16, Voice>,
-    /// What may be frames of sounds: one like it will tell.
-    maybe: HashMap<u16, Frame>,
+    /// What may be sounds: another frame like it will tell.
+    maybe: HashMap<u16, Voice>,
 }
 
 impl Beginning {
@@ -347,16 +347,18 @@ impl Beginning {
                 if self.sounds.contains_key(&stream) {
                     return;
                 }
-                match first_frame(coding, unit.data(), self.maybe.get(&stream)) {
-                    First::At(at, frame) => {
-                        let language = listed.language.clone();
-                        let (channels, setup) = told(coding, &frame, &unit.data()[at..]);
-                        self.sounds
-                            .insert(stream, Voice { stream, coding, language, frame, channels, setup });
-                    }
-                    First::Maybe(_, Some(frame)) => drop(self.maybe.insert(stream, frame)),
-                    First::Maybe(_, None) => {}
-                }
+                let maybe = self.maybe.get(&stream);
+                let first = first_frame(coding, unit.data(), maybe.map(|voice| &voice.frame));
+                let (First::At(at, frame) | First::Maybe(at, Some(frame))) = first else {
+                    return;
+                };
+                let (channels, setup) = told(coding, &frame, &unit.data()[at..])
+                    .or_else(|| maybe.map(|voice| (voice.channels, voice.setup.clone())))
+                    .unwrap_or_default();
+                let voice =
+                    Voice { stream, coding, language: listed.language.clone(), frame, channels, setup };
+                let voices = if matches!(first, First::At(..)) { &mut self.sounds } else { &mut self.maybe };
+                voices.insert(stream, voice);
             }
             Sort::Picture | Sort::Subtitle => {}
         }

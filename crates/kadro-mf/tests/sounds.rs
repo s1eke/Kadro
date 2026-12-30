@@ -79,7 +79,9 @@ fn every_sound_is_decoded() {
 fn speakers_from_a_list_have_their_tones() {
     const RATE: usize = 48_000;
     let sides: &[u32] = &[400, 500, 600, 60, 1000, 1100];
-    for (name, tones) in [("sides.mkv", sides), ("sides.ts", sides), ("languages.ts", &[400, 500])] {
+    let films =
+        [("sides.mkv", sides), ("sides.ts", sides), ("latm.ts", sides), ("languages.ts", &[400, 500][..])];
+    for (name, tones) in films {
         let reader = open(&format!("kadro-aac/tests/films/{name}"));
         let stream = (0..2).find(|stream| choose(&reader, *stream).unwrap()).unwrap();
         // From the beginning, and from where the list is far away.

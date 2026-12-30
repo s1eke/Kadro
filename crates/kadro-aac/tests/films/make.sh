@@ -15,13 +15,18 @@ film() { # file, FFmpeg's options
 		-fflags +bitexact -flags:v +bitexact -flags:a +bitexact "$file"
 }
 
-# 5.1 with speakers at the sides: FFmpeg lists them, in the head of the one file and in
-# the first packet of the other.
+# 5.1 with speakers at the sides: FFmpeg lists them, in the head of the first file, in the
+# first packet of the second one, and now and then in the last, which is in LATM.
 six="$(tone 400)|$(tone 500)|$(tone 600)|$(tone 60)|$(tone 1000)|$(tone 1100)"
-for file in sides.mkv sides.ts; do
-	film $file -f lavfi -i "aevalsrc=exprs=$six:c=5.1(side):s=48000:d=5" \
-		-c:a aac -b:a 160k -aac_coder fast
-done
+sides() { # file, FFmpeg's options
+	file=$1
+	shift
+	film "$file" -f lavfi -i "aevalsrc=exprs=$six:c=5.1(side):s=48000:d=5" \
+		-c:a aac -b:a 160k -aac_coder fast "$@"
+}
+sides sides.mkv
+sides sides.ts
+sides latm.ts -mpegts_flags latm
 
 # Two languages, each in a channel by itself, and no word about it.
 for hz in 400 500; do

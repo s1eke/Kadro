@@ -42,7 +42,7 @@ fn assert_heard(name: &str, left: &[u32], right: &[u32]) {
 #[test]
 fn speakers_at_the_sides_are_heard() {
     gst::init().unwrap();
-    for name in ["sides.mkv", "sides.ts"] {
+    for name in ["sides.mkv", "sides.ts", "latm.ts"] {
         assert_heard(name, &[400, 600, 1000], &[500, 600, 1100]);
     }
 }

@@ -8,6 +8,10 @@
 //! Television in Japan has films in two languages, and no list at all. Players and
 //! their decoders take such packets for damaged ones, or wait for a list that never
 //! comes. So each packet is given one ([`Speakers::complete`]).
+//!
+//! In Europe it comes in another wrapping: [`latm`].
+
+pub mod latm;
 
 /// Samples a second, by the numbers AAC has for them.
 pub const RATES: [u32; 13] =
@@ -199,42 +203,13 @@ struct List {
 impl List {
     /// The one a block begins with.
     fn read(block: &[u8]) -> Option<List> {
-        let mut at = 0;
-        let mut fields = Bits::default();
-        let mut take = |count: u32| {
-            let mut value = 0;
-            for _ in 0..count {
-                value = value << 1 | u32::from(block.get(at / 8)? >> (7 - at % 8) & 1);
-                at += 1;
-            }
-            fields.push(value, count);
-            Some(value)
-        };
-        if take(3)? != LIST {
+        let mut reader = Reader::new(block);
+        if reader.take(3)? != LIST {
             return None;
         }
-        // Its number, the kind of AAC, and the rate.
-        take(4 + 2 + 4)?;
-        let around = take(4)? + take(4)? + take(4)?;
-        let (low, data, coupled) = (take(2)?, take(3)?, take(4)?);
-        // How to mix it for fewer speakers, in three ways.
-        for says in [4, 4, 3] {
-            if take(1)? == 1 {
-                take(says)?;
-            }
-        }
-        let mut channels = low;
-        for _ in 0..around {
-            channels += 1 + take(1)?;
-            take(4)?;
-        }
-        for _ in 0..low + data {
-            take(4)?;
-        }
-        for _ in 0..coupled {
-            take(1 + 4)?;
-        }
-        Some(List { fields: fields.from(3), channels })
+        let from = reader.at;
+        let channels = speakers(&mut reader)?;
+        Some(List { fields: reader.since(from), channels })
     }
 
     /// What those mean who leave it out. Two channels, each by itself, are a film in
@@ -281,6 +256,77 @@ impl List {
     }
 }
 
+/// Goes through a list of speakers, up to the remark at its end. Tells how many channels
+/// they have.
+fn speakers(reader: &mut Reader) -> Option<u32> {
+    // Its number, the kind of AAC, and the rate.
+    reader.take(4 + 2 + 4)?;
+    let around = reader.take(4)? + reader.take(4)? + reader.take(4)?;
+    let (low, data, coupled) = (reader.take(2)?, reader.take(3)?, reader.take(4)?);
+    // How to mix it for fewer speakers, in three ways.
+    for says in [4, 4, 3] {
+        if reader.take(1)? == 1 {
+            reader.take(says)?;
+        }
+    }
+    let mut channels = low;
+    for _ in 0..around {
+        channels += 1 + reader.take(1)?;
+        reader.take(4)?;
+    }
+    for _ in 0..low + data {
+        reader.take(4)?;
+    }
+    for _ in 0..coupled {
+        reader.take(1 + 4)?;
+    }
+    Some(channels)
+}
+
+/// Reads bits, the first one from the highest place of the first byte.
+struct Reader<'a> {
+    data: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Reader { data, at: 0 }
+    }
+
+    /// The next ones as a number, up to 32 of them.
+    fn take(&mut self, count: u32) -> Option<u32> {
+        let mut value = 0;
+        for _ in 0..count {
+            value = value << 1 | u32::from(self.data.get(self.at / 8)? >> (7 - self.at % 8) & 1);
+            self.at += 1;
+        }
+        Some(value)
+    }
+
+    /// So many whole bytes, which may begin anywhere.
+    fn bytes(&mut self, len: usize) -> Option<Vec<u8>> {
+        let (first, shift) = (self.at / 8, self.at % 8);
+        let end = first.checked_add(len)?.checked_add(usize::from(shift > 0))?;
+        let data = self.data.get(first..end)?;
+        self.at += len * 8;
+        Some(match shift {
+            0 => data.to_vec(),
+            _ => data.windows(2).map(|pair| pair[0] << shift | pair[1] >> (8 - shift)).collect(),
+        })
+    }
+
+    /// Those from `begins` up to here.
+    fn since(&self, begins: usize) -> Bits {
+        let mut reader = Reader { data: self.data, at: begins };
+        let mut bits = Bits::default();
+        while let Some(bit) = reader.take(1).filter(|_| reader.at <= self.at) {
+            bits.push(bit, 1);
+        }
+        bits
+    }
+}
+
 /// Some bits in a row, the first one in the highest place of the first byte.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Bits {
@@ -308,15 +354,6 @@ impl Bits {
     fn get(&self, at: usize) -> u32 {
         u32::from(self.bytes[at / 8] >> (7 - at % 8) & 1)
     }
-
-    /// Those from one on.
-    fn from(&self, at: usize) -> Bits {
-        let mut rest = Bits::default();
-        for at in at..self.len {
-            rest.push(self.get(at), 1);
-        }
-        rest
-    }
 }
 
 #[cfg(test)]
@@ -325,7 +362,7 @@ mod tests {
 
     /// How FFmpeg begins a film with 5.1, and one with 7.1: the head, the list with its
     /// name as a remark, and some of the sound.
-    const FIRST: [&[u8]; 2] = [
+    pub const FIRST: [&[u8]; 2] = [
         b"\xff\xf1\x4c\x00\x04\xff\xfc\xa0\x99\x08\x80\x04\x00\x18\x80\x0dLavc62.11.100\xde\x02\x00Lavc62.",
         b"\xff\xf1\x4c\x00\x04\xff\xfc\xa0\x99\x09\x00\x04\x00\x18\xc8\x0dLavc62.11.100\xde\x02\x00Lavc62.",
     ];

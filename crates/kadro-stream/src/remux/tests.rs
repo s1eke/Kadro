@@ -19,7 +19,7 @@ use crate::{
             tests::{packets, unit},
         },
         pictures::tests::marked,
-        sounds::tests::adts,
+        sounds::tests::{STEREO, adts, loas},
         tables::tests::{of_programs, of_streams},
     },
 };
@@ -44,6 +44,9 @@ const PPS: [u8; 6] = [0x68, 0xeb, 0xe3, 0xcb, 0x22, 0xc0];
 /// block says of itself, and what is in it.
 type Block = (u64, i64, u8, Vec<u8>);
 
+/// What a frame in LATM says of itself, by its number.
+type Says = fn(u64) -> Option<&'static [u8]>;
+
 /// A film made up for a test.
 struct Made {
     dir: TempDir,
@@ -59,6 +62,8 @@ struct Recipe {
     /// Bytes of a picture that says how large it is by its number.
     picture: fn(u64) -> usize,
     sounds: usize,
+    /// Whether they are in LATM.
+    latm: Option<Says>,
     /// Whether there is one in AC-3 as well.
     ac3: bool,
     /// When it begins, in ticks.
@@ -76,6 +81,7 @@ impl Default for Recipe {
             group: 50,
             picture: |number| 500 + number as usize * 37 % 3000,
             sounds: 1,
+            latm: None,
             ac3: false,
             begins: 126_000,
             before: 0,
@@ -193,9 +199,14 @@ impl Recipe {
                 if number % 3 == 0 {
                     // It looks like the beginning of a frame of 8 KB.
                     data[20..27].copy_from_slice(&[0xff, 0xf1, 0x50, 0x83, 0xff, 0xff, 0xfc]);
+                    // And here of one of 2 KB in LATM, where all is moved by a bit.
+                    data[29..33].copy_from_slice(&[0x10, 0xad, 0xd0, 0x01]);
                 }
                 starts.push(stream.len());
-                stream.extend(adts(&data));
+                stream.extend(match self.latm {
+                    Some(says) => loas(says(number), &data),
+                    None => adts(&data),
+                });
                 blocks.push((sound as u64 + 2, ms(number * FRAME), KEY, data));
             }
             // Cut anywhere: each piece tells the time of the first frame that
@@ -227,7 +238,8 @@ impl Recipe {
         parts.sort_by_key(|(time, _)| *time);
 
         let mut streams: Vec<(u8, u16, &[u8])> = vec![(0x1b, 0x100, b"")];
-        streams.extend((0..self.sounds).map(|sound| (0x0f, 0x101 + sound as u16, &b"\x0a\x04chi\0"[..])));
+        let aac = if self.latm.is_some() { 0x11 } else { 0x0f };
+        streams.extend((0..self.sounds).map(|sound| (aac, 0x101 + sound as u16, &b"\x0a\x04chi\0"[..])));
         streams.extend(self.ac3.then_some((0x81, 0x110, &b"\x0a\x04eng\0"[..])));
         let tables =
             [packets(0, &of_programs(&[0x1000])), packets(0x1000, &of_streams(b"", &streams))].concat();
@@ -496,6 +508,13 @@ async fn leads_from_every_moment_to_the_end() {
         ..Recipe::default()
     };
     check(uneven, "uneven").await;
+    let latm = Recipe {
+        sounds: 2,
+        latm: Some(|number| (number % 20 == 5).then_some(STEREO)),
+        begins: (1 << 33) - 10 * 90_000,
+        ..Recipe::default()
+    };
+    check(latm, "in LATM").await;
 }
 
 /// Android's player knows no AC-3 in a Matroska. It gets samples, if it takes those.
@@ -882,7 +901,8 @@ async fn goes_over_the_network_to_where_it_is_sent() {
 async fn speakers_are_told_at_the_beginning() {
     let films = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kadro-aac/tests/films");
     let setup = [0x11, 0x80, 0x04, 0xc8, 0x00, 0x00, 0x00, 0x10, 0x00];
-    for (name, channels, comes) in [("languages.ts", 2, true), ("sides.ts", 6, false)] {
+    for (name, channels, comes) in [("languages.ts", 2, true), ("sides.ts", 6, false), ("latm.ts", 6, false)]
+    {
         let place = Place::File(Arc::new(File::open(films.join(name)).unwrap()));
         let film = Arc::new(Remux::open(place, CAN).await.unwrap().unwrap());
         assert_eq!(film.sounds().collect::<Vec<_>>(), [("AAC", comes)]);
@@ -895,6 +915,40 @@ async fn speakers_are_told_at_the_beginning() {
         assert_eq!(head.windows(told.len()).any(|part| part == told), comes, "{name}: {head:02x?}");
         let frames = blocks(&mut player, first).await.iter().filter(|block| block.0 == 2).count();
         assert!(if comes { (225..=236).contains(&frames) } else { frames == 0 }, "{name}: {frames}");
+    }
+}
+
+/// Six speakers in a list keep Android's player from opening a film at all: it gets samples.
+/// Each speaker has a tone, a tenth as loud as can be.
+#[tokio::test]
+async fn decodes_what_lists_its_speakers() {
+    let films = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kadro-aac/tests/films");
+    for name in ["sides.ts", "latm.ts"] {
+        let place = Place::File(Arc::new(File::open(films.join(name)).unwrap()));
+        let film = Remux::open(place, Can { samples: true, ..CAN }).await.unwrap().map(Arc::new).unwrap();
+        assert!(film.decodes(0), "{name}");
+        let mut player = player(&film, Role::Player);
+        let cues = cues(&mut player).await;
+        for (moment, pos) in [cues[0], cues[8]] {
+            let found = blocks(&mut player, pos).await;
+            let samples: Vec<_> =
+                found.iter().filter(|block| block.0 == 2).flat_map(|block| &block.3).collect();
+            let samples: Vec<_> =
+                samples.as_chunks().0.iter().map(|[low, high]| i16::from_le_bytes([**low, **high])).collect();
+            let seconds = samples.len() as f64 / 6.0 / RATE as f64;
+            assert!((seconds - (5.0 - moment as f64 / 1000.0)).abs() < 0.1, "{name}, {moment}: {seconds} s");
+            // As the players know them: the two in front, the one in the middle, the low one, and the sides.
+            for (channel, hz) in [400.0, 500.0, 600.0, 60.0, 1000.0, 1100.0].into_iter().enumerate() {
+                let second = samples.iter().skip(channel).step_by(6).skip(4800).take(RATE as usize);
+                let turn = std::f64::consts::TAU * hz / RATE as f64;
+                let (sin, cos) = second.zip(0..).fold((0.0, 0.0), |(sin, cos), (sample, at)| {
+                    let (sample, at) = (f64::from(*sample) / 32768.0, f64::from(at) * turn);
+                    (sin + sample * at.sin(), cos + sample * at.cos())
+                });
+                let loud = sin.hypot(cos) * 2.0 / RATE as f64;
+                assert!((0.09..0.11).contains(&loud), "{name}, {moment}: {hz} Hz at {loud}");
+            }
+        }
     }
 }
 
