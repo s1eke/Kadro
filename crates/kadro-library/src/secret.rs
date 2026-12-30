@@ -24,10 +24,7 @@ fn store() -> Result<&'static Arc<CredentialStore>, String> {
     let opened = windows_native_keyring_store::Store::new();
     #[cfg(target_os = "android")]
     let opened = android_native_keyring_store::Store::new();
-    #[cfg(all(
-        unix,
-        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
-    ))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
     let opened = zbus_secret_service_keyring_store::Store::new();
     let opened = opened.map_err(|error| error.to_string())?;
     Ok(STORE.get_or_init(|| opened))

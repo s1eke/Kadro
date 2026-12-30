@@ -128,10 +128,7 @@ async fn told(src: String) -> kadro_gst::Facts {
 #[cfg(target_os = "linux")]
 pub async fn lacks(src: String) -> Lacks {
     let told = told(src).await;
-    Lacks {
-        picture: told.unseen,
-        sound: told.unheard,
-    }
+    Lacks { picture: told.unseen, sound: told.unheard }
 }
 
 /// The facts about what a `Video` plays from `src`.
@@ -257,12 +254,7 @@ impl Facts {
             channels: whole(&channels),
             sample_rate: whole(&samples),
         });
-        Facts {
-            size: None,
-            frame_rate: number(&frame_rate).filter(|rate| *rate > 0.0),
-            picture,
-            sound,
-        }
+        Facts { size: None, frame_rate: number(&frame_rate).filter(|rate| *rate > 0.0), picture, sound }
     }
 }
 
@@ -309,7 +301,11 @@ impl Lacks {
     /// What Windows leaves out of a film. `plays` has whether its player got a picture
     /// and a sound out of it, and is `None` when that failed: then it is for the format
     /// this device does not decode.
-    pub fn on_windows(contents: &Contents, plays: Option<(bool, bool)>, decodes: impl Fn(&str) -> bool) -> Self {
+    pub fn on_windows(
+        contents: &Contents,
+        plays: Option<(bool, bool)>,
+        decodes: impl Fn(&str) -> bool,
+    ) -> Self {
         let (seen, heard) = plays.unzip();
         let picture = tracks::picture(&contents.tracks).and_then(|(track, picture)| {
             // Windows' decoder knows eight bits only.
@@ -397,8 +393,18 @@ mod tests {
     }
 
     const HEVC: [&str; 12] = [
-        "video/hevc", "4096", "3840", "2160", "24", "6", "audio/eac3", "6", "48000", "c2.qti.hevc.decoder",
-        "true", "c2.dolby.eac3.decoder",
+        "video/hevc",
+        "4096",
+        "3840",
+        "2160",
+        "24",
+        "6",
+        "audio/eac3",
+        "6",
+        "48000",
+        "c2.qti.hevc.decoder",
+        "true",
+        "c2.dolby.eac3.decoder",
     ];
 
     fn contents(picture: Option<(&str, u32)>, sound: Option<&str>) -> Contents {
@@ -409,20 +415,11 @@ mod tests {
             kind,
         };
         let picture = picture.map(|(format, bits)| {
-            let picture = tracks::Picture {
-                width: 1920,
-                height: 1080,
-                bits: Some(bits),
-                transfer: Some(16),
-            };
+            let picture = tracks::Picture { width: 1920, height: 1080, bits: Some(bits), transfer: Some(16) };
             track(format, tracks::Kind::Picture(picture))
         });
         let sound = sound.map(|format| {
-            let sound = tracks::Sound {
-                channels: 6,
-                sample_rate: 48_000,
-                packet: None,
-            };
+            let sound = tracks::Sound { channels: 6, sample_rate: 48_000, packet: None };
             track(format, tracks::Kind::Sound(sound))
         });
         let mut contents = Contents::default();

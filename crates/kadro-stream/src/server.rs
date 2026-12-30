@@ -71,10 +71,7 @@ impl Server {
     pub async fn start() -> io::Result<Self> {
         let shared = Arc::<Shared>::default();
         let listening = Listening::start(shared.clone(), 0).await?;
-        Ok(Server {
-            shared,
-            listening: Mutex::new(listening),
-        })
+        Ok(Server { shared, listening: Mutex::new(listening) })
     }
 
     /// Listens again, on the same port, if the system took the socket away:
@@ -112,31 +109,15 @@ impl Server {
     }
 
     /// Gives a file an address that can only be read from the start.
-    pub fn serve_sequential(
-        &self,
-        file: Arc<dyn RemoteFile>,
-        info: &FileInfo,
-        name: &str,
-    ) -> Address {
+    pub fn serve_sequential(&self, file: Arc<dyn RemoteFile>, info: &FileInfo, name: &str) -> Address {
         let kind = content_type(name, info);
         self.add(Stream::Sequential(file, kind), name)
     }
 
     fn add(&self, stream: Stream, name: &str) -> Address {
-        let token: String = crate::random::<16>()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        self.shared
-            .streams
-            .lock()
-            .unwrap()
-            .insert(token.clone(), stream);
-        let url = format!(
-            "http://127.0.0.1:{}/{token}/{}",
-            self.port(),
-            utf8_percent_encode(name, NAME)
-        );
+        let token: String = crate::random::<16>().iter().map(|byte| format!("{byte:02x}")).collect();
+        self.shared.streams.lock().unwrap().insert(token.clone(), stream);
+        let url = format!("http://127.0.0.1:{}/{token}/{}", self.port(), utf8_percent_encode(name, NAME));
         Address { token, url }
     }
 
@@ -203,9 +184,7 @@ impl Listening {
 fn fleeting(error: &io::Error) -> bool {
     matches!(
         error.kind(),
-        io::ErrorKind::ConnectionAborted
-            | io::ErrorKind::ConnectionReset
-            | io::ErrorKind::Interrupted
+        io::ErrorKind::ConnectionAborted | io::ErrorKind::ConnectionReset | io::ErrorKind::Interrupted
     )
 }
 
@@ -221,10 +200,7 @@ async fn connection(socket: tokio::net::TcpStream, shared: Arc<Shared>) {
         .await;
 }
 
-fn respond(
-    shared: &Shared,
-    request: &Request<Incoming>,
-) -> impl Future<Output = Response<Body>> + use<> {
+fn respond(shared: &Shared, request: &Request<Incoming>) -> impl Future<Output = Response<Body>> + use<> {
     let stream = find(shared, request.uri().path());
     let method = request.method().clone();
     let range = request.headers().get(header::RANGE).cloned();
@@ -291,10 +267,7 @@ fn part(
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, kind);
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    headers.insert(
-        header::CONTENT_LENGTH,
-        HeaderValue::from(range.end - range.start),
-    );
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(range.end - range.start));
     if code == StatusCode::PARTIAL_CONTENT {
         let range = format!("bytes {}-{}/{size}", range.start, range.end - 1);
         headers.insert(header::CONTENT_RANGE, value(&range));
@@ -315,9 +288,7 @@ async fn whole(file: Arc<dyn RemoteFile>, kind: HeaderValue, head: bool) -> Resp
     let body = if head {
         Either::Left(Empty::new())
     } else {
-        let data = opened
-            .body
-            .map(|data| data.map(Frame::data).map_err(io::Error::other));
+        let data = opened.body.map(|data| data.map(Frame::data).map_err(io::Error::other));
         Either::Right(StreamBody::new(data.boxed()))
     };
     let mut response = Response::new(body);
@@ -426,10 +397,7 @@ mod tests {
     #[test]
     fn names_the_type_by_extension_first() {
         let told = |name: &str, kind: &str| {
-            let info = FileInfo {
-                content_type: Some(kind.into()),
-                ..FileInfo::default()
-            };
+            let info = FileInfo { content_type: Some(kind.into()), ..FileInfo::default() };
             content_type(name, &info).to_str().unwrap().to_owned()
         };
         assert_eq!(told("a.MKV", "application/octet-stream"), "video/x-matroska");

@@ -35,9 +35,7 @@ pub(crate) fn offer_textures(upload: &gst::Element) {
     };
     let answered = gst::PadProbeType::QUERY_DOWNSTREAM | gst::PadProbeType::PULL;
     pad.add_probe(answered, |_, info| {
-        if let Some(gst::QueryViewMut::Allocation(answer)) =
-            info.query_mut().map(gst::QueryRef::view_mut)
-        {
+        if let Some(gst::QueryViewMut::Allocation(answer)) = info.query_mut().map(gst::QueryRef::view_mut) {
             let others: Vec<u32> = (0..)
                 .zip(answer.allocation_pools())
                 .filter(|(_, (pool, ..))| {
@@ -57,9 +55,8 @@ mod imp {
     use std::sync::{LazyLock, Mutex};
 
     use gst_gl::{
-        GLContext, GLMemory, GLSLProfile, GLSLStage, GLSLVersion, GLShader,
-        GLVideoFrameRef, gst_base::subclass::BaseTransformMode, subclass::GLFilterMode,
-        subclass::prelude::*,
+        GLContext, GLMemory, GLSLProfile, GLSLStage, GLSLVersion, GLShader, GLVideoFrameRef,
+        gst_base::subclass::BaseTransformMode, subclass::GLFilterMode, subclass::prelude::*,
     };
     use gst_video::{VideoColorRange, VideoFormat, VideoInfo};
 
@@ -150,8 +147,7 @@ mod imp {
                 [("sink", gst::PadDirection::Sink), ("src", gst::PadDirection::Src)]
                     .map(|(name, direction)| {
                         let always = gst::PadPresence::Always;
-                        gst::PadTemplate::new(name, direction, always, &textures)
-                            .expect("a pad template")
+                        gst::PadTemplate::new(name, direction, always, &textures).expect("a pad template")
                     })
                     .into()
             });
@@ -195,14 +191,10 @@ mod imp {
         const MODE: GLFilterMode = GLFilterMode::Buffer;
         const ADD_RGBA_PAD_TEMPLATES: bool = false;
 
-        fn set_caps(
-            &self,
-            input: &gst::Caps,
-            output: &gst::Caps,
-        ) -> Result<(), gst::LoggableError> {
-            let external = input.structure(0).is_some_and(|picture| {
-                picture.get::<&str>("texture-target") == Ok("external-oes")
-            });
+        fn set_caps(&self, input: &gst::Caps, output: &gst::Caps) -> Result<(), gst::LoggableError> {
+            let external = input
+                .structure(0)
+                .is_some_and(|picture| picture.get::<&str>("texture-target") == Ok("external-oes"));
             let film = Tone::of(input).filter(|_| input != output).map(|tone| {
                 Ok::<_, glib::BoolError>(Film {
                     tone,
@@ -216,11 +208,7 @@ mod imp {
             GLFilterImplExt::parent_set_caps(self, input, output)
         }
 
-        fn filter(
-            &self,
-            input: &gst::Buffer,
-            output: &gst::Buffer,
-        ) -> Result<(), gst::LoggableError> {
+        fn filter(&self, input: &gst::Buffer, output: &gst::Buffer) -> Result<(), gst::LoggableError> {
             let mut film = self.film.lock().unwrap();
             let film = film.as_mut().ok_or_else(|| failure("no caps were set"))?;
             self.draw(film, input, output)
@@ -240,9 +228,8 @@ mod imp {
             let written = unsafe { gst::BufferRef::from_mut_ptr(output.as_ptr().cast_mut()) };
             let _written = GLVideoFrameRef::from_buffer_ref_writable(written, &film.output)?;
 
-            let planes = (0..input.n_memory())
-                .map(|index| plane(input, index))
-                .collect::<Result<Vec<_>, _>>()?;
+            let planes =
+                (0..input.n_memory()).map(|index| plane(input, index)).collect::<Result<Vec<_>, _>>()?;
             let target = plane(output, 0)?;
             if film.gl.is_none() {
                 film.gl = Some(Program::new(planes[0].context(), film)?);
@@ -332,20 +319,14 @@ mod imp {
         caps.iter_with_features()
             .map(|(picture, features)| {
                 let mut picture = picture.to_owned();
-                let one = gst::Caps::builder_full_with_any_features()
-                    .structure(picture.clone())
-                    .build();
+                let one = gst::Caps::builder_full_with_any_features().structure(picture.clone()).build();
                 let readable = picture.get::<&str>("format").is_ok_and(|format| {
                     format == "RGBA"
                         || PLANAR.iter().any(|own| own.to_str() == format)
                             && picture.get::<&str>("texture-target") != Ok("external-oes")
                 });
                 if readable && features.contains("memory:GLMemory") && Tone::of(&one).is_some() {
-                    picture.remove_fields([
-                        "chroma-site",
-                        "content-light-level",
-                        "mastering-display-info",
-                    ]);
+                    picture.remove_fields(["chroma-site", "content-light-level", "mastering-display-info"]);
                     picture.set("format", "RGBA");
                     picture.set("colorimetry", "sRGB");
                     picture.set("texture-target", "2D");
@@ -395,20 +376,13 @@ mod imp {
     fn colours_of(picture: &VideoInfo) -> [f32; 4] {
         let (kr, kb) = picture.colorimetry().matrix().kr_kb().unwrap_or((0.2627, 0.0593));
         let kg = 1.0 - kr - kb;
-        [
-            2.0 * (1.0 - kr),
-            -2.0 * kb * (1.0 - kb) / kg,
-            -2.0 * kr * (1.0 - kr) / kg,
-            2.0 * (1.0 - kb),
-        ]
-        .map(|part| part as f32)
+        [2.0 * (1.0 - kr), -2.0 * kb * (1.0 - kb) / kg, -2.0 * kr * (1.0 - kr) / kg, 2.0 * (1.0 - kb)]
+            .map(|part| part as f32)
     }
 
     fn plane(buffer: &gst::BufferRef, index: usize) -> Result<GLMemory, gst::LoggableError> {
         let memory = buffer.memory(index).ok_or_else(|| failure("a plane is missing"))?;
-        memory
-            .downcast_memory::<GLMemory>()
-            .map_err(|_| failure("a plane is not on the graphics card"))
+        memory.downcast_memory::<GLMemory>().map_err(|_| failure("a plane is not on the graphics card"))
     }
 
     fn failure(why: impl std::fmt::Display) -> gst::LoggableError {
@@ -532,13 +506,8 @@ mod tests {
         let filter = ToneFilter::new();
         source.push_buffer(gst::Buffer::from_slice(picture)).unwrap();
         source.end_of_stream().unwrap();
-        let chain = [
-            source.upcast_ref(),
-            &upload,
-            filter.upcast_ref(),
-            &make("gldownload"),
-            sink.upcast_ref(),
-        ];
+        let chain =
+            [source.upcast_ref(), &upload, filter.upcast_ref(), &make("gldownload"), sink.upcast_ref()];
         let _running = run(api, &chain).unwrap_or_else(|why| panic!("{caps}: {why}"));
         let sample = sink.pull_sample().unwrap();
         let caps = sample.caps().unwrap().to_owned();

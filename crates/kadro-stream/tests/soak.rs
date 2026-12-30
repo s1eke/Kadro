@@ -14,9 +14,7 @@ use std::{
 };
 
 use kadro_origin::{Conditions, Files, Origin, is_made};
-use kadro_stream::{
-    Access, Config, Disk, Http, HttpFile, Opening, Pace, Role, Session, plan::BLOCK,
-};
+use kadro_stream::{Access, Config, Disk, Http, HttpFile, Opening, Pace, Role, Session, plan::BLOCK};
 
 const MIB: u64 = 1024 * 1024;
 const SIZE: u64 = 3000 * MIB;
@@ -69,10 +67,7 @@ async fn watch(name: &str, line: Conditions, disk: bool, seed: u64) -> Seen {
     let file = HttpFile::new(Http::new().unwrap(), url, Access::default()).unwrap();
     let folder = tempfile::tempdir().unwrap();
     let kept = disk.then(|| Arc::new(Disk::open(folder.path(), 8000 * MIB).unwrap()));
-    let config = Config {
-        memory: 48 * MIB,
-        ..Config::default()
-    };
+    let config = Config { memory: 48 * MIB, ..Config::default() };
     let session = match Session::open(Arc::new(file), kept, config).await {
         Ok(Opening::Seekable(session)) => session,
         _ => panic!("it opens"),
@@ -185,21 +180,14 @@ async fn a_good_line_and_no_disk() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_limits_every_connection() {
-    let slow = Conditions {
-        per_connection: Some(3 * MIB),
-        delay: Duration::from_millis(120),
-        ..line()
-    };
+    let slow = Conditions { per_connection: Some(3 * MIB), delay: Duration::from_millis(120), ..line() };
     let seen = watch("limits", slow, true, 13).await;
     assert!(Seen::longest(&seen.after_seeks) < Duration::from_secs(6), "{seen:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn connections_that_break() {
-    let breaks = Conditions {
-        break_off: Some((3, 300_000)),
-        ..line()
-    };
+    let breaks = Conditions { break_off: Some((3, 300_000)), ..line() };
     let seen = watch("breaks", breaks, true, 14).await;
     assert!(Seen::longest(&seen.after_seeks) < Duration::from_secs(8), "{seen:?}");
     assert!(Seen::longest(&seen.stalls) < Duration::from_secs(6), "{seen:?}");
@@ -207,10 +195,7 @@ async fn connections_that_break() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn connections_that_go_quiet() {
-    let quiet = Conditions {
-        go_quiet: Some((5, 200_000)),
-        ..line()
-    };
+    let quiet = Conditions { go_quiet: Some((5, 200_000)), ..line() };
     let seen = watch("quiet", quiet, true, 15).await;
     assert!(Seen::longest(&seen.after_seeks) < Duration::from_secs(12), "{seen:?}");
     assert!(Seen::longest(&seen.stalls) < Duration::from_secs(10), "{seen:?}");
@@ -218,20 +203,14 @@ async fn connections_that_go_quiet() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_takes_two_requests_at_once() {
-    let few = Conditions {
-        most_requests: Some(2),
-        ..line()
-    };
+    let few = Conditions { most_requests: Some(2), ..line() };
     let seen = watch("few", few, true, 16).await;
     assert!(Seen::longest(&seen.after_seeks) < Duration::from_secs(8), "{seen:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn links_that_run_out() {
-    let moving = Conditions {
-        redirect: Some(5),
-        ..line()
-    };
+    let moving = Conditions { redirect: Some(5), ..line() };
     let seen = watch("moving", moving, true, 17).await;
     assert!(Seen::longest(&seen.after_seeks) < Duration::from_secs(6), "{seen:?}");
 }

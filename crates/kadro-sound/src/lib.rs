@@ -65,9 +65,14 @@ pub enum Format {
     /// Opus, with the `OpusHead` its file has.
     Opus(Vec<u8>),
     /// Vorbis, with the first and the third of the packets its file begins with.
-    Vorbis { head: Vec<u8>, setup: Vec<u8> },
+    Vorbis {
+        head: Vec<u8>,
+        setup: Vec<u8>,
+    },
     /// FLAC, with so many samples a second. Its packets are whole frames.
-    Flac { rate: u32 },
+    Flac {
+        rate: u32,
+    },
     /// Samples as they are.
     Pcm(Pcm),
 }
@@ -130,7 +135,9 @@ impl Sound {
                 FRONT_CENTER => (HALF, HALF),
                 LOW => (0.0, 0.0),
                 BACK_LEFT | SIDE_LEFT | FRONT_LEFT_OF_CENTER | TOP_FRONT_LEFT | TOP_BACK_LEFT => (HALF, 0.0),
-                BACK_RIGHT | SIDE_RIGHT | FRONT_RIGHT_OF_CENTER | TOP_FRONT_RIGHT | TOP_BACK_RIGHT => (0.0, HALF),
+                BACK_RIGHT | SIDE_RIGHT | FRONT_RIGHT_OF_CENTER | TOP_FRONT_RIGHT | TOP_BACK_RIGHT => {
+                    (0.0, HALF)
+                }
                 _ => (HALF * HALF, HALF * HALF),
             })
             .collect();

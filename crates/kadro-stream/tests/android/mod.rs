@@ -54,14 +54,7 @@ pub struct Film {
 impl Film {
     /// Played as it is meant to be.
     pub fn new(bitrate: u64) -> Self {
-        Film {
-            bitrate,
-            rate: 1.0,
-            begins_at: 0,
-            sound_at: None,
-            packet: 21,
-            apart: None,
-        }
+        Film { bitrate, rate: 1.0, begins_at: 0, sound_at: None, packet: 21, apart: None }
     }
 
     pub fn pace(&self) -> Pace {
@@ -123,14 +116,9 @@ impl App {
         match self {
             App::Session(session) if begins => session.set_pace(film.pace()),
             App::Session(session) => session.is_at(film.picture((time * 1000.0) as u64)),
-            App::Streams(streams, id) => streams.playing(
-                *id,
-                Playing {
-                    time,
-                    rate: film.rate,
-                    duration: 0.0,
-                },
-            ),
+            App::Streams(streams, id) => {
+                streams.playing(*id, Playing { time, rate: film.rate, duration: 0.0 })
+            }
         }
     }
 }
@@ -174,11 +162,7 @@ impl Player {
         let start = self.film.picture(self.film.keyframe(moment));
         let range = |film: f64| start..place + (self.film.bitrate as f64 * film) as u64;
         let needed = start..range(film).end + PART;
-        let goal = Goal {
-            ranges: vec![needed],
-            place,
-            pause: pause || start < place,
-        };
+        let goal = Goal { ranges: vec![needed], place, pause: pause || start < place };
         match &self.app {
             App::Session(session) => session.go(range(2.0), Some(goal)),
             App::Streams(streams, id) => streams.go(*id, time, self.film.rate),
@@ -241,10 +225,7 @@ impl Player {
         sleep(BEGINS).await;
         // The app knows how it is played by now.
         self.app.hears(&self.film, time, true);
-        let mut done = Played {
-            begun: asked.elapsed(),
-            ..Played::default()
-        };
+        let mut done = Played { begun: asked.elapsed(), ..Played::default() };
         let (begun, mut time) = (Instant::now(), start as f64);
         let (mut before, mut paused) = (begun, None);
         let mut told = begun;

@@ -110,7 +110,8 @@ impl Table {
             return whole;
         }
         // It says how much there still is of the one before.
-        let Some((rest, data)) = data.split_first().and_then(|(rest, data)| data.split_at_checked(usize::from(*rest)))
+        let Some((rest, data)) =
+            data.split_first().and_then(|(rest, data)| data.split_at_checked(usize::from(*rest)))
         else {
             self.0.clear();
             return whole;
@@ -279,9 +280,10 @@ pub mod tests {
 
     /// The table that names those of the programs, as it stands in packets.
     pub fn of_programs(programs: &[u16]) -> Vec<u8> {
-        let entries = programs.iter().zip(1u16..).flat_map(|(stream, number)| {
-            [number.to_be_bytes(), (0xe000 | stream).to_be_bytes()].concat()
-        });
+        let entries = programs
+            .iter()
+            .zip(1u16..)
+            .flat_map(|(stream, number)| [number.to_be_bytes(), (0xe000 | stream).to_be_bytes()].concat());
         [vec![0], table(0, &entries.collect::<Vec<_>>())].concat()
     }
 
@@ -321,7 +323,8 @@ pub mod tests {
         let found = tables.take(true, &streams);
         assert!(programs(&found[0]).is_empty());
         let listed = program(&found[0]).unwrap();
-        let short: Vec<_> = listed.iter().map(|one| (one.stream, one.coding.name(), one.language.as_deref())).collect();
+        let short: Vec<_> =
+            listed.iter().map(|one| (one.stream, one.coding.name(), one.language.as_deref())).collect();
         assert_eq!(
             short,
             [
@@ -333,7 +336,8 @@ pub mod tests {
             ]
         );
         // The same number means something else on a Blu-ray.
-        let found = tables.take(true, &of_streams(b"\x05\x04HDMV", &[(0x82, 0x1100, b""), (0x90, 0x1200, b"")]));
+        let found =
+            tables.take(true, &of_streams(b"\x05\x04HDMV", &[(0x82, 0x1100, b""), (0x90, 0x1200, b"")]));
         let listed = program(&found[0]).unwrap();
         assert_eq!(listed.iter().map(|one| one.coding).collect::<Vec<_>>(), [Coding::Dts, Coding::Pgs]);
     }

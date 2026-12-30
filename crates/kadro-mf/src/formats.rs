@@ -8,10 +8,7 @@ use std::{
 };
 
 use windows::{
-    Win32::{
-        Media::MediaFoundation::*,
-        System::Com::CoTaskMemFree,
-    },
+    Win32::{Media::MediaFoundation::*, System::Com::CoTaskMemFree},
     core::GUID,
 };
 

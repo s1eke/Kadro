@@ -55,10 +55,7 @@ pub(super) fn parse(text: &str) -> Vec<Track> {
         writer.push(rest);
         Cue::new(*start, end, writer.finish())
     });
-    vec![Track {
-        language: None,
-        cues: cues.collect(),
-    }]
+    vec![Track { language: None, cues: cues.collect() }]
 }
 
 #[cfg(test)]

@@ -67,12 +67,7 @@ pub(crate) enum Keyframes {
     /// A player of this file asks for one of `count` moments, `every` so many
     /// seconds, and starts from the keyframe before that. Here are those that
     /// were looked for. The others are about so many seconds `apart`.
-    Found {
-        every: f64,
-        count: u64,
-        starts: HashMap<u64, Point>,
-        apart: f64,
-    },
+    Found { every: f64, count: u64, starts: HashMap<u64, Point>, apart: f64 },
 }
 
 /// A keyframe.
@@ -159,9 +154,7 @@ impl Index {
         let mut points: Vec<Point> = Vec::with_capacity(found.len());
         for point in found {
             // What goes backwards, or lies outside, is not to be relied on.
-            let rises = points
-                .last()
-                .is_none_or(|last| point.time > last.time && point.pos > last.pos);
+            let rises = points.last().is_none_or(|last| point.time > last.time && point.pos > last.pos);
             if rises && point.pos < size && point.time >= 0.0 && point.time <= duration {
                 points.push(point);
             }
@@ -177,14 +170,14 @@ impl Index {
 
     /// The index of a file that has none, as far as somebody looked into it.
     /// `points` are any moments, at least one.
-    pub(crate) fn found(duration: f64, size: u64, points: Vec<Point>, keyframes: Keyframes, behind: f64) -> Self {
-        Index {
-            duration,
-            size,
-            points,
-            keyframes,
-            behind,
-        }
+    pub(crate) fn found(
+        duration: f64,
+        size: u64,
+        points: Vec<Point>,
+        keyframes: Keyframes,
+        behind: f64,
+    ) -> Self {
+        Index { duration, size, points, keyframes, behind }
     }
 
     /// The index of a file about which only its length is known: every second
@@ -226,9 +219,9 @@ impl Index {
     fn start(&self, time: f64) -> Option<Point> {
         match &self.keyframes {
             Keyframes::All => None,
-            Keyframes::Found {
-                every, count, starts, ..
-            } => starts.get(&((time / every) as u64).min(count - 1)).copied(),
+            Keyframes::Found { every, count, starts, .. } => {
+                starts.get(&((time / every) as u64).min(count - 1)).copied()
+            }
         }
     }
 
@@ -250,10 +243,7 @@ impl Index {
             return self.start(time).unwrap_or_else(|| {
                 // It is as far before that as not, see `Remux::looks_from`.
                 let time = (time.min(self.duration) - apart / 2.0).max(0.0);
-                Point {
-                    time,
-                    pos: self.place_of(time),
-                }
+                Point { time, pos: self.place_of(time) }
             });
         }
         let after = self.points.partition_point(|point| point.time <= time);
@@ -262,10 +252,7 @@ impl Index {
             return point;
         }
         let share = (time / self.duration).clamp(0.0, 1.0);
-        Point {
-            time,
-            pos: (self.size as f64 * share) as u64,
-        }
+        Point { time, pos: (self.size as f64 * share) as u64 }
     }
 
     /// The keyframe nearest to `time`, before or after it.
@@ -285,10 +272,7 @@ impl Index {
         let Some(before) = after.checked_sub(1).map(|i| self.points[i]) else {
             return 0.0;
         };
-        let next = self.points.get(after).copied().unwrap_or(Point {
-            time: self.duration,
-            pos: self.size,
-        });
+        let next = self.points.get(after).copied().unwrap_or(Point { time: self.duration, pos: self.size });
         let span = next.pos.saturating_sub(before.pos).max(1) as f64;
         let share = ((pos - before.pos) as f64 / span).clamp(0.0, 1.0);
         before.time + (next.time - before.time) * share
@@ -299,10 +283,7 @@ impl Index {
     fn place_of(&self, time: f64) -> u64 {
         let after = self.points.partition_point(|point| point.time <= time);
         let before = self.points[after.saturating_sub(1)];
-        let next = self.points.get(after).copied().unwrap_or(Point {
-            time: self.duration,
-            pos: self.size,
-        });
+        let next = self.points.get(after).copied().unwrap_or(Point { time: self.duration, pos: self.size });
         let share = (time - before.time) / (next.time - before.time).max(1e-3);
         let span = next.pos.saturating_sub(before.pos) as f64;
         before.pos + (span * share.clamp(0.0, 1.0)) as u64
@@ -545,7 +526,9 @@ mod tests {
     #[test]
     fn finds_the_nearest_keyframe() {
         let index = index();
-        for (time, nearest) in [(0.0, 0.0), (4.0, 0.0), (6.0, 10.0), (10.0, 10.0), (14.0, 10.0), (16.0, 20.0), (99.0, 60.0)] {
+        for (time, nearest) in
+            [(0.0, 0.0), (4.0, 0.0), (6.0, 10.0), (10.0, 10.0), (14.0, 10.0), (16.0, 20.0), (99.0, 60.0)]
+        {
             assert_eq!(index.nearest(time).time, nearest, "to {time}");
         }
         assert_eq!(Index::even(100.0, 1000).nearest(50.0).time, 50.0);

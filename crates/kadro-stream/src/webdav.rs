@@ -12,10 +12,7 @@ use quick_xml::{
 use reqwest::{Method, header};
 use url::Url;
 
-use crate::{
-    Access, Error, Http, HttpFile, Result, parse_address,
-    http::split_login,
-};
+use crate::{Access, Error, Http, HttpFile, Result, http::split_login, parse_address};
 
 /// What to ask about each file.
 const PROPERTIES: &str = r#"<?xml version="1.0" encoding="utf-8"?>
@@ -95,9 +92,7 @@ impl Dav {
             (header::HeaderName::from_static("depth"), "1".to_owned()),
             (header::CONTENT_TYPE, "application/xml".to_owned()),
         ];
-        let sent = self
-            .http
-            .send(&self.access, method, &url, &headers, Some(PROPERTIES));
+        let sent = self.http.send(&self.access, method, &url, &headers, Some(PROPERTIES));
         let mut answer = sent.await?;
         match answer.head().status().as_u16() {
             207 => {}
@@ -233,11 +228,7 @@ fn path_of(href: &str) -> String {
 fn children(entries: Vec<Entry>, asked: &str) -> Vec<Entry> {
     let decoded = |path: &str| percent_decode_str(path).decode_utf8_lossy().into_owned();
     let bare = |path: &str| decoded(path).trim_end_matches('/').to_owned();
-    let own = entries
-        .iter()
-        .map(|entry| bare(&entry.path))
-        .min_by_key(String::len)
-        .unwrap_or_default();
+    let own = entries.iter().map(|entry| bare(&entry.path)).min_by_key(String::len).unwrap_or_default();
     let asked = asked.trim_end_matches('/');
     let mut children = Vec::new();
     for mut entry in entries {
@@ -299,12 +290,7 @@ mod tests {
                     false,
                     Some(1_234_567_890_123)
                 ),
-                (
-                    "第1季".into(),
-                    "/dav/%E7%94%B5%E5%BD%B1/%E7%AC%AC1%E5%AD%A3/".into(),
-                    true,
-                    None
-                ),
+                ("第1季".into(), "/dav/%E7%94%B5%E5%BD%B1/%E7%AC%AC1%E5%AD%A3/".into(), true, None),
             ]
         );
         let modified = parse(xml.as_bytes(), asked).unwrap()[0].modified;
@@ -317,10 +303,7 @@ mod tests {
 <response><href>http://10.0.0.2:5005/video/</href><propstat><prop><resourcetype><collection/></resourcetype></prop></propstat></response>
 <response><href>http://10.0.0.2:5005/video/a&amp;b&#39;s.mp4</href><propstat><prop><resourcetype/><getcontentlength>5</getcontentlength></prop></propstat></response>
 </multistatus>"#;
-        assert_eq!(
-            names(xml, "/video/"),
-            [("a&b's.mp4".into(), "/video/a&b's.mp4".into(), false, Some(5))]
-        );
+        assert_eq!(names(xml, "/video/"), [("a&b's.mp4".into(), "/video/a&b's.mp4".into(), false, Some(5))]);
     }
 
     #[test]
@@ -329,10 +312,7 @@ mod tests {
 <d:response><d:href>/remote.php/files/me/films/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>
 <d:response><d:href>/remote.php/files/me/films/a.mkv</d:href><d:propstat><d:prop><d:resourcetype/></d:prop></d:propstat></d:response>
 </d:multistatus>"#;
-        assert_eq!(
-            names(xml, "/cloud/films"),
-            [("a.mkv".into(), "/cloud/films/a.mkv".into(), false, None)]
-        );
+        assert_eq!(names(xml, "/cloud/films"), [("a.mkv".into(), "/cloud/films/a.mkv".into(), false, None)]);
     }
 
     #[test]
@@ -341,10 +321,7 @@ mod tests {
 <d:response><d:href>/v/</d:href></d:response>
 <d:response><d:href>/v/a.mkv</d:href><d:propstat><d:prop><x:getcontentlength>9</x:getcontentlength><x:collection/></d:prop></d:propstat></d:response>
 </d:multistatus>"#;
-        assert_eq!(
-            names(xml, "/v/"),
-            [("a.mkv".into(), "/v/a.mkv".into(), false, None)]
-        );
+        assert_eq!(names(xml, "/v/"), [("a.mkv".into(), "/v/a.mkv".into(), false, None)]);
         assert!(parse(b"<html><body>hello", "/").unwrap().is_empty());
         assert!(parse(b"<a></b>", "/").is_err());
     }

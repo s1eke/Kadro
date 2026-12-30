@@ -214,10 +214,8 @@ impl Drop for Retriever {
 
 /// Makes a JPEG of a `Bitmap`, which is of no use after that.
 pub fn jpeg_of(env: &mut JNIEnv, picture: &JObject, quality: i32) -> Jni<Vec<u8>> {
-    let (class, what) = (
-        "android/graphics/Bitmap$CompressFormat",
-        "Landroid/graphics/Bitmap$CompressFormat;",
-    );
+    let (class, what) =
+        ("android/graphics/Bitmap$CompressFormat", "Landroid/graphics/Bitmap$CompressFormat;");
     let format = env.get_static_field(class, "JPEG", what)?.l()?;
     let stream = env.new_object("java/io/ByteArrayOutputStream", "()V", &[])?;
     let what = "(Landroid/graphics/Bitmap$CompressFormat;ILjava/io/OutputStream;)Z";

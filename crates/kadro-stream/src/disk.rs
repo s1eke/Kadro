@@ -92,20 +92,14 @@ impl Disk {
             }
         }
         found.sort_by_key(|(_, _, written)| *written);
-        let mut state = State {
-            budget,
-            ..State::default()
-        };
+        let mut state = State { budget, ..State::default() };
         for (id, len, _) in found {
             state.clock += 1;
             state.used += len;
             let used = state.clock;
             state.parts.insert(id, Part { len, used });
         }
-        let disk = Disk {
-            root,
-            state: Mutex::new(state),
-        };
+        let disk = Disk { root, state: Mutex::new(state) };
         disk.make_room(0);
         Ok(disk)
     }
@@ -120,11 +114,7 @@ impl Disk {
     /// Reads a part. One that is gone, or not `len` long, is forgotten.
     pub fn read(&self, key: FileKey, number: u32, len: u64) -> io::Result<Vec<u8>> {
         let data = fs::read(self.path(key, number)).and_then(|data| {
-            if data.len() as u64 == len {
-                Ok(data)
-            } else {
-                Err(io::ErrorKind::UnexpectedEof.into())
-            }
+            if data.len() as u64 == len { Ok(data) } else { Err(io::ErrorKind::UnexpectedEof.into()) }
         });
         let mut state = self.state.lock().unwrap();
         match data {

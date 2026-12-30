@@ -70,7 +70,8 @@ fn a_film_lets_its_sound_be_chosen() {
     // This player was given no graphics card.
     assert!(!on_card(&src, 8));
     let told: Vec<_> = sounds.iter().map(|one| (one.codec.as_str(), one.channels, one.sample_rate)).collect();
-    let told_of = [("AC-3", 6, 48_000), ("FLAC", 6, 8000), ("PCM", 2, 8000), ("Vorbis", 6, 48_000), ("AAC", 2, 8000)];
+    let told_of =
+        [("AC-3", 6, 48_000), ("FLAC", 6, 8000), ("PCM", 2, 8000), ("Vorbis", 6, 48_000), ("AAC", 2, 8000)];
     assert_eq!(told, told_of.map(|(codec, channels, rate)| (codec, Some(channels), Some(rate))));
     let languages: Vec<_> = sounds.iter().map(|one| one.language.as_deref()).collect();
     assert_eq!(languages, [Some("en"), Some("ja"), None, Some("fr"), Some("zh")]);

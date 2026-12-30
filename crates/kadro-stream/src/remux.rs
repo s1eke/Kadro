@@ -152,10 +152,7 @@ impl Known {
     /// The marks before and after a moment. Outside of the film, they are the
     /// same.
     fn around(&self, time: i64) -> (Start, Start) {
-        let start = |(time, pos): (&i64, &u64)| Start {
-            time: *time,
-            pos: *pos,
-        };
+        let start = |(time, pos): (&i64, &u64)| Start { time: *time, pos: *pos };
         let before = self.marks.range(..=time).next_back().map(start);
         let after = self.marks.range(time + 1..).next().map(start);
         let one = before.or(after).expect("a film has a beginning");
@@ -191,21 +188,14 @@ impl Remux {
         let ways = length.div_ceil(every);
         // One ends when it is full, or lasted long enough.
         let clusters = length / LASTS as u64 + size / FULL as u64 + 16;
-        let entries: Vec<_> = (0..ways)
-            .map(|way| Entry {
-                time: way * every,
-                pos: way * clusters * ROOM,
-            })
-            .collect();
+        let entries: Vec<_> =
+            (0..ways).map(|way| Entry { time: way * every, pos: way * clusters * ROOM }).collect();
         let header = matroska::header(&film, &voices, &entries, ways * clusters * ROOM);
         let ms = |seconds: f64| (seconds * 1000.0) as i64;
         let marks = film.marks.iter().map(|point| (ms(point.time), point.pos));
         let known = Known {
             marks: marks.chain([(ms(film.duration), size)]).collect(),
-            starts: HashMap::from([(0, Start {
-                time: 0,
-                pos: film.marks[0].pos,
-            })]),
+            starts: HashMap::from([(0, Start { time: 0, pos: film.marks[0].pos })]),
             glimpses: HashMap::new(),
             apart: ms(film.apart),
             behind: ms(film.behind).min(BEHIND),
@@ -249,10 +239,7 @@ impl Remux {
         };
         Ok(Reader {
             film: self.clone(),
-            input: Input {
-                source: self.place.source(looks)?,
-                file,
-            },
+            input: Input { source: self.place.source(looks)?, file },
             role,
             ways: Vec::new(),
         })
@@ -298,10 +285,7 @@ impl Remux {
         if let Some(index) = &known.index {
             return index.clone();
         }
-        let point = |(time, pos): (&i64, &u64)| Point {
-            time: *time as f64 / 1000.0,
-            pos: *pos,
-        };
+        let point = |(time, pos): (&i64, &u64)| Point { time: *time as f64 / 1000.0, pos: *pos };
         let starts = known.starts.iter().map(|(way, start)| (*way, point((&start.time, &start.pos))));
         let keyframes = Keyframes::Found {
             every: self.every as f64 / 1000.0,
@@ -310,7 +294,8 @@ impl Remux {
             apart: known.apart as f64 / 1000.0,
         };
         let points = known.marks.iter().map(point).collect();
-        let index = Index::found(self.film.duration, self.size, points, keyframes, known.behind as f64 / 1000.0);
+        let index =
+            Index::found(self.film.duration, self.size, points, keyframes, known.behind as f64 / 1000.0);
         known.index.insert(Arc::new(index)).clone()
     }
 
@@ -418,7 +403,12 @@ impl Remux {
 
     /// Looks for pictures around `wanted` until those known before and after it
     /// are `enough`. Gives the one before.
-    async fn near(&self, source: &Source, wanted: i64, enough: impl Fn(Start, Start) -> bool) -> Result<Start> {
+    async fn near(
+        &self,
+        source: &Source,
+        wanted: i64,
+        enough: impl Fn(Start, Start) -> bool,
+    ) -> Result<Start> {
         let (mut low, mut high) = self.lock().around(wanted);
         let mut step = 0;
         while !enough(low, high) && high.pos.saturating_sub(low.pos) > 2 * PIECE {
@@ -435,10 +425,7 @@ impl Remux {
                     if found.time <= wanted {
                         low = found;
                     } else {
-                        high = Start {
-                            time: found.time,
-                            pos: guess,
-                        };
+                        high = Start { time: found.time, pos: guess };
                     }
                 }
                 // None begins from there on.
@@ -470,10 +457,7 @@ impl Remux {
                     return Ok(None);
                 }
                 if let Some(time) = Unit::new(&packet).and_then(|unit| unit.time()) {
-                    return Ok(Some(Start {
-                        time: self.time_of(time),
-                        pos: packet.pos,
-                    }));
+                    return Ok(Some(Start { time: self.time_of(time), pos: packet.pos }));
                 }
             }
         }
@@ -522,10 +506,7 @@ impl Remux {
                             // Every keyframe from here on is shown later still.
                             return Ok((found, unit.pos));
                         }
-                        self.met(Start {
-                            time: *time,
-                            pos: unit.pos,
-                        });
+                        self.met(Start { time: *time, pos: unit.pos });
                     }
                 } else if let Some((unit, _)) = &mut coming {
                     unit.take(&packet);
@@ -535,10 +516,7 @@ impl Remux {
                     continue;
                 };
                 if sort == Some(true) {
-                    let start = Start {
-                        time,
-                        pos: unit.pos,
-                    };
+                    let start = Start { time, pos: unit.pos };
                     if let Some(before) = found.replace(start) {
                         self.lock().apart = (time - before.time).max(100);
                     }
@@ -557,11 +535,9 @@ impl Remux {
         };
         let (cluster, offset) = (behind / ROOM, behind % ROOM);
         match cluster / self.clusters {
-            way if way < self.ways => Part::Cluster {
-                way,
-                number: (cluster % self.clusters) as usize,
-                offset: offset as usize,
-            },
+            way if way < self.ways => {
+                Part::Cluster { way, number: (cluster % self.clusters) as usize, offset: offset as usize }
+            }
             _ => Part::End,
         }
     }
@@ -569,11 +545,7 @@ impl Remux {
 
 enum Part {
     Header(usize),
-    Cluster {
-        way: u64,
-        number: usize,
-        offset: usize,
-    },
+    Cluster { way: u64, number: usize, offset: usize },
     End,
 }
 
@@ -709,7 +681,13 @@ struct Way {
 impl Way {
     /// What is in the cluster `number`, at least up to `until` if there is so
     /// much.
-    async fn made(&mut self, film: &Arc<Remux>, input: &mut Input, number: usize, until: usize) -> Result<&[u8]> {
+    async fn made(
+        &mut self,
+        film: &Arc<Remux>,
+        input: &mut Input,
+        number: usize,
+        until: usize,
+    ) -> Result<&[u8]> {
         // There is no room for more.
         let last = number as u64 + 1 >= self.clusters;
         // Where it begins shows when the one before is complete.
@@ -729,7 +707,13 @@ impl Way {
 
     /// Makes the cluster `number`, at least up to `until`. It is the last of
     /// those kept then.
-    async fn make(&mut self, film: &Arc<Remux>, input: &mut Input, number: usize, until: usize) -> Result<()> {
+    async fn make(
+        &mut self,
+        film: &Arc<Remux>,
+        input: &mut Input,
+        number: usize,
+        until: usize,
+    ) -> Result<()> {
         let one = match self.made.iter().position(|(made, _)| *made == number) {
             Some(at) => self.made.remove(at),
             None => {
@@ -738,7 +722,8 @@ impl Way {
             }
         };
         self.made.push(one);
-        let size = |made: &[(usize, Maker)]| made.iter().map(|(_, maker)| maker.cluster.data.len()).sum::<usize>();
+        let size =
+            |made: &[(usize, Maker)]| made.iter().map(|(_, maker)| maker.cluster.data.len()).sum::<usize>();
         while self.made.len() > 2 && size(&self.made) > KEPT {
             self.made.remove(0);
         }
@@ -932,12 +917,11 @@ impl Cluster {
         if time < self.from {
             return;
         }
-        film.met(Start {
-            time,
-            pos: unit.pos,
-        });
+        film.met(Start { time, pos: unit.pos });
         let (coding, data) = (film.film.coding, unit.data());
-        self.add(1, time, is_key(coding, data) == Some(true), data.len() * 2, |made| repack(coding, data, made));
+        self.add(1, time, is_key(coding, data) == Some(true), data.len() * 2, |made| {
+            repack(coding, data, made)
+        });
     }
 
     /// Adds the sound that came in, as far as its frames are complete.

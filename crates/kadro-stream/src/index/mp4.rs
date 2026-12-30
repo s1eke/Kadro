@@ -43,11 +43,7 @@ pub async fn read(source: &Source) -> Result<Option<Found>> {
                 let sidx = source.bytes(pos + header, len - header).await?;
                 if let Some((points, duration)) = segment_index(&sidx, pos + len) {
                     let known = segments.unwrap_or_default();
-                    return Ok(Some(Found {
-                        duration: Some(duration),
-                        points,
-                        ..known
-                    }));
+                    return Ok(Some(Found { duration: Some(duration), points, ..known }));
                 }
             }
             b"moof" => break,
@@ -103,9 +99,7 @@ fn boxes(data: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
 }
 
 fn find<'a>(data: &'a [u8], path: &[&[u8; 4]]) -> Option<&'a [u8]> {
-    path.iter().try_fold(data, |data, wanted| {
-        boxes(data).find(|(kind, _)| kind == *wanted).map(|b| b.1)
-    })
+    path.iter().try_fold(data, |data, wanted| boxes(data).find(|(kind, _)| kind == *wanted).map(|b| b.1))
 }
 
 fn movie(moov: &[u8]) -> Option<Found> {
@@ -130,11 +124,7 @@ fn movie(moov: &[u8]) -> Option<Found> {
     let named = |trak: &&[u8]| number_of(trak).is_none_or(|number| !chapters.contains(&number));
     let tracks = traks().filter(named).filter_map(|trak| describe(trak, scale)).collect();
     let Some(video) = video else {
-        return Some(Found {
-            duration,
-            tracks,
-            ..Found::default()
-        });
+        return Some(Found { duration, tracks, ..Found::default() });
     };
     let mut points = video.keyframes();
     // A film that was cut may begin in the middle of what is shown from one
@@ -147,13 +137,7 @@ fn movie(moov: &[u8]) -> Option<Found> {
     for track in &others {
         track.include(&mut points);
     }
-    Some(Found {
-        duration,
-        frame_rate: video.frame_rate(),
-        points,
-        tracks,
-        ..Found::default()
-    })
+    Some(Found { duration, frame_rate: video.frame_rate(), points, tracks, ..Found::default() })
 }
 
 /// What a track is for: `vide`, `soun`.
@@ -477,15 +461,12 @@ impl<'a> Track<'a> {
                 before.end = Some(time);
             }
             let len = self.sizes.get(number - 1).unwrap_or(0) as u32;
-            texts.push(Listed {
-                time,
-                end: None,
-                place: Place::Bytes { pos, len },
-            });
+            texts.push(Listed { time, end: None, place: Place::Bytes { pos, len } });
             texts.len() < MOST_TEXTS
         });
         // The end of the last is that of the track.
-        let length: u64 = self.durations.iter().map(|(count, each)| u64::from(*count) * u64::from(*each)).sum();
+        let length: u64 =
+            self.durations.iter().map(|(count, each)| u64::from(*count) * u64::from(*each)).sum();
         if let Some(last) = texts.last_mut() {
             last.end = Some(length as f64 / self.scale + self.later);
         }
@@ -600,10 +581,7 @@ fn segment_index(data: &[u8], after: u64) -> Option<(Vec<Point>, f64)> {
             // An index of indexes.
             return None;
         }
-        points.push(Point {
-            time: (time - start) as f64 / scale,
-            pos,
-        });
+        points.push(Point { time: (time - start) as f64 / scale, pos });
         pos += u64::from(reference);
         time += u64::from(duration);
     }
@@ -646,10 +624,7 @@ mod tests {
                 &atom(b"stss", &[&numbers(&[0, 4, 1, 9, 17, 25])]),
                 &atom(b"stsc", &[&numbers(&[0, 1, 1, 4, 1])]),
                 &atom(b"stsz", &[&numbers(&[0, 0, 32]), &numbers(&[10; 32])]),
-                &atom(
-                    b"stco",
-                    &[&numbers(&[0, 8, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800])],
-                ),
+                &atom(b"stco", &[&numbers(&[0, 8, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800])]),
             ],
         );
         let sound = track(
@@ -662,8 +637,7 @@ mod tests {
                 &atom(
                     b"co64",
                     &[&numbers(&[
-                        0, 8, 0, 1040, 0, 1140, 0, 1240, 0, 1340, 0, 1440, 0, 1540, 0, 1640, 0,
-                        1740,
+                        0, 8, 0, 1040, 0, 1140, 0, 1240, 0, 1340, 0, 1440, 0, 1540, 0, 1640, 0, 1740,
                     ])],
                 ),
             ],
@@ -678,10 +652,7 @@ mod tests {
         assert_eq!(found.frame_rate, Some(4.0));
         // The sound for second 2 is at 1240, in front of the picture at 1300.
         let places: Vec<_> = found.points.iter().map(|p| (p.time, p.pos)).collect();
-        assert_eq!(
-            places,
-            [(0.0, 1040), (2.0, 1240), (4.0, 1440), (6.0, 1640)]
-        );
+        assert_eq!(places, [(0.0, 1040), (2.0, 1240), (4.0, 1440), (6.0, 1640)]);
     }
 
     /// What is left of a film after its beginning was cut off without encoding it
@@ -762,10 +733,7 @@ mod tests {
         let sound = |channels, sample_rate, packet| Kind::Sound(Sound { channels, sample_rate, packet });
         // They have no samples to tell by.
         let packet = |samples: f64| Some(Duration::from_secs_f64(samples / 48_000.0));
-        let texts = Subtitle {
-            forced: true,
-            ..Subtitle::new(6, Coding::Timed)
-        };
+        let texts = Subtitle { forced: true, ..Subtitle::new(6, Coding::Timed) };
         assert_eq!(
             told,
             [

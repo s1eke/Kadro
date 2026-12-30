@@ -26,9 +26,7 @@ pub(crate) fn decodes_video(factory: &gst::ElementFactory) -> bool {
 
 /// Whether `decoder` runs on the graphics card.
 pub(crate) fn is_hardware(decoder: &gst::Element) -> bool {
-    decoder
-        .factory()
-        .is_some_and(|factory| factory.has_type(gst::ElementFactoryType::HARDWARE))
+    decoder.factory().is_some_and(|factory| factory.has_type(gst::ElementFactoryType::HARDWARE))
 }
 
 /// The graphics cards' decoders, with the rank each has while they are used.
@@ -112,10 +110,7 @@ pub(crate) fn of(pipeline: &gst::Element) -> Option<gst::Element> {
 }
 
 /// The first element in `pipeline` that is what is looked for.
-pub(crate) fn find(
-    pipeline: &gst::Element,
-    wanted: impl Fn(&gst::Element) -> bool,
-) -> Option<gst::Element> {
+pub(crate) fn find(pipeline: &gst::Element, wanted: impl Fn(&gst::Element) -> bool) -> Option<gst::Element> {
     let mut elements = pipeline.dynamic_cast_ref::<gst::Bin>()?.iterate_recurse();
     loop {
         match elements.next() {
@@ -129,10 +124,7 @@ pub(crate) fn find(
 }
 
 /// Tells `made` of each video decoder that comes to be in `pipeline`.
-pub(crate) fn watch(
-    pipeline: &gst::Element,
-    made: impl Fn(&gst::Element) + Send + Sync + 'static,
-) {
+pub(crate) fn watch(pipeline: &gst::Element, made: impl Fn(&gst::Element) + Send + Sync + 'static) {
     fn decodes(element: &gst::Element) -> bool {
         element.factory().is_some_and(|factory| decodes_video(&factory))
     }

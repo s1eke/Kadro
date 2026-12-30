@@ -91,7 +91,8 @@ pub fn register() -> Result<(), Error> {
     static REGISTERED: OnceLock<Result<(), Error>> = OnceLock::new();
     let registered = REGISTERED.get_or_init(|| {
         start()?;
-        let audio = |subtype| MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Audio, guidSubtype: subtype };
+        let audio =
+            |subtype| MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Audio, guidSubtype: subtype };
         // SAFETY: it copies what it is told, and keeps the factory.
         unsafe {
             MFTRegisterLocal(
@@ -111,7 +112,12 @@ pub fn register() -> Result<(), Error> {
 struct Factory;
 
 impl IClassFactory_Impl for Factory_Impl {
-    fn CreateInstance(&self, outer: Ref<IUnknown>, wanted: *const GUID, object: *mut *mut c_void) -> Answer<()> {
+    fn CreateInstance(
+        &self,
+        outer: Ref<IUnknown>,
+        wanted: *const GUID,
+        object: *mut *mut c_void,
+    ) -> Answer<()> {
         if outer.is_some() {
             return Err(CLASS_E_NOAGGREGATION.into());
         }

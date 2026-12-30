@@ -49,14 +49,7 @@ pub struct Cue {
 
 impl Cue {
     fn new(start: f64, end: f64, spans: Vec<Span>) -> Self {
-        Cue {
-            start,
-            end,
-            spans,
-            align: 2,
-            place: None,
-            pictures: Vec::new(),
-        }
+        Cue { start, end, spans, align: 2, place: None, pictures: Vec::new() }
     }
 
     /// Its words without the styling.
@@ -86,13 +79,7 @@ pub struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Look {
-            bold: false,
-            italic: false,
-            underline: false,
-            color: None,
-            scale: 1.0,
-        }
+        Look { bold: false, italic: false, underline: false, color: None, scale: 1.0 }
     }
 }
 
@@ -156,9 +143,9 @@ fn tidy(cues: &mut Vec<Cue>) {
     let mut kept: Vec<Cue> = Vec::with_capacity(cues.len());
     for cue in cues.drain(..) {
         let same_time = kept.iter().rev().take_while(|other| other.start == cue.start);
-        let drawn = same_time.into_iter().any(|other| {
-            other.end == cue.end && other.place == cue.place && other.text() == cue.text()
-        });
+        let drawn = same_time
+            .into_iter()
+            .any(|other| other.end == cue.end && other.place == cue.place && other.text() == cue.text());
         if !drawn {
             kept.push(cue);
         }
@@ -173,10 +160,7 @@ mod tests {
     #[test]
     fn puts_cues_in_order_without_doubles() {
         let cue = |start, end, text: &str| {
-            let span = Span {
-                text: text.into(),
-                look: Look::default(),
-            };
+            let span = Span { text: text.into(), look: Look::default() };
             Cue::new(start, end, vec![span])
         };
         let mut cues = vec![

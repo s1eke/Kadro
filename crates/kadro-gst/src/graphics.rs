@@ -70,9 +70,7 @@ pub(crate) fn match_gtk(sink: &gst::Element) {
     let gtk = ask::<gst_gl::GLContext>(sink, "gst.gl.app_context", |context| {
         context.structure().get("context").ok()
     });
-    let display = ask::<gst_gl::GLDisplay>(sink, "gst.gl.GLDisplay", |context| {
-        context.gl_display()
-    });
+    let display = ask::<gst_gl::GLDisplay>(sink, "gst.gl.GLDisplay", |context| context.gl_display());
     if let (Some(gtk), Some(display)) = (gtk, display) {
         display.filter_gl_api(gtk.gl_api());
     }

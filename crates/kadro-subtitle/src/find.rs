@@ -32,11 +32,7 @@ pub fn matching(video: &str, names: &[impl AsRef<str>], locale: &str) -> Vec<Mat
             let stem = stem(name.as_ref());
             let (closeness, label) = compare(&video, stem)?;
             let label = label.trim_matches(|c: char| !c.is_alphanumeric() && c != ')' && c != ']');
-            let found = Match {
-                index,
-                language: language_of(label),
-                label: label.to_owned(),
-            };
+            let found = Match { index, language: language_of(label), label: label.to_owned() };
             Some((closeness, found))
         })
         .collect();
@@ -151,29 +147,25 @@ pub fn language_of(label: &str) -> Option<&'static str> {
     if whole.contains("zh-hant") || whole.contains("zh-tw") || whole.contains("zh-hk") {
         return Some("zh-Hant");
     }
-    lower
-        .split(|c: char| !c.is_alphanumeric())
-        .find_map(|word| {
-            Some(match word {
-                "zh" | "chs" | "sc" | "gb" | "gbk" | "chi" | "zho" | "cn" | "chinese" | "hans" => {
-                    "zh-Hans"
-                }
-                "cht" | "tc" | "big5" | "tw" | "hant" => "zh-Hant",
-                "en" | "eng" | "english" => "en",
-                "ja" | "jp" | "jpn" | "japanese" => "ja",
-                "ko" | "kr" | "kor" | "korean" => "ko",
-                "fr" | "fre" | "fra" | "french" => "fr",
-                "de" | "ger" | "deu" | "german" => "de",
-                "es" | "spa" | "spanish" => "es",
-                "pt" | "por" | "portuguese" => "pt",
-                "it" | "ita" | "italian" => "it",
-                "ru" | "rus" | "russian" => "ru",
-                "th" | "tha" | "thai" => "th",
-                "vi" | "vie" | "vietnamese" => "vi",
-                "ar" | "ara" | "arabic" => "ar",
-                _ => return None,
-            })
+    lower.split(|c: char| !c.is_alphanumeric()).find_map(|word| {
+        Some(match word {
+            "zh" | "chs" | "sc" | "gb" | "gbk" | "chi" | "zho" | "cn" | "chinese" | "hans" => "zh-Hans",
+            "cht" | "tc" | "big5" | "tw" | "hant" => "zh-Hant",
+            "en" | "eng" | "english" => "en",
+            "ja" | "jp" | "jpn" | "japanese" => "ja",
+            "ko" | "kr" | "kor" | "korean" => "ko",
+            "fr" | "fre" | "fra" | "french" => "fr",
+            "de" | "ger" | "deu" | "german" => "de",
+            "es" | "spa" | "spanish" => "es",
+            "pt" | "por" | "portuguese" => "pt",
+            "it" | "ita" | "italian" => "it",
+            "ru" | "rus" | "russian" => "ru",
+            "th" | "tha" | "thai" => "th",
+            "vi" | "vie" | "vietnamese" => "vi",
+            "ar" | "ara" | "arabic" => "ar",
+            _ => return None,
         })
+    })
 }
 
 /// Whether subtitles are only for what everybody has to read, signs and
@@ -225,10 +217,7 @@ mod tests {
     use super::*;
 
     fn found(video: &str, names: &[&str], locale: &str) -> Vec<String> {
-        matching(video, names, locale)
-            .into_iter()
-            .map(|found| names[found.index].to_owned())
-            .collect()
+        matching(video, names, locale).into_iter().map(|found| names[found.index].to_owned()).collect()
     }
 
     #[test]
@@ -260,12 +249,8 @@ mod tests {
 
     #[test]
     fn finds_the_same_episode_under_another_name() {
-        let names = [
-            "Show.S01E01.WEB.chs.srt",
-            "Show.S01E02.WEB.chs.srt",
-            "Show.1x02.srt",
-            "Different.S01E02.srt",
-        ];
+        let names =
+            ["Show.S01E01.WEB.chs.srt", "Show.S01E02.WEB.chs.srt", "Show.1x02.srt", "Different.S01E02.srt"];
         assert_eq!(
             found("Show - s01e02 - Title [BluRay].mkv", &names, "zh-CN"),
             ["Show.S01E02.WEB.chs.srt", "Show.1x02.srt"]

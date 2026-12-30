@@ -36,10 +36,8 @@ pub(super) fn film(streams: &[&str]) -> TempPath {
     pipeline.set_state(gst::State::Null).unwrap();
     assert_eq!(done.expect("the film is made in time").type_(), gst::MessageType::Eos);
     FORGET.call_once(|| {
-        let decoders = gst::ElementFactory::factories_with_type(
-            gst::ElementFactoryType::DECODER,
-            gst::Rank::MARGINAL,
-        );
+        let decoders =
+            gst::ElementFactory::factories_with_type(gst::ElementFactoryType::DECODER, gst::Rank::MARGINAL);
         for format in ["video/x-theora", "audio/x-vorbis"] {
             let format = gst::Caps::new_empty_simple(format);
             for decoder in decoders.iter().filter(|decoder| decoder.can_sink_any_caps(&format)) {

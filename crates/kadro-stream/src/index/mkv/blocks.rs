@@ -4,9 +4,7 @@ use std::sync::Arc;
 
 use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit;
 
-use super::{
-    BLOCK, BLOCK_DURATION, BLOCK_GROUP, CLUSTER, Head, SIMPLE_BLOCK, TIMESTAMP, find, number,
-};
+use super::{BLOCK, BLOCK_DURATION, BLOCK_GROUP, CLUSTER, Head, SIMPLE_BLOCK, TIMESTAMP, find, number};
 use crate::index::{
     Cursor, Point, Source,
     texts::{LONGEST, Listed, Missing, Text},
@@ -82,11 +80,7 @@ impl Blocks {
         };
         let text = split(block).and_then(|(_, _, data)| self.packing.open(data));
         let lasts = lasts.map(|ticks| listed.time + ticks as f64 * self.tick);
-        Ok(text.map(|data| Text {
-            start: listed.time,
-            end: lasts.or(listed.end),
-            data,
-        }))
+        Ok(text.map(|data| Text { start: listed.time, end: lasts.or(listed.end), data }))
     }
 }
 
@@ -218,19 +212,13 @@ struct Near<'a> {
 
 impl<'a> Near<'a> {
     fn new(source: &'a Source) -> Self {
-        Near {
-            source,
-            start: 0,
-            data: Vec::new(),
-        }
+        Near { source, start: 0, data: Vec::new() }
     }
 
     /// `len` bytes from `pos` on, fewer at the end of the file.
     async fn bytes(&mut self, pos: u64, len: u64) -> Result<&[u8], Missing> {
         let len = len.min(self.source.size().saturating_sub(pos));
-        let holds = |start: u64, data: &[u8]| {
-            pos >= start && pos + len <= start + data.len() as u64
-        };
+        let holds = |start: u64, data: &[u8]| pos >= start && pos + len <= start + data.len() as u64;
         if !holds(self.start, &self.data) {
             self.data = self.source.at_hand(pos, len.max(PIECE)).await;
             self.start = pos;

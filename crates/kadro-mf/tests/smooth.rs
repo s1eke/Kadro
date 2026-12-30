@@ -74,7 +74,8 @@ impl Player for Playback {
 fn play(url: &str, core: Core) -> Run {
     let (engine, heard) = engine::player();
     unsafe { engine.SetSource(&BSTR::from(url)).unwrap() };
-    let player = Playback { engine, heard, ready: Cell::default(), there: Cell::default(), shown: Cell::default() };
+    let player =
+        Playback { engine, heard, ready: Cell::default(), there: Cell::default(), shown: Cell::default() };
     let run = watch(&player, core);
     unsafe { player.engine.Shutdown().unwrap() };
     run

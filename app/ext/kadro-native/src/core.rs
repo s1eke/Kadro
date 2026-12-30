@@ -41,8 +41,7 @@ static CORE: RwLock<Option<Arc<Core>>> = RwLock::new(None);
 /// The core, once `System.start` made it.
 pub fn core() -> Result<Arc<Core>, Failure> {
     let core = CORE.read().unwrap_or_else(|poisoned| poisoned.into_inner());
-    core.clone()
-        .ok_or_else(|| Failure::new("storage", "System.start was not awaited"))
+    core.clone().ok_or_else(|| Failure::new("storage", "System.start was not awaited"))
 }
 
 /// Opens what Kadro keeps under `data`, or finds it open. It reads the disk:
@@ -213,9 +212,8 @@ impl Core {
 
 /// A login goes to the server it is for, and to what lies below its address.
 fn lies_on(address: &Url, server: &str) -> bool {
-    parse_address(server).is_ok_and(|server| {
-        address.origin() == server.origin() && address.path().starts_with(server.path())
-    })
+    parse_address(server)
+        .is_ok_and(|server| address.origin() == server.origin() && address.path().starts_with(server.path()))
 }
 
 pub fn access(user: &str, password: &str, any_certificate: bool) -> Access {

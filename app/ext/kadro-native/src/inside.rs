@@ -65,11 +65,7 @@ impl Reader {
     }
 
     fn tell(&mut self, said: &Said) -> Around {
-        let texts = said.texts.iter().map(|text| Text {
-            start: text.start,
-            end: text.end,
-            data: &text.data,
-        });
+        let texts = said.texts.iter().map(|text| Text { start: text.start, end: text.end, data: &text.data });
         let cues = self.inside.cues(&texts.collect::<Vec<_>>(), said.until);
         let cues = cues.into_iter().map(|mut cue| {
             let pictures = std::mem::take(&mut cue.pictures);
@@ -77,15 +73,9 @@ impl Reader {
                 let name = format!("{}-{}-{index}.png", self.number, (cue.start * 1000.0) as u64);
                 self.put(&name, picture)
             });
-            Cue {
-                pictures: placed.collect(),
-                ..Cue::from(cue)
-            }
+            Cue { pictures: placed.collect(), ..Cue::from(cue) }
         });
-        Around {
-            cues: cues.collect(),
-            until: said.until.is_finite().then_some(said.until),
-        }
+        Around { cues: cues.collect(), until: said.until.is_finite().then_some(said.until) }
     }
 
     /// Writes a picture, if it is not there already.
@@ -133,9 +123,8 @@ fn found(tracks: &[Track], locale: &str) -> Vec<SubtitleFile> {
     // Who understands the film needs only what is not said in their language.
     // What goes by the name of Chinese is many languages to the ear, though,
     // and one to read.
-    let understood = spoken.is_some_and(|spoken| {
-        !spoken.starts_with("zh") && preference(Some(spoken), locale) > 0
-    });
+    let understood =
+        spoken.is_some_and(|spoken| !spoken.starts_with("zh") && preference(Some(spoken), locale) > 0);
     let mut found: Vec<_> = tracks
         .iter()
         .filter_map(|track| {

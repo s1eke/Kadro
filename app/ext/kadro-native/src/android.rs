@@ -81,9 +81,7 @@ fn context() -> JObject<'static> {
 
 /// The API level: 34 is Android 14.
 fn version() -> i32 {
-    let asked = with_env(|env| {
-        env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?.i()
-    });
+    let asked = with_env(|env| env.get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?.i());
     asked.unwrap_or_default()
 }
 
@@ -165,9 +163,7 @@ fn query(
         let address = parse(env, address)?;
         let wanted = strings(env, columns)?;
         let (condition, values) = match filter {
-            Some((condition, value)) => {
-                (env.new_string(condition)?.into(), strings(env, &[value])?.into())
-            }
+            Some((condition, value)) => (env.new_string(condition)?.into(), strings(env, &[value])?.into()),
             None => (JObject::null(), JObject::null()),
         };
         let order = match order {
@@ -177,13 +173,8 @@ fn query(
         let resolver = resolver(env)?;
         let what = "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;\
                     [Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;";
-        let given = [
-            (&address).into(),
-            (&wanted).into(),
-            (&condition).into(),
-            (&values).into(),
-            (&order).into(),
-        ];
+        let given =
+            [(&address).into(), (&wanted).into(), (&condition).into(), (&values).into(), (&order).into()];
         let cursor = env.call_method(&resolver, "query", what, &given)?.l()?;
         if cursor.is_null() {
             return Ok(Vec::new());
@@ -386,10 +377,7 @@ pub async fn videos(asking: Asking) -> Result<DeviceVideos, Failure> {
         return Err(Failure::new("denied", "the user does not let Kadro see the videos"));
     }
     let entries = joined(blocking(|| known(&*core()?, all_videos()?)).await)?;
-    Ok(DeviceVideos {
-        entries,
-        partly: sight == Sight::Some,
-    })
+    Ok(DeviceVideos { entries, partly: sight == Sight::Some })
 }
 
 /// Asks the user for their videos if the one at `path` cannot be read without.
@@ -456,12 +444,8 @@ pub fn folders() -> Vec<UsualFolder> {
     ];
     let cards = cards().unwrap_or_default().into_iter().map(|card| (FolderUse::Card, card));
     let there = own.into_iter().chain(cards).filter(|(_, path)| path.is_dir());
-    let folders = there.filter_map(|(usage, path)| {
-        Some(UsualFolder {
-            usage,
-            place: Place::file(path.to_str()?),
-        })
-    });
+    let folders =
+        there.filter_map(|(usage, path)| Some(UsualFolder { usage, place: Place::file(path.to_str()?) }));
     folders.collect()
 }
 
@@ -525,10 +509,7 @@ pub async fn choose() -> Result<Vec<Entry>, Failure> {
         let intent = intent(env, "android.intent.action.OPEN_DOCUMENT")?;
         let to_intent = |arguments: &str| format!("({arguments})Landroid/content/Intent;");
         let one = to_intent("Ljava/lang/String;");
-        for (call, value) in [
-            ("addCategory", "android.intent.category.OPENABLE"),
-            ("setType", "*/*"),
-        ] {
+        for (call, value) in [("addCategory", "android.intent.category.OPENABLE"), ("setType", "*/*")] {
             let value = env.new_string(value)?;
             env.call_method(&intent, call, &one, &[(&value).into()])?;
         }
@@ -692,12 +673,7 @@ fn write_picture(name: &str, picture: &[u8]) -> Result<String, Failure> {
         let (app, paths, nothing) = (context(), strings(env, &[&path])?, JObject::null());
         let what = "(Landroid/content/Context;[Ljava/lang/String;[Ljava/lang/String;\
                     Landroid/media/MediaScannerConnection$OnScanCompletedListener;)V";
-        let given = [
-            (&app).into(),
-            (&paths).into(),
-            (&nothing).into(),
-            (&nothing).into(),
-        ];
+        let given = [(&app).into(), (&paths).into(), (&nothing).into(), (&nothing).into()];
         env.call_static_method("android/media/MediaScannerConnection", "scanFile", what, &given)?;
         Ok(())
     })?;
@@ -706,11 +682,9 @@ fn write_picture(name: &str, picture: &[u8]) -> Result<String, Failure> {
 
 fn insert_picture(env: &mut JNIEnv, name: &str, picture: &[u8]) -> Jni<String> {
     let values = env.new_object("android/content/ContentValues", "()V", &[])?;
-    for (column, value) in [
-        ("_display_name", name),
-        ("mime_type", "image/jpeg"),
-        ("relative_path", "Pictures/Kadro"),
-    ] {
+    for (column, value) in
+        [("_display_name", name), ("mime_type", "image/jpeg"), ("relative_path", "Pictures/Kadro")]
+    {
         let (column, value) = (env.new_string(column)?, env.new_string(value)?);
         let what = "(Ljava/lang/String;Ljava/lang/String;)V";
         env.call_method(&values, "put", what, &[(&column).into(), (&value).into()])?;

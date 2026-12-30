@@ -194,7 +194,8 @@ pub fn setup(coding: Coding, data: &[u8]) -> Option<Setup> {
             let more = more.map(|unit| (u32::from(unit[2]) << 8 | u32::from(unit[3])) >> 5);
             // The highest bits of both, for what is larger than 4095.
             let (wide, high) = more.map_or((0, 0), |bits| (bits >> 2 & 3, bits & 3));
-            const RATES: [f64; 9] = [0.0, 24e3 / 1001.0, 24.0, 25.0, 30e3 / 1001.0, 30.0, 50.0, 60e3 / 1001.0, 60.0];
+            const RATES: [f64; 9] =
+                [0.0, 24e3 / 1001.0, 24.0, 25.0, 30e3 / 1001.0, 30.0, 50.0, 60e3 / 1001.0, 60.0];
             let shape = Shape {
                 width: wide << 12 | u32::from(header[0]) << 4 | u32::from(header[1] >> 4),
                 height: high << 12 | u32::from(header[1] & 15) << 8 | u32::from(header[2]),
@@ -202,10 +203,7 @@ pub fn setup(coding: Coding, data: &[u8]) -> Option<Setup> {
                 rate: RATES.get(usize::from(header[3] & 15)).copied().filter(|rate| *rate > 0.0),
                 ..Shape::default()
             };
-            Some(Setup {
-                record: Vec::new(),
-                shape,
-            })
+            Some(Setup { record: Vec::new(), shape })
         }
         _ => None,
     }
@@ -300,11 +298,7 @@ fn hevc(sps: &[u8]) -> Option<(Shape, u32, u32)> {
     s.ue()?;
     let chroma = s.ue()?;
     let apart = chroma == 3 && s.bit()?;
-    let mut shape = Shape {
-        width: s.ue()?,
-        height: s.ue()?,
-        ..Shape::default()
-    };
+    let mut shape = Shape { width: s.ue()?, height: s.ue()?, ..Shape::default() };
     if s.bit()? {
         let (wide, high) = match chroma {
             _ if apart => (1, 1),
@@ -405,8 +399,23 @@ fn crop(shape: &mut Shape, s: &mut Syntax, wide: u32, high: u32) -> Option<()> {
 /// Reads how a picture is to be shown, as far as it says so.
 fn looks(shape: &mut Shape, s: &mut Syntax, coding: Coding) -> Option<()> {
     const PIXELS: [(u32, u32); 17] = [
-        (0, 0), (1, 1), (12, 11), (10, 11), (16, 11), (40, 33), (24, 11), (20, 11), (32, 11),
-        (80, 33), (18, 11), (15, 11), (64, 33), (160, 99), (4, 3), (3, 2), (2, 1),
+        (0, 0),
+        (1, 1),
+        (12, 11),
+        (10, 11),
+        (16, 11),
+        (40, 33),
+        (24, 11),
+        (20, 11),
+        (32, 11),
+        (80, 33),
+        (18, 11),
+        (15, 11),
+        (64, 33),
+        (160, 99),
+        (4, 3),
+        (3, 2),
+        (2, 1),
     ];
     if s.bit()? {
         let pixel = match s.bits(8)? {
@@ -422,12 +431,8 @@ fn looks(shape: &mut Shape, s: &mut Syntax, coding: Coding) -> Option<()> {
         s.bits(3)?;
         let full = s.bit()?;
         if s.bit()? {
-            shape.colour = Some(Colour {
-                primaries: s.bits(8)?,
-                transfer: s.bits(8)?,
-                matrix: s.bits(8)?,
-                full,
-            });
+            shape.colour =
+                Some(Colour { primaries: s.bits(8)?, transfer: s.bits(8)?, matrix: s.bits(8)?, full });
         }
     }
     if s.bit()? {
@@ -451,7 +456,8 @@ fn looks(shape: &mut Shape, s: &mut Syntax, coding: Coding) -> Option<()> {
 
 fn sane(shape: Shape) -> Option<Shape> {
     let side = 16..=16_384;
-    (side.contains(&shape.width) && side.contains(&shape.height) && (8..=16).contains(&shape.bits)).then_some(shape)
+    (side.contains(&shape.width) && side.contains(&shape.height) && (8..=16).contains(&shape.bits))
+        .then_some(shape)
 }
 
 /// Reads a unit bit by bit.
@@ -538,7 +544,8 @@ pub mod tests {
 
     #[test]
     fn finds_the_units_of_a_picture() {
-        let data = [&[0, 0, 0, 1, 9, 0x10][..], &[0, 0, 1, 7, 1, 2, 0, 0], &[0, 0, 1, 5, 0, 0, 3, 1]].concat();
+        let data =
+            [&[0, 0, 0, 1, 9, 0x10][..], &[0, 0, 1, 7, 1, 2, 0, 0], &[0, 0, 1, 5, 0, 0, 3, 1]].concat();
         assert_eq!(units(&data).collect::<Vec<_>>(), [&[9, 0x10][..], &[7, 1, 2], &[5, 0, 0, 3, 1]]);
         assert_eq!(units(&[0, 0, 0]).count(), 0);
         assert_eq!(units(&[0, 0, 1]).count(), 0);
@@ -591,7 +598,11 @@ pub mod tests {
         for coding in [Coding::H264, Coding::H265, Coding::Mpeg2] {
             for seed in 0..4000u32 {
                 let mut noise = seed;
-                let mut unit: Vec<u8> = if seed % 2 == 0 { sps.clone() } else { vec![0x42, 1, 1, 1, 0x60, 0, 0, 3, 0, 0x90, 0, 0, 3, 0, 0, 3, 0, 0x78] };
+                let mut unit: Vec<u8> = if seed % 2 == 0 {
+                    sps.clone()
+                } else {
+                    vec![0x42, 1, 1, 1, 0x60, 0, 0, 3, 0, 0x90, 0, 0, 3, 0, 0, 3, 0, 0x78]
+                };
                 unit.resize(80, 0x5a);
                 for _ in 0..1 + seed % 40 {
                     noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);

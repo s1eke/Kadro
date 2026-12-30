@@ -75,9 +75,7 @@ fn a_film_that_rests_shows_what_belongs_there(folder: &Path) {
     window.present();
     stream.play();
     stream.pause();
-    let shows = |grey: u8| {
-        stream.intrinsic_width() > 0 && brightness(&stream, &window).abs_diff(grey) < 12
-    };
+    let shows = |grey: u8| stream.intrinsic_width() > 0 && brightness(&stream, &window).abs_diff(grey) < 12;
     until("the first slide", || stream.is_prepared() && shows(first));
     for time in [5_000_000, 8_000_000, 500_000, 2_000_000] {
         stream.seek(time);
@@ -132,13 +130,10 @@ fn gtk_plays_through_the_backend() {
     let sizes = Rc::new(RefCell::new(Vec::new()));
     let seen = sizes.clone();
     stream.connect_invalidate_size(move |stream| {
-        seen.borrow_mut()
-            .push((stream.intrinsic_width(), stream.intrinsic_height()));
+        seen.borrow_mut().push((stream.intrinsic_width(), stream.intrinsic_height()));
     });
     stream.set_playing(true);
-    until("the first frame", || {
-        stream.is_prepared() && stream.intrinsic_width() > 0
-    });
+    until("the first frame", || stream.is_prepared() && stream.intrinsic_width() > 0);
     assert!(stream.has_video() && stream.is_seekable());
     assert!(!stream.has_audio());
     assert!((stream.duration() - 10_000_000).abs() < 100_000);
@@ -182,9 +177,7 @@ fn gtk_plays_through_the_backend() {
     stream.set_playing(true);
     until("the end", || stream.is_ended());
     stream.set_playing(true);
-    until("the start", || {
-        !stream.is_ended() && stream.timestamp() < 2_000_000
-    });
+    until("the start", || !stream.is_ended() && stream.timestamp() < 2_000_000);
 
     // NSH keeps the stream object of a video it closed on some systems:
     // releasing the source still frees the decoder, and keeps the picture.

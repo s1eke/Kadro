@@ -87,14 +87,12 @@ impl Rests {
 
     /// Follows the pictures through `decoder`, on their way to `sink`.
     pub(crate) fn watch(&self, decoder: &gst::Element, sink: &gst::Element) {
-        let (Some(before), Some(after)) = (decoder.static_pad("sink"), decoder.static_pad("src"))
-        else {
+        let (Some(before), Some(after)) = (decoder.static_pad("sink"), decoder.static_pad("src")) else {
             return;
         };
         let this = self.clone();
-        let all = gst::PadProbeType::BUFFER
-            | gst::PadProbeType::EVENT_DOWNSTREAM
-            | gst::PadProbeType::EVENT_FLUSH;
+        let all =
+            gst::PadProbeType::BUFFER | gst::PadProbeType::EVENT_DOWNSTREAM | gst::PadProbeType::EVENT_FLUSH;
         before.add_probe(all, move |pad, info| match &info.data {
             Some(gst::PadProbeData::Event(event)) => match event.type_() {
                 // The next picture tells all there is to know. `Drop` would

@@ -145,11 +145,7 @@ fn read(row: &Row) -> Result<Media> {
 }
 
 /// Reads media with what follows `FROM media` in `rest`.
-pub(crate) fn select(
-    db: &Connection,
-    rest: &str,
-    params: impl rusqlite::Params,
-) -> Result<Vec<Media>> {
+pub(crate) fn select(db: &Connection, rest: &str, params: impl rusqlite::Params) -> Result<Vec<Media>> {
     let mut statement = db.prepare_cached(&format!("SELECT {COLUMNS} FROM media {rest}"))?;
     statement.query_map(params, read)?.collect()
 }
@@ -232,10 +228,8 @@ impl Library {
     }
 
     pub fn save_picture_size(&self, id: i64, width: u32, height: u32) -> Result<()> {
-        self.db().execute(
-            "UPDATE media SET width = ?2, height = ?3 WHERE id = ?1",
-            params![id, width, height],
-        )?;
+        self.db()
+            .execute("UPDATE media SET width = ?2, height = ?3 WHERE id = ?1", params![id, width, height])?;
         Ok(())
     }
 
@@ -277,9 +271,7 @@ impl Library {
             "WHERE played IS NOT NULL AND NOT finished ORDER BY played DESC LIMIT 200",
             [],
         )?;
-        let worth = begun
-            .into_iter()
-            .filter(|media| resume_at(media.position, media.duration).is_some());
+        let worth = begun.into_iter().filter(|media| resume_at(media.position, media.duration).is_some());
         Ok(worth.take(limit as usize).collect())
     }
 
@@ -295,16 +287,11 @@ impl Library {
         self.forget_where("played IS NOT NULL", [])
     }
 
-    fn forget_where(
-        &self,
-        which: &str,
-        params: impl rusqlite::Params + Clone,
-    ) -> Result<Vec<String>> {
+    fn forget_where(&self, which: &str, params: impl rusqlite::Params + Clone) -> Result<Vec<String>> {
         let mut db = self.db();
         let transaction = db.transaction()?;
         let stills = {
-            let mut statement =
-                transaction.prepare(&format!("SELECT still FROM media WHERE {which}"))?;
+            let mut statement = transaction.prepare(&format!("SELECT still FROM media WHERE {which}"))?;
             let rows = statement.query_map(params.clone(), |row| row.get::<_, Option<String>>(0))?;
             rows.collect::<Result<Vec<_>>>()?
         };
@@ -413,13 +400,8 @@ mod tests {
                 .unwrap()
         };
         let at = |source| {
-            let place = Place::Dav {
-                source,
-                path: "/a.mkv".into(),
-            };
-            let details = Details {
-                title: Some("第一集".into()),
-            };
+            let place = Place::Dav { source, path: "/a.mkv".into() };
+            let details = Details { title: Some("第一集".into()) };
             library.media_at(&place, &details).unwrap()
         };
         let (one, two) = (at(server("one").id), at(server("two").id));

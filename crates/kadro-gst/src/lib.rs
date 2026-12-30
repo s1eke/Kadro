@@ -105,10 +105,7 @@ struct Wish {
 
 impl Default for Wish {
     fn default() -> Self {
-        Wish {
-            rate: 1.0,
-            sound: None,
-        }
+        Wish { rate: 1.0, sound: None }
     }
 }
 
@@ -122,8 +119,7 @@ pub fn prepare() -> Result<(), InstallError> {
     // draws them differs with its version. Only one that this process already
     // loaded cannot be replaced.
     if glib::Type::from_name("GstGtk4PaintableSink").is_none() {
-        gstgtk4::plugin_register_static()
-            .map_err(|_| InstallError::MissingElement("gtk4paintablesink"))?;
+        gstgtk4::plugin_register_static().map_err(|_| InstallError::MissingElement("gtk4paintablesink"))?;
     }
     // The system's own where it has one. No other decoder of the processor
     // plays AV1 in 4K.
@@ -221,11 +217,7 @@ pub fn release(source: &str) {
 /// The number of streams with a live pipeline, for tests and diagnostics.
 pub fn open_streams() -> usize {
     STREAMS.with_borrow(|streams| {
-        streams
-            .iter()
-            .filter_map(glib::WeakRef::upgrade)
-            .filter(MediaFile::is_live)
-            .count()
+        streams.iter().filter_map(glib::WeakRef::upgrade).filter(MediaFile::is_live).count()
     })
 }
 
@@ -238,9 +230,8 @@ pub fn set_hardware_decoding(on: bool) {
     if !decoders::set(on) {
         return;
     }
-    let open = STREAMS.with_borrow(|streams| {
-        streams.iter().filter_map(glib::WeakRef::upgrade).collect::<Vec<_>>()
-    });
+    let open =
+        STREAMS.with_borrow(|streams| streams.iter().filter_map(glib::WeakRef::upgrade).collect::<Vec<_>>());
     for stream in open {
         stream.choose_decoder();
     }
@@ -254,11 +245,7 @@ pub fn facts(source: &str) -> Option<Facts> {
 /// The URI GTK gives the stream of `source`: NSH takes what has a scheme as a
 /// URI and the rest as a path.
 fn uri_of(source: &str) -> String {
-    let file = if source.contains("://") {
-        gio::File::for_uri(source)
-    } else {
-        gio::File::for_path(source)
-    };
+    let file = if source.contains("://") { gio::File::for_uri(source) } else { gio::File::for_path(source) };
     file.uri().into()
 }
 

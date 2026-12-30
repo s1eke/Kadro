@@ -28,9 +28,7 @@ pub(super) fn parse(text: &str, frame_rate: Option<f64>) -> Vec<Track> {
         let rate = text.trim().replace(',', ".").parse::<f64>().ok()?;
         (*start <= 1 && (10.0..=130.0).contains(&rate)).then_some(rate)
     });
-    let rate = said
-        .or(frame_rate.filter(|rate| *rate > 1.0))
-        .unwrap_or(USUAL);
+    let rate = said.or(frame_rate.filter(|rate| *rate > 1.0)).unwrap_or(USUAL);
     let lines = &lines[usize::from(said.is_some())..];
     let cues = lines.iter().enumerate().map(|(index, (start, end, text))| {
         let next = lines.get(index + 1).map(|(start, _, _)| *start);
@@ -38,10 +36,7 @@ pub(super) fn parse(text: &str, frame_rate: Option<f64>) -> Vec<Track> {
         let end = end.or(next).map_or(seconds(*start) + 5.0, seconds);
         Cue::new(seconds(*start), end, spans(text))
     });
-    vec![Track {
-        language: None,
-        cues: cues.collect(),
-    }]
+    vec![Track { language: None, cues: cues.collect() }]
 }
 
 /// `{y:i}` styles its line, `{Y:i}` all that follow, `|` divides lines.
@@ -69,8 +64,7 @@ fn spans(text: &str) -> Vec<crate::Span> {
                     // `$BBGGRR`.
                     let digits = value.trim_start_matches('$');
                     if let Ok(color) = u32::from_str_radix(digits, 16) {
-                        look.color =
-                            Some((color & 0xFF) << 16 | color & 0xFF00 | color >> 16 & 0xFF);
+                        look.color = Some((color & 0xFF) << 16 | color & 0xFF00 | color >> 16 & 0xFF);
                     }
                 }
                 _ => {}

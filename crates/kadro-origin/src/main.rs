@@ -70,8 +70,7 @@ fn main() {
 }
 
 fn parse<T: std::str::FromStr>(text: &str) -> T {
-    text.parse()
-        .unwrap_or_else(|_| fail(&format!("what is {text}?")))
+    text.parse().unwrap_or_else(|_| fail(&format!("what is {text}?")))
 }
 
 fn bytes(text: &str) -> u64 {

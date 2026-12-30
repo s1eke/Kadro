@@ -14,10 +14,7 @@ pub struct Failure {
 
 impl Failure {
     pub fn new(code: &'static str, detail: impl ToString) -> Self {
-        Failure {
-            code,
-            detail: detail.to_string(),
-        }
+        Failure { code, detail: detail.to_string() }
     }
 }
 
@@ -75,27 +72,15 @@ pub struct Place {
 
 impl Place {
     pub fn file(path: impl Into<String>) -> Self {
-        Place {
-            kind: PlaceKind::File,
-            path: path.into(),
-            source: None,
-        }
+        Place { kind: PlaceKind::File, path: path.into(), source: None }
     }
 
     pub fn address(path: impl Into<String>) -> Self {
-        Place {
-            kind: PlaceKind::Url,
-            path: path.into(),
-            source: None,
-        }
+        Place { kind: PlaceKind::Url, path: path.into(), source: None }
     }
 
     pub fn dav(source: i64, path: impl Into<String>) -> Self {
-        Place {
-            kind: PlaceKind::Dav,
-            path: path.into(),
-            source: Some(source),
-        }
+        Place { kind: PlaceKind::Dav, path: path.into(), source: Some(source) }
     }
 }
 
@@ -116,10 +101,7 @@ impl TryFrom<Place> for library::Place {
         Ok(match (place.kind, place.source) {
             (PlaceKind::File, _) => library::Place::File(place.path),
             (PlaceKind::Url, _) => library::Place::Url(place.path),
-            (PlaceKind::Dav, Some(source)) => library::Place::Dav {
-                source,
-                path: place.path,
-            },
+            (PlaceKind::Dav, Some(source)) => library::Place::Dav { source, path: place.path },
             (PlaceKind::Dav, None) => {
                 return Err(Failure::new("address", "a place on no server"));
             }

@@ -50,14 +50,7 @@ pub struct Subtitle {
 impl Subtitle {
     /// One without any texts.
     pub fn new(number: u32, coding: Coding) -> Self {
-        Subtitle {
-            number,
-            coding,
-            setup: [].into(),
-            forced: false,
-            listed: [].into(),
-            blocks: None,
-        }
+        Subtitle { number, coding, setup: [].into(), forced: false, listed: [].into(), blocks: None }
     }
 }
 
@@ -150,12 +143,7 @@ impl Reading {
         let points = contents.index.as_ref().map_or(&[][..], |index| index.points());
         let after = |point: &&Point| first.is_none_or(|first| point.pos > first.pos);
         let marks = first.into_iter().chain(points.iter().filter(after).copied()).collect();
-        Some(Reading {
-            track,
-            marks,
-            texts: BTreeMap::new(),
-            walks: BTreeMap::new(),
-        })
+        Some(Reading { track, marks, texts: BTreeMap::new(), walks: BTreeMap::new() })
     }
 
     pub fn track(&self) -> &Subtitle {
@@ -249,11 +237,7 @@ impl Reading {
                 let len = u64::from(len).min(LONGEST);
                 let data = source.at_hand(pos, len).await;
                 let whole = data.len() as u64 == len;
-                let text = Text {
-                    start: listed.time,
-                    end: listed.end,
-                    data,
-                };
+                let text = Text { start: listed.time, end: listed.end, data };
                 if whole { Ok(Some(text)) } else { Err(Missing) }
             }
             (Place::Block { cluster, within }, Some(blocks)) => {
@@ -266,10 +250,7 @@ impl Reading {
     /// Goes through the file for them.
     async fn walk(&mut self, source: &Source, time: f64) -> Said {
         let Some(blocks) = &self.track.blocks else {
-            return Said {
-                texts: Vec::new(),
-                until: f64::INFINITY,
-            };
+            return Said { texts: Vec::new(), until: f64::INFINITY };
         };
         let begun = |moment: f64| {
             let after = self.marks.partition_point(|mark| mark.time <= moment);
@@ -283,9 +264,10 @@ impl Reading {
                 break;
             }
             let next = self.marks.get(index + 1);
-            let walk = self.walks.entry(index).or_insert_with(|| {
-                Walk::new(mark, next.map_or(source.size(), |next| next.pos))
-            });
+            let walk = self
+                .walks
+                .entry(index)
+                .or_insert_with(|| Walk::new(mark, next.map_or(source.size(), |next| next.pos)));
             walk.on(source, blocks, self.track.number, time + AHEAD).await;
             // Nothing is missing as far as one goes on where the other ends.
             if index == here || until == Some(mark.time) {
@@ -304,20 +286,13 @@ impl Reading {
         let mut texts: Vec<_> = self.walks.range(first..).flat_map(|(_, walk)| &walk.texts).collect();
         if self.track.coding == Coding::Pgs {
             let after = texts.iter().rposition(|set| set.start <= time).unwrap_or(0);
-            let begins = texts[..texts.len().min(after + 1)]
-                .iter()
-                .rposition(|set| stands_alone(&set.data));
+            let begins = texts[..texts.len().min(after + 1)].iter().rposition(|set| stands_alone(&set.data));
             texts.drain(..begins.unwrap_or(after));
             texts.retain(|set| set.start < time + AHEAD);
         } else {
-            texts.retain(|text| {
-                text.start < time + AHEAD && text.end.unwrap_or(text.start + BEFORE) > time
-            });
+            texts.retain(|text| text.start < time + AHEAD && text.end.unwrap_or(text.start + BEFORE) > time);
         }
-        Said {
-            texts: texts.into_iter().cloned().collect(),
-            until: until.unwrap_or(time),
-        }
+        Said { texts: texts.into_iter().cloned().collect(), until: until.unwrap_or(time) }
     }
 }
 
@@ -383,20 +358,26 @@ pub(crate) mod tests {
         // The moment of each, and what it has: with the moment of a text of the
         // first track and how long it is shown, for the cues.
         let clusters = [
-            (0, vec![
-                (None, frame(0)),
-                (Some((1000, 1500)), text(2, 1000, 1500, b"one")),
-                (None, text(3, 2000, 500, &packed(b"unpacked"))),
-            ]),
+            (
+                0,
+                vec![
+                    (None, frame(0)),
+                    (Some((1000, 1500)), text(2, 1000, 1500, b"one")),
+                    (None, text(3, 2000, 500, &packed(b"unpacked"))),
+                ],
+            ),
             (5000, vec![(None, frame(0)), (Some((5100, 50_000)), text(2, 100, 50_000, b"long"))]),
             (10_000, vec![(None, frame(0)), (Some((10_100, 700)), text(2, 100, 700, b"two"))]),
             (20_000, vec![(None, frame(0))]),
-            (50_000, vec![
-                (None, frame(0)),
-                (Some((50_000, 1000)), text(2, 0, 1000, b"three")),
-                (None, frame(100)),
-                (Some((50_200, 1000)), text(2, 200, 1000, b"four")),
-            ]),
+            (
+                50_000,
+                vec![
+                    (None, frame(0)),
+                    (Some((50_000, 1000)), text(2, 0, 1000, b"three")),
+                    (None, frame(100)),
+                    (Some((50_200, 1000)), text(2, 200, 1000, b"four")),
+                ],
+            ),
         ];
         let (mut body, mut cues) = (Vec::new(), Vec::new());
         for (time, parts) in clusters {

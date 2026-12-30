@@ -61,13 +61,7 @@ pub struct Link {
 impl Default for Link {
     /// A guess to start from: an average home line, a server not far away.
     fn default() -> Self {
-        Link {
-            delay: Duration::from_millis(150),
-            speed: 1.5e6,
-            alone: 1.5e6,
-            connections: 4,
-            demand: 1.25e6,
-        }
+        Link { delay: Duration::from_millis(150), speed: 1.5e6, alone: 1.5e6, connections: 4, demand: 1.25e6 }
     }
 }
 
@@ -123,7 +117,8 @@ impl Stock<'_> {
     fn missing(&self, blocks: &Range<u32>) -> f64 {
         let open = blocks.clone().filter(|block| !self.have.contains(*block) && !self.busy.contains(*block));
         let bytes = u64::from(blocks.start) * BLOCK..u64::from(blocks.end) * BLOCK;
-        let inside = |range: &Range<u64>| range.end.min(bytes.end).saturating_sub(range.start.max(bytes.start));
+        let inside =
+            |range: &Range<u64>| range.end.min(bytes.end).saturating_sub(range.start.max(bytes.start));
         open.count() as f64 + self.coming.iter().map(inside).sum::<u64>() as f64 / BLOCK as f64
     }
 }
@@ -200,11 +195,7 @@ pub fn gives_way(work: Option<Need>, need: Need) -> bool {
 
 /// The most pressing need for a block, if anyone wants it.
 pub fn need_for(windows: &[Window], block: u32) -> Option<Need> {
-    windows
-        .iter()
-        .filter(|window| window.blocks.contains(&block))
-        .map(|window| window.need)
-        .min()
+    windows.iter().filter(|window| window.blocks.contains(&block)).map(|window| window.need).min()
 }
 
 #[cfg(test)]
@@ -307,10 +298,7 @@ mod tests {
     fn never_asks_past_the_end() {
         let windows = [window(Need::Ahead, 90..500)];
         let (have, busy) = (Bits::new(95), Bits::new(95));
-        let fast = Link {
-            speed: 1e9,
-            ..LINK
-        };
+        let fast = Link { speed: 1e9, ..LINK };
         assert_eq!(next(&windows, &have, &busy, &fast).unwrap().blocks, 90..95);
     }
 
@@ -320,11 +308,7 @@ mod tests {
         // Six seconds of film are here.
         have.insert_range(0..60);
         let length = |speed| {
-            let link = Link {
-                speed,
-                demand: 10.0 * BLOCK as f64,
-                ..LINK
-            };
+            let link = Link { speed, demand: 10.0 * BLOCK as f64, ..LINK };
             let windows = [window(Need::Ahead, 0..100_000)];
             next(&windows, &have, &busy, &link).unwrap().blocks.len()
         };
@@ -369,7 +353,9 @@ mod tests {
         busy.insert(21);
         let mut coming: Vec<_> = std::iter::once(22 * BLOCK - 9000..22 * BLOCK).collect();
         let mut parts = Vec::new();
-        while let Some(next) = super::next(&windows, &Stock { have: &have, busy: &busy, coming: &coming }, &LINK) {
+        while let Some(next) =
+            super::next(&windows, &Stock { have: &have, busy: &busy, coming: &coming }, &LINK)
+        {
             busy.insert_range(next.blocks.clone());
             coming.push(u64::from(next.blocks.start) * BLOCK..u64::from(next.blocks.end) * BLOCK);
             parts.push(next.blocks);
@@ -395,11 +381,7 @@ mod tests {
 
     #[test]
     fn knows_the_most_pressing_need() {
-        let windows = [
-            window(Need::Waiting, 5..8),
-            window(Need::Ahead, 0..100),
-            window(Need::Soon, 5..20),
-        ];
+        let windows = [window(Need::Waiting, 5..8), window(Need::Ahead, 0..100), window(Need::Soon, 5..20)];
         assert_eq!(need_for(&windows, 6), Some(Need::Waiting));
         assert_eq!(need_for(&windows, 10), Some(Need::Soon));
         assert_eq!(need_for(&windows, 50), Some(Need::Ahead));

@@ -114,9 +114,7 @@ impl Stills {
         };
         // Where the graphics card fails, the processor may not.
         let decoder = decoders::of(&stills.playbin);
-        if !matches!(error, StillError::Failed(_))
-            || !decoder.as_ref().is_some_and(decoders::is_hardware)
-        {
+        if !matches!(error, StillError::Failed(_)) || !decoder.as_ref().is_some_and(decoders::is_hardware) {
             return Err(error);
         }
         drop(stills);
@@ -227,10 +225,8 @@ impl Stills {
     }
 
     fn picture(&self) -> Result<Vec<u8>, StillError> {
-        let sample = self
-            .sink
-            .try_pull_preroll(gst::ClockTime::from_seconds(2))
-            .ok_or(StillError::NoPicture)?;
+        let sample =
+            self.sink.try_pull_preroll(gst::ClockTime::from_seconds(2)).ok_or(StillError::NoPicture)?;
         let buffer = sample.buffer().ok_or(StillError::NoPicture)?;
         let map = buffer.map_readable().map_err(StillError::Pipeline)?;
         Ok(map.as_slice().to_vec())
@@ -279,9 +275,8 @@ impl Drop for Stills {
 /// Where the video goes: a JPEG of the frame it stands at.
 fn taker(width: Option<u32>) -> Result<(gst::Bin, gst_app::AppSink), StillError> {
     // The height follows from the picture's shape.
-    let mut size = gst::Caps::builder("video/x-raw")
-        .field("pixel-aspect-ratio", gst::Fraction::new(1, 1))
-        .build();
+    let mut size =
+        gst::Caps::builder("video/x-raw").field("pixel-aspect-ratio", gst::Fraction::new(1, 1)).build();
     if let Some(width) = width {
         size.make_mut().set("width", width.max(16) as i32);
     }
@@ -296,17 +291,13 @@ fn taker(width: Option<u32>) -> Result<(gst::Bin, gst_app::AppSink), StillError>
          ! videoconvert ! video/x-raw,format=I420,colorimetry=1:4:0:0 \
          ! jpegenc quality={quality} ! appsink name=stills sync=false max-buffers=1"
     );
-    let bin =
-        gst::parse::bin_from_description(&description, true).map_err(StillError::Failed)?;
+    let bin = gst::parse::bin_from_description(&description, true).map_err(StillError::Failed)?;
     // In eight bits every step of the way rounds down: nothing to see in a
     // small picture, but a saved frame is to look as it did on the screen.
     let mut fine = size.clone();
     fine.make_mut().set("format", "RGBA64_LE");
     show_as_usual(&bin, if width.is_some() { size } else { fine.clone() }, fine);
-    let sink = bin
-        .by_name("stills")
-        .and_downcast::<gst_app::AppSink>()
-        .expect("the bin has an appsink");
+    let sink = bin.by_name("stills").and_downcast::<gst_app::AppSink>().expect("the bin has an appsink");
     Ok((bin, sink))
 }
 
@@ -443,10 +434,7 @@ mod tests {
     fn gives_up_when_it_is_told_to() {
         let (film, _) = film(0);
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let slow = Conditions {
-            per_connection: Some(100_000),
-            ..Conditions::default()
-        };
+        let slow = Conditions { per_connection: Some(100_000), ..Conditions::default() };
         let files = Files::Folder(film.parent().unwrap().to_owned());
         let origin = runtime.block_on(Origin::start(files, slow));
         let name = film.file_name().unwrap().to_str().unwrap();
@@ -526,9 +514,6 @@ mod tests {
     #[test]
     fn says_when_there_is_no_picture() {
         gst::init().unwrap();
-        assert!(matches!(
-            Stills::open("file:///nowhere/film.mkv", Some(320)),
-            Err(StillError::Failed(_))
-        ));
+        assert!(matches!(Stills::open("file:///nowhere/film.mkv", Some(320)), Err(StillError::Failed(_))));
     }
 }

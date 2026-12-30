@@ -41,7 +41,8 @@ pub fn hears(format: &str) -> bool {
     let decoder = with_env(|env| {
         let (facts, kind) = (class(env, "app.kadro.Facts")?, env.new_string(kind)?);
         let what = "(Ljava/lang/String;)Ljava/lang/String;";
-        env.call_static_method(facts, "decoder", what, &[(&kind).into()])?.l()
+        env.call_static_method(facts, "decoder", what, &[(&kind).into()])?
+            .l()
             .map(|decoder| !decoder.is_null())
     });
     decoder.unwrap_or(false)
@@ -68,10 +69,7 @@ fn ask(src: &str) -> Option<Work> {
 }
 
 /// `N` texts of Java's. `None` for `null`.
-fn texts<const N: usize>(
-    env: &mut JNIEnv,
-    array: JObject,
-) -> Jni<Option<[Option<String>; N]>> {
+fn texts<const N: usize>(env: &mut JNIEnv, array: JObject) -> Jni<Option<[Option<String>; N]>> {
     Ok(list(env, array)?.and_then(|texts| texts.try_into().ok()))
 }
 

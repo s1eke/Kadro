@@ -200,9 +200,7 @@ fn find(data: &[u8], wanted: u32) -> Option<&[u8]> {
 }
 
 fn number(data: &[u8]) -> u64 {
-    data.iter()
-        .take(8)
-        .fold(0, |n, byte| n << 8 | u64::from(*byte))
+    data.iter().take(8).fold(0, |n, byte| n << 8 | u64::from(*byte))
 }
 
 fn float(data: &[u8]) -> Option<f64> {
@@ -221,12 +219,10 @@ fn text(data: &[u8]) -> Option<String> {
 
 /// Where the list of important places says the cues are.
 fn find_cues(list: &[u8]) -> Option<u64> {
-    elements(list)
-        .filter(|(id, _)| *id == SEEK)
-        .find_map(|(_, seek)| {
-            let cues = number(find(seek, SEEK_ID)?) == u64::from(CUES);
-            cues.then(|| find(seek, SEEK_POSITION).map(number))?
-        })
+    elements(list).filter(|(id, _)| *id == SEEK).find_map(|(_, seek)| {
+        let cues = number(find(seek, SEEK_ID)?) == u64::from(CUES);
+        cues.then(|| find(seek, SEEK_POSITION).map(number))?
+    })
 }
 
 #[derive(Default)]
@@ -264,11 +260,7 @@ impl Info {
                 && self.keys.is_none()
                 && let Some(track) = find(TRACK_NUMBER)
             {
-                self.keys = Some(Keys {
-                    entry: entry.to_vec(),
-                    track,
-                    ..Keys::default()
-                });
+                self.keys = Some(Keys { entry: entry.to_vec(), track, ..Keys::default() });
                 self.frame_rate = find(DEFAULT_DURATION)
                     .filter(|nanoseconds| *nanoseconds > 0)
                     .map(|nanoseconds| 1e9 / nanoseconds as f64);
@@ -299,10 +291,7 @@ impl Info {
                     if let Some((keys, within)) = keys.as_mut().zip(find(CUE_WITHIN)) {
                         keys.within.entry(pos).or_insert(within);
                     }
-                    points.push(Point {
-                        time: number(time) as f64 * tick,
-                        pos,
-                    });
+                    points.push(Point { time: number(time) as f64 * tick, pos });
                     break;
                 }
             }
@@ -342,10 +331,7 @@ impl Info {
                     (Some((cluster, within)), Some(list)) => list.push(Listed {
                         time,
                         end: find(CUE_DURATION).map(|ticks| time + ticks as f64 * tick),
-                        place: Place::Block {
-                            cluster: base.saturating_add(cluster),
-                            within,
-                        },
+                        place: Place::Block { cluster: base.saturating_add(cluster), within },
                     }),
                     _ => *list = None,
                 }
@@ -407,11 +393,7 @@ fn subtitle(entry: &[u8], codec: &str, setup: &[u8]) -> Option<Subtitle> {
     Some(Subtitle {
         setup,
         forced: find(entry, FORCED).is_some_and(|forced| number(forced) == 1),
-        blocks: Some(Blocks {
-            packing,
-            tick: 0.0,
-            first: 0,
-        }),
+        blocks: Some(Blocks { packing, tick: 0.0, first: 0 }),
         ..Subtitle::new(track, coding)
     })
 }
@@ -429,9 +411,7 @@ fn track(entry: &[u8]) -> Option<Track> {
             Kind::Picture(Picture {
                 width: whole(video, WIDTH)?,
                 height: whole(video, HEIGHT)?,
-                bits: whole(colour, BITS)
-                    .filter(|bits| *bits > 0)
-                    .or_else(|| tracks::bits(&format, setup)),
+                bits: whole(colour, BITS).filter(|bits| *bits > 0).or_else(|| tracks::bits(&format, setup)),
                 transfer: whole(colour, TRANSFER),
             })
         }
@@ -463,9 +443,8 @@ fn track(entry: &[u8]) -> Option<Track> {
 /// gets with it.
 fn format_of(codec: &str, setup: &[u8]) -> String {
     // What comes after the name is a variant.
-    let starts = |name: &str| {
-        codec.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-    };
+    let starts =
+        |name: &str| codec.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
     const NAMES: &[(&str, &str)] = &[
         ("V_MPEG4/ISO/AVC", "H.264"),
         ("V_MPEGH/ISO/HEVC", "H.265"),
@@ -542,15 +521,8 @@ mod tests {
     }
 
     fn cue(time: u16, track: u8, cluster: u32) -> Vec<u8> {
-        let place = [
-            element(CUE_TRACK, &[track]),
-            element(CUE_CLUSTER, &cluster.to_be_bytes()),
-        ]
-        .concat();
-        let parts = [
-            element(CUE_TIME, &time.to_be_bytes()),
-            element(CUE_POSITIONS, &place),
-        ];
+        let place = [element(CUE_TRACK, &[track]), element(CUE_CLUSTER, &cluster.to_be_bytes())].concat();
+        let parts = [element(CUE_TIME, &time.to_be_bytes()), element(CUE_POSITIONS, &place)];
         element(CUE_POINT, &parts.concat())
     }
 
@@ -648,9 +620,8 @@ mod tests {
             title: title.map(str::to_owned),
             kind,
         };
-        let picture = |width, height, bits, transfer| {
-            Kind::Picture(Picture { width, height, bits, transfer })
-        };
+        let picture =
+            |width, height, bits, transfer| Kind::Picture(Picture { width, height, bits, transfer });
         let sound = |channels, sample_rate, samples: u32| {
             let packet = f64::from(samples) / f64::from(sample_rate);
             Kind::Sound(Sound { channels, sample_rate, packet: Some(Duration::from_secs_f64(packet)) })
@@ -695,10 +666,7 @@ mod tests {
     #[test]
     fn finds_the_cues_in_the_list_of_places() {
         let seek = |id: u32, at: u16| {
-            let parts = [
-                element(SEEK_ID, &id.to_be_bytes()),
-                element(SEEK_POSITION, &at.to_be_bytes()),
-            ];
+            let parts = [element(SEEK_ID, &id.to_be_bytes()), element(SEEK_POSITION, &at.to_be_bytes())];
             element(SEEK, &parts.concat())
         };
         let list = [seek(INFO, 100), seek(CUES, 4321)].concat();

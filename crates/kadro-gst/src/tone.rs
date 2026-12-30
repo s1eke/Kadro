@@ -13,9 +13,7 @@
 
 pub(crate) mod filter;
 
-use gst_video::{
-    VideoColorimetry, VideoContentLightLevel, VideoMasteringDisplayInfo, VideoTransferFunction,
-};
+use gst_video::{VideoColorimetry, VideoContentLightLevel, VideoMasteringDisplayInfo, VideoTransferFunction};
 
 /// The white of a page, in cd/m² (ITU-R BT.2408).
 const WHITE: f32 = 203.0;
@@ -57,12 +55,7 @@ impl Tone {
     fn new(hlg: bool, nits: f32) -> Self {
         let peak = pq(nits.clamp(WHITE, FULL) / FULL);
         let white = pq(WHITE / FULL) / peak;
-        Tone {
-            hlg,
-            peak,
-            white,
-            knee: (1.5 * white - 0.5).min(1.0),
-        }
+        Tone { hlg, peak, white, knee: (1.5 * white - 0.5).min(1.0) }
     }
 
     /// The colour a usual screen is to be given for one of the film's.
@@ -121,8 +114,7 @@ impl Tone {
     }
 
     fn convert_one(&self, pixel: &mut [u8; 8]) {
-        let colour = [0, 2, 4]
-            .map(|at| f32::from(u16::from_le_bytes([pixel[at], pixel[at + 1]])) / 65535.0);
+        let colour = [0, 2, 4].map(|at| f32::from(u16::from_le_bytes([pixel[at], pixel[at + 1]])) / 65535.0);
         for (to, value) in pixel.as_chunks_mut().0.iter_mut().zip(self.show(colour)) {
             *to = ((value * 65535.0).round() as u16).to_le_bytes();
         }
@@ -205,9 +197,8 @@ mod tests {
         let screen = "35400:14600:8500:39850:6550:2300:15635:16450";
         assert_eq!(brightest(&caps("")), 1000.0);
         assert_eq!(brightest(&caps(", content-light-level=(string)\"650:120\"")), 650.0);
-        let mastered = |nits: u32| {
-            format!(", mastering-display-info=(string)\"{screen}:{}:50\"", nits * 10_000)
-        };
+        let mastered =
+            |nits: u32| format!(", mastering-display-info=(string)\"{screen}:{}:50\"", nits * 10_000);
         assert_eq!(brightest(&caps(&mastered(4000))), 4000.0);
         let both = format!("{}, content-light-level=(string)\"0:0\"", mastered(4000));
         assert_eq!(brightest(&caps(&both)), 4000.0, "0 is no answer");
@@ -274,9 +265,8 @@ mod tests {
         let film = Tone::new(false, 1000.0);
         let [low, high] = ((pq(0.1) * 65535.0) as u16).to_le_bytes();
         // More of them than one thread takes.
-        let mut picture = [[low, high, low, high, low, high, 7, 7], [0, 0, 0, 0, 0, 0, 7, 7]]
-            .concat()
-            .repeat(20_000);
+        let mut picture =
+            [[low, high, low, high, low, high, 7, 7], [0, 0, 0, 0, 0, 0, 7, 7]].concat().repeat(20_000);
         film.convert(&mut picture);
         for pixels in picture.as_chunks::<16>().0 {
             assert!(pixels[1] >= 0xFE && pixels[3] >= 0xFE && pixels[5] >= 0xFE);

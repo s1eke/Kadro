@@ -28,10 +28,7 @@ impl Layout {
         };
         [PACKET, 192, 204].into_iter().find_map(|stride| {
             let first = (0..stride).find(|first| fits(stride, *first))?;
-            Some(Layout {
-                stride,
-                first: first as u64,
-            })
+            Some(Layout { stride, first: first as u64 })
         })
     }
 
@@ -92,12 +89,7 @@ pub struct Packets {
 impl Packets {
     /// From the packet at `pos` on.
     pub fn new(layout: Layout, pos: u64) -> Self {
-        Packets {
-            layout,
-            data: Vec::new(),
-            pos,
-            done: 0,
-        }
+        Packets { layout, data: Vec::new(), pos, done: 0 }
     }
 
     /// Takes in the bytes that follow. Go through the packets then.
@@ -150,10 +142,7 @@ impl Unit {
     /// The one that begins with `packet`, if one does.
     pub fn new(packet: &Packet<'_>) -> Option<Self> {
         let begins = packet.data.starts_with(&[0, 0, 1]) && !packet.locked;
-        begins.then(|| Unit {
-            pos: packet.pos,
-            raw: packet.data.to_vec(),
-        })
+        begins.then(|| Unit { pos: packet.pos, raw: packet.data.to_vec() })
     }
 
     pub fn take(&mut self, packet: &Packet<'_>) {
@@ -295,10 +284,7 @@ pub mod tests {
         for time in [0, 1, 90_000, (1 << 33) - 1] {
             let mut stream = packets(0x101, &unit(0xc0, time, &data));
             stream.extend(packets(0x100, &unit(0xe0, time, &data)));
-            let layout = Layout {
-                stride: PACKET,
-                first: 0,
-            };
+            let layout = Layout { stride: PACKET, first: 0 };
             let mut packets = Packets::new(layout, 0);
             packets.feed(&stream);
             let mut units: Vec<Unit> = Vec::new();

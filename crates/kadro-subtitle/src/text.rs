@@ -72,10 +72,7 @@ pub(crate) struct Writer {
 
 impl Writer {
     pub fn new(look: Look) -> Self {
-        Writer {
-            spans: Vec::new(),
-            look,
-        }
+        Writer { spans: Vec::new(), look }
     }
 
     pub fn push(&mut self, text: &str) {
@@ -84,10 +81,7 @@ impl Writer {
         }
         match self.spans.last_mut() {
             Some(last) if last.look == self.look => last.text.push_str(text),
-            _ => self.spans.push(Span {
-                text: text.to_owned(),
-                look: self.look,
-            }),
+            _ => self.spans.push(Span { text: text.to_owned(), look: self.look }),
         }
     }
 
@@ -302,14 +296,8 @@ mod tests {
     #[test]
     fn styles_text_by_its_tags() {
         let plain = Look::default();
-        let italic = Look {
-            italic: true,
-            ..plain
-        };
-        let red = Look {
-            color: Some(0xFF0000),
-            ..plain
-        };
+        let italic = Look { italic: true, ..plain };
+        let red = Look { color: Some(0xFF0000), ..plain };
         assert_eq!(
             spans("<i>Hello</i> there,\n<font color=\"#ff0000\">you <b>two</b></font>!"),
             [

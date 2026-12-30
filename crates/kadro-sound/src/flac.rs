@@ -31,7 +31,8 @@ impl Coded for Flac {
             Ok(Some(block)) => {
                 (self.channels, self.last) = (block.channels() as usize, block.duration() as usize);
                 let loudest = (1u32 << (bits - 1)) as f32;
-                let channels: Vec<&[i32]> = (0..block.channels()).map(|channel| block.channel(channel)).collect();
+                let channels: Vec<&[i32]> =
+                    (0..block.channels()).map(|channel| block.channel(channel)).collect();
                 weave(wave(self.channels), self.last, |channel, at| channels[channel][at] as f32 / loudest)
             }
             other => {

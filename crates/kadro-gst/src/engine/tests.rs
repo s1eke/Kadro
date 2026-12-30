@@ -82,22 +82,14 @@ pub(super) fn with_clip(clip: &Path, rate: f64, body: impl FnOnce(&Rig)) {
             let uri = glib::filename_to_uri(clip, None).unwrap();
             let sound = Arc::new(Mutex::new(Vec::new()));
             let events = Rc::new(RefCell::new(Vec::new()));
-            let video = gst::ElementFactory::make("fakesink")
-                .property("sync", true)
-                .build()
-                .unwrap();
+            let video = gst::ElementFactory::make("fakesink").property("sync", true).build().unwrap();
             let audio = recorder(sound.clone());
             let heard = events.clone();
             let engine = Engine::open(&uri, &video, Some(audio.upcast_ref()), rate, move |event| {
                 heard.borrow_mut().push(format!("{event:?}"));
             })
             .unwrap();
-            let rig = Rig {
-                engine,
-                events,
-                sound,
-                context: inner,
-            };
+            let rig = Rig { engine, events, sound, context: inner };
             rig.until("prepared", || rig.engine.prepared.get());
             body(&rig);
         })
@@ -289,11 +281,7 @@ fn seeks_asked_for_meanwhile_leave_only_the_last() {
         for second in 1..=15 {
             rig.engine.seek(gst::ClockTime::from_seconds(second));
             // The position is the target at once: the seek bar never jumps back.
-            assert_eq!(
-                rig.engine.position(),
-                gst::ClockTime::from_seconds(second),
-                "at once"
-            );
+            assert_eq!(rig.engine.position(), gst::ClockTime::from_seconds(second), "at once");
         }
         rig.settle();
         assert_eq!(rig.engine.position(), gst::ClockTime::from_seconds(15));

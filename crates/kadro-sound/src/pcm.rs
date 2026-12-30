@@ -16,7 +16,9 @@ pub struct Pcm {
 
 impl Pcm {
     pub fn known(self) -> bool {
-        (1..=8).contains(&self.channels) && matches!(self.bits, 8 | 16 | 24 | 32) && (self.bits == 32 || !self.float)
+        (1..=8).contains(&self.channels)
+            && matches!(self.bits, 8 | 16 | 24 | 32)
+            && (self.bits == 32 || !self.float)
     }
 
     fn sample(self, bytes: &[u8]) -> f32 {

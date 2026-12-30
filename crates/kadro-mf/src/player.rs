@@ -21,21 +21,21 @@ use windows::{
                 D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0, D3D11_DECODER_PROFILE_H264_VLD_NOFGT,
                 D3D11_DECODER_PROFILE_HEVC_VLD_MAIN, D3D11_DECODER_PROFILE_HEVC_VLD_MAIN10,
                 D3D11_DECODER_PROFILE_MPEG2_VLD, D3D11_DECODER_PROFILE_MPEG2and1_VLD,
-                D3D11_DECODER_PROFILE_VC1_D2010, D3D11_DECODER_PROFILE_VC1_VLD, D3D11_DECODER_PROFILE_VP8_VLD,
-                D3D11_DECODER_PROFILE_VP9_VLD_10BIT_PROFILE2, D3D11_DECODER_PROFILE_VP9_VLD_PROFILE0,
-                D3D11_VIDEO_DECODER_DESC, ID3D11VideoDevice,
+                D3D11_DECODER_PROFILE_VC1_D2010, D3D11_DECODER_PROFILE_VC1_VLD,
+                D3D11_DECODER_PROFILE_VP8_VLD, D3D11_DECODER_PROFILE_VP9_VLD_10BIT_PROFILE2,
+                D3D11_DECODER_PROFILE_VP9_VLD_PROFILE0, D3D11_VIDEO_DECODER_DESC, ID3D11VideoDevice,
             },
             Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_FORMAT_P010},
         },
         Media::MediaFoundation::{
             CLSID_MFMediaEngineClassFactory, IMFAttributes, IMFDXGIDeviceManager, IMFMediaEngine,
             IMFMediaEngineClassFactory, IMFMediaEngineClassFactory_Impl, IMFMediaEngineEx, IMFMediaError,
-            IMFMediaTimeRange, MF_E_SHUTDOWN, MF_MEDIA_ENGINE_DXGI_MANAGER, MF_MEDIA_ENGINE_READY_HAVE_METADATA,
-            MF_MEDIA_ENGINE_STATISTIC, MF_MEDIA_ENGINE_STATISTIC_FRAMES_DROPPED,
-            MF_MEDIA_ENGINE_STATISTIC_FRAMES_RENDERED, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
-            MF_MT_FRAME_RATE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION, MF_SD_LANGUAGE,
-            MF_SD_STREAM_NAME, MFMediaType_Audio, MFMediaType_Video, MFVideoFormat_WMV3, MFVideoTransFunc_2084,
-            MFVideoTransFunc_HLG,
+            IMFMediaTimeRange, MF_E_SHUTDOWN, MF_MEDIA_ENGINE_DXGI_MANAGER,
+            MF_MEDIA_ENGINE_READY_HAVE_METADATA, MF_MEDIA_ENGINE_STATISTIC,
+            MF_MEDIA_ENGINE_STATISTIC_FRAMES_DROPPED, MF_MEDIA_ENGINE_STATISTIC_FRAMES_RENDERED,
+            MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_FRAME_RATE, MF_MT_MAJOR_TYPE,
+            MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION, MF_SD_LANGUAGE, MF_SD_STREAM_NAME, MFMediaType_Audio,
+            MFMediaType_Video, MFVideoFormat_WMV3, MFVideoTransFunc_2084, MFVideoTransFunc_HLG,
         },
         System::Com::{
             CLSCTX_INPROC_SERVER, CoGetClassObject, CoRegisterClassObject, IClassFactory, IClassFactory_Impl,
@@ -136,7 +136,12 @@ pub fn watch() -> Result<(), Error> {
 struct Factory(IClassFactory);
 
 impl IClassFactory_Impl for Factory_Impl {
-    fn CreateInstance(&self, outer: Ref<IUnknown>, wanted: *const GUID, object: *mut *mut c_void) -> Answer<()> {
+    fn CreateInstance(
+        &self,
+        outer: Ref<IUnknown>,
+        wanted: *const GUID,
+        object: *mut *mut c_void,
+    ) -> Answer<()> {
         if outer.is_some() {
             return Err(CLASS_E_NOAGGREGATION.into());
         }
@@ -164,7 +169,8 @@ impl IMFMediaEngineClassFactory_Impl for Maker_Impl {
         let player = unsafe { self.0.CreateInstance(flags, attributes)? };
         if let Ok(engine) = player.cast() {
             // SAFETY: a plain call.
-            let cards = |given: &IMFAttributes| unsafe { given.GetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER) }.ok();
+            let cards =
+                |given: &IMFAttributes| unsafe { given.GetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER) }.ok();
             let mut players = living();
             players.push(Player { engine, cards: attributes.and_then(cards) });
             PLAYERS.with(|all| all.replace(players));
@@ -244,7 +250,9 @@ pub fn film(src: &str) -> Option<Film> {
             codec: name_of(guid(&engine, stream, &MF_MT_SUBTYPE).unwrap_or_default()),
             width,
             height,
-            frame_rate: rate.map(|rate| (rate >> 32) as f64 / (rate as u32) as f64).filter(|rate| rate.is_normal()),
+            frame_rate: rate
+                .map(|rate| (rate >> 32) as f64 / (rate as u32) as f64)
+                .filter(|rate| rate.is_normal()),
             transfer: match transfer {
                 _ if transfer == MFVideoTransFunc_2084.0 => Some(16),
                 _ if transfer == MFVideoTransFunc_HLG.0 => Some(18),

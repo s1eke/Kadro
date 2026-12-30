@@ -84,11 +84,7 @@ impl Sources {
             (None, None) => Some(String::new()),
             (None, Some(_)) => None,
         };
-        let access = access(
-            &form.user,
-            password.as_deref().unwrap_or_default(),
-            form.any_certificate,
-        );
+        let access = access(&form.user, password.as_deref().unwrap_or_default(), form.any_certificate);
         let mut dav = Dav::new(core.http.clone(), &form.address, access).map_err(Failure::from)?;
         if let (None, Some(id)) = (&password, id) {
             let (core, address) = (core.clone(), dav.address().to_string());
@@ -128,11 +124,7 @@ impl Sources {
                 Some(password) => core.save_password(id, &password),
                 None => true,
             };
-            Ok(Added {
-                id,
-                name: new.name,
-                remembered,
-            })
+            Ok(Added { id, name: new.name, remembered })
         });
         let added = joined(added.await)?;
         changed(|changes| changes.sources += 1);

@@ -195,8 +195,7 @@ async fn sounds_of(id: u32, src: String) -> Vec<(SoundTrack, Option<usize>)> {
         told.unwrap_or_default().into_iter().map(sound).collect()
     };
     #[cfg(target_os = "android")]
-    let told: Vec<Told> =
-        crate::android::sounds::of(open.look.first().cloned(), src, &open.sounds).await;
+    let told: Vec<Told> = crate::android::sounds::of(open.look.first().cloned(), src, &open.sounds).await;
     #[cfg(windows)]
     let told: Vec<Told> = {
         let _ = &open;
@@ -340,11 +339,7 @@ impl Player {
     /// ahead follows from it.
     pub fn playing(id: u32, time: f64, rate: f64, duration: f64) {
         if let Some((core, stream)) = stream_of(id) {
-            let playing = Playing {
-                time,
-                rate,
-                duration,
-            };
+            let playing = Playing { time, rate, duration };
             core.streams.playing(stream, playing);
         }
     }
@@ -554,12 +549,7 @@ impl Player {
         let progress = core.streams.progress(stream, time)?;
         let buffered = progress.buffered.into_iter();
         Some(Progress {
-            buffered: buffered
-                .map(|time| Stretch {
-                    start: time.start,
-                    end: time.end,
-                })
-                .collect(),
+            buffered: buffered.map(|time| Stretch { start: time.start, end: time.end }).collect(),
             speed: progress.speed,
             fastest: progress.fastest,
             waiting: progress.waiting,
@@ -772,11 +762,7 @@ async fn open_address(core: &Arc<Core>, address: &str) -> Result<Found, Failure>
     Ok(Found::Stream(open_stream(core, file, name).await?))
 }
 
-async fn open_stream(
-    core: &Core,
-    file: HttpFile,
-    name: Option<String>,
-) -> Result<Ready, Failure> {
+async fn open_stream(core: &Core, file: HttpFile, name: Option<String>) -> Result<Ready, Failure> {
     let mut config = Config::default();
     let connections = core.library.setting("connections")?;
     if let Some(connections) = connections.and_then(|number| number.parse().ok()) {
@@ -873,13 +859,7 @@ fn picture_name(title: &str, time: f64) -> String {
         .collect();
     let ms = (time * 1000.0).max(0.0) as u64;
     let (seconds, ms) = (ms / 1000, ms % 1000);
-    format!(
-        "{} {:02}.{:02}.{:02}.{ms:03}.jpg",
-        title.trim(),
-        seconds / 3600,
-        seconds / 60 % 60,
-        seconds % 60
-    )
+    format!("{} {:02}.{:02}.{:02}.{ms:03}.jpg", title.trim(), seconds / 3600, seconds / 60 % 60, seconds % 60)
 }
 
 #[cfg(test)]

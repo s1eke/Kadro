@@ -99,7 +99,8 @@ fn pixels(jpeg: &[u8]) -> Option<usize> {
         let part = rest.get(2..2 + usize::from(u16::from_be_bytes([high, low])))?;
         // The start of a frame, of any of the ways to code one.
         if matches!(kind, 0xc0..=0xcf) && !matches!(kind, 0xc4 | 0xc8 | 0xcc) {
-            let side = |at: usize| Some(usize::from(u16::from_be_bytes([*part.get(at)?, *part.get(at + 1)?])));
+            let side =
+                |at: usize| Some(usize::from(u16::from_be_bytes([*part.get(at)?, *part.get(at + 1)?])));
             return Some(side(3)? * side(5)?);
         }
         rest = &rest[2 + part.len()..];
@@ -132,11 +133,7 @@ impl Pictures {
             // Of the last run, if it ended early.
             let _ = fs::remove_dir_all(cache.join("open"));
         }
-        Pictures {
-            left: made(data, "stills"),
-            files: made(cache, "stills"),
-            open: made(cache, "open"),
-        }
+        Pictures { left: made(data, "stills"), files: made(cache, "stills"), open: made(cache, "open") }
     }
 
     /// Keeps the picture of where a video was left.

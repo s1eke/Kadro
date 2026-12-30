@@ -64,12 +64,7 @@ impl Inside {
             Coding::Ass => Script::read(&String::from_utf8_lossy(setup)).0,
             _ => Script::default(),
         };
-        Inside {
-            coding,
-            script,
-            counted: HashSet::new(),
-            painted: HashMap::new(),
-        }
+        Inside { coding, script, counted: HashSet::new(), painted: HashMap::new() }
     }
 
     /// What `texts` look like on the screen, in the order they appear. None
@@ -131,10 +126,7 @@ impl Inside {
                 // It was only said again.
                 Some(last) if last.end == set.start && last.pictures == pictures => last.end = end,
                 _ if pictures.is_empty() || end <= set.start => {}
-                _ => cues.push(Cue {
-                    pictures,
-                    ..Cue::new(set.start, end, Vec::new())
-                }),
+                _ => cues.push(Cue { pictures, ..Cue::new(set.start, end, Vec::new()) }),
             }
         }
         cues
@@ -146,12 +138,7 @@ impl Inside {
         let mut fields = line.splitn(9, ',');
         let number = fields.next()?.trim().parse();
         let style = style_name(fields.nth(1)?.trim());
-        let line = Line {
-            start,
-            end,
-            style,
-            text: fields.nth(5)?,
-        };
+        let line = Line { start, end, style, text: fields.nth(5)? };
         if number.is_ok_and(|number| self.counted.insert(number)) {
             self.script.count(&line);
         }
@@ -234,11 +221,7 @@ mod tests {
     use super::*;
 
     fn text(start: f64, end: impl Into<Option<f64>>, data: &[u8]) -> Text<'_> {
-        Text {
-            start,
-            end: end.into(),
-            data,
-        }
+        Text { start, end: end.into(), data }
     }
 
     fn atom(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
@@ -253,13 +236,16 @@ mod tests {
     #[test]
     fn reads_the_texts_of_srt() {
         let mut inside = Inside::new(Coding::Srt, b"");
-        let cues = all(&mut inside, &[
-            text(1.0, 2.0, "第一行\r\n<i>第二行</i>\0".as_bytes()),
-            text(3.0, None, b"{\\an8}Up"),
-            text(3.0, None, b"with it"),
-            text(5.0, None, b"alone"),
-            text(6.0, 7.0, b" "),
-        ]);
+        let cues = all(
+            &mut inside,
+            &[
+                text(1.0, 2.0, "第一行\r\n<i>第二行</i>\0".as_bytes()),
+                text(3.0, None, b"{\\an8}Up"),
+                text(3.0, None, b"with it"),
+                text(5.0, None, b"alone"),
+                text(6.0, 7.0, b" "),
+            ],
+        );
         let told: Vec<_> = cues.iter().map(|cue| (cue.start, cue.end, cue.text())).collect();
         assert_eq!(
             told,
@@ -303,9 +289,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         assert_eq!(cues[1].spans[0].look.scale, 0.75);
 
         // Whatever comes later, the usual size stays what it is.
-        let second: Vec<_> = (2..5)
-            .map(|n| format!("{n},0,Sign,,0,0,0,,{{\\pos(1,1)}}{n}").into_bytes())
-            .collect();
+        let second: Vec<_> =
+            (2..5).map(|n| format!("{n},0,Sign,,0,0,0,,{{\\pos(1,1)}}{n}").into_bytes()).collect();
         let mut texts = first.to_vec();
         texts.extend(second.iter().map(|data| text(1.7, 3.0, data)));
         for _ in 0..3 {
@@ -344,12 +329,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         let wide: Vec<u8> = "\u{feff}宽".encode_utf16().flat_map(u16::to_be_bytes).collect();
         let wide = [&(wide.len() as u16).to_be_bytes()[..], &wide].concat();
         let mut inside = Inside::new(Coding::Timed, b"");
-        let cues = all(&mut inside, &[
-            text(1.0, 2.0, &sample),
-            text(2.0, 3.0, &[0, 0]),
-            text(3.0, 4.0, &wide),
-            text(4.0, 5.0, &[0, 9, b'x']),
-        ]);
+        let cues = all(
+            &mut inside,
+            &[
+                text(1.0, 2.0, &sample),
+                text(2.0, 3.0, &[0, 0]),
+                text(3.0, 4.0, &wide),
+                text(4.0, 5.0, &[0, 9, b'x']),
+            ],
+        );
         assert_eq!(cues.len(), 2);
         let spans: Vec<_> = cues[0].spans.iter().map(|s| (s.text.as_str(), s.look.italic)).collect();
         assert_eq!(spans, [("你好 ", false), ("world", true)]);

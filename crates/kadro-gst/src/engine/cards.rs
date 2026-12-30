@@ -83,16 +83,13 @@ mod card {
 
             fn pad_templates() -> &'static [gst::PadTemplate] {
                 static TEMPLATES: LazyLock<Vec<gst::PadTemplate>> = LazyLock::new(|| {
-                    let coming = gst::Caps::builder("video/x-vp8")
-                        .field("width", super::super::WIDTH as i32)
-                        .build();
+                    let coming =
+                        gst::Caps::builder("video/x-vp8").field("width", super::super::WIDTH as i32).build();
                     let going = gst::Caps::builder("video/x-raw").build();
                     let always = gst::PadPresence::Always;
                     vec![
-                        gst::PadTemplate::new("sink", gst::PadDirection::Sink, always, &coming)
-                            .unwrap(),
-                        gst::PadTemplate::new("src", gst::PadDirection::Src, always, &going)
-                            .unwrap(),
+                        gst::PadTemplate::new("sink", gst::PadDirection::Sink, always, &coming).unwrap(),
+                        gst::PadTemplate::new("src", gst::PadDirection::Src, always, &going).unwrap(),
                     ]
                 });
                 &TEMPLATES

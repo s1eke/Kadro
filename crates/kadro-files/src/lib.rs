@@ -14,8 +14,8 @@ pub use natural::compare;
 
 /// What a video's name ends in.
 const VIDEOS: &[&str] = &[
-    "3g2", "3gp", "asf", "avi", "divx", "f4v", "flv", "m2ts", "m2v", "m4v", "mkv", "mov", "mp4",
-    "mpeg", "mpg", "mts", "mxf", "ogm", "ogv", "rm", "rmvb", "ts", "vob", "webm", "wmv",
+    "3g2", "3gp", "asf", "avi", "divx", "f4v", "flv", "m2ts", "m2v", "m4v", "mkv", "mov", "mp4", "mpeg",
+    "mpg", "mts", "mxf", "ogm", "ogv", "rm", "rmvb", "ts", "vob", "webm", "wmv",
 ];
 
 /// How deep a folder that is opened whole is looked through.
@@ -137,10 +137,7 @@ pub fn pictures() -> Option<PathBuf> {
 /// The folders people keep videos in, where the system has them.
 pub fn usual_folders() -> Vec<(Usual, PathBuf)> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let folders = [
-        (Usual::Videos, dirs::video_dir()),
-        (Usual::Downloads, dirs::download_dir()),
-    ];
+    let folders = [(Usual::Videos, dirs::video_dir()), (Usual::Downloads, dirs::download_dir())];
     // Phones give an app no such folders.
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let folders: [(Usual, Option<PathBuf>); 0] = [];

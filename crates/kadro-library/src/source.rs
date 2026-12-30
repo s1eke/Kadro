@@ -95,10 +95,7 @@ mod tests {
         assert_eq!(library.sources().unwrap()[0].name, "NAS");
         assert_eq!(library.source(source.id + 1).unwrap(), None);
 
-        let place = Place::Dav {
-            source: source.id,
-            path: "/a.mkv".into(),
-        };
+        let place = Place::Dav { source: source.id, path: "/a.mkv".into() };
         let media = library.media_at(&place, &Details::default()).unwrap();
         library.save_position(media.id, 50.0, 100.0).unwrap();
         library.delete_source(source.id).unwrap();

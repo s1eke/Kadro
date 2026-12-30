@@ -209,17 +209,9 @@ mod imp {
         fn on_event(&self, event: Event) {
             let stream = self.obj();
             match event {
-                Event::Prepared {
-                    has_audio,
-                    has_video,
-                    seekable,
-                    duration,
-                } => stream.stream_prepared(
-                    has_audio,
-                    has_video,
-                    seekable,
-                    duration.useconds() as i64,
-                ),
+                Event::Prepared { has_audio, has_video, seekable, duration } => {
+                    stream.stream_prepared(has_audio, has_video, seekable, duration.useconds() as i64)
+                }
                 Event::Reopening => {
                     // One that is held already is still the last there was.
                     let picture = self.picture();
@@ -361,9 +353,7 @@ impl MediaFile {
 fn video_sink() -> Result<(gst::Element, gdk::Paintable), glib::BoolError> {
     let sink = gst::ElementFactory::make("gtk4paintablesink").build()?;
     let frame = sink.property::<gdk::Paintable>("paintable");
-    let has_gl = frame
-        .property::<Option<gdk::GLContext>>("gl-context")
-        .is_some();
+    let has_gl = frame.property::<Option<gdk::GLContext>>("gl-context").is_some();
     let make = |name: &str| gst::ElementFactory::make(name).build();
     let chain = if has_gl && gst::ElementFactory::find("glupload").is_some() {
         graphics::match_gtk(&sink);
@@ -377,9 +367,8 @@ fn video_sink() -> Result<(gst::Element, gdk::Paintable), glib::BoolError> {
     let bin = gst::Bin::new();
     bin.add_many(&chain)?;
     gst::Element::link_many(&chain)?;
-    let pad = chain[0]
-        .static_pad("sink")
-        .ok_or_else(|| glib::bool_error!("the first element has no sink pad"))?;
+    let pad =
+        chain[0].static_pad("sink").ok_or_else(|| glib::bool_error!("the first element has no sink pad"))?;
     bin.add_pad(&gst::GhostPad::with_target(&pad)?)?;
     Ok((bin.upcast(), frame))
 }

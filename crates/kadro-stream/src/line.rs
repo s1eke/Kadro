@@ -53,14 +53,7 @@ struct Flow {
 
 impl Line {
     pub fn new(link: Link) -> Self {
-        Line {
-            link,
-            together: false,
-            arrivals: VecDeque::new(),
-            shown: None,
-            full: None,
-            capacity: None,
-        }
+        Line { link, together: false, arrivals: VecDeque::new(), shown: None, full: None, capacity: None }
     }
 
     /// The server took so long to answer.
@@ -221,10 +214,7 @@ mod tests {
         fn new() -> Self {
             let mut line = Line::new(Link::default());
             line.answered(Duration::from_millis(50));
-            Test {
-                line,
-                now: Instant::now(),
-            }
+            Test { line, now: Instant::now() }
         }
 
         /// So many `requests` bring `speed` bytes a second for so many

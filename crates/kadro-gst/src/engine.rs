@@ -30,23 +30,14 @@ pub const MAX_RATE: f64 = 4.0;
 const LOOPBACK_BUFFER: gst::ClockTime = gst::ClockTime::from_mseconds(800);
 
 pub(crate) fn clamp_rate(rate: f64) -> f64 {
-    if rate.is_finite() {
-        rate.clamp(MIN_RATE, MAX_RATE)
-    } else {
-        1.0
-    }
+    if rate.is_finite() { rate.clamp(MIN_RATE, MAX_RATE) } else { 1.0 }
 }
 
 /// What a stream reports.
 #[derive(Debug)]
 pub(crate) enum Event {
     /// The first frame is there; sent once.
-    Prepared {
-        has_audio: bool,
-        has_video: bool,
-        seekable: bool,
-        duration: gst::ClockTime,
-    },
+    Prepared { has_audio: bool, has_video: bool, seekable: bool, duration: gst::ClockTime },
     /// It is about to open anew, to go on with another decoder. The sink
     /// loses its picture until that one has a first.
     Reopening,
@@ -124,10 +115,7 @@ impl Engine {
             .property("video-sink", video_sink)
             .build()?;
         // No `text`: Kadro draws subtitles itself, over the picture.
-        playbin.set_property_from_str(
-            "flags",
-            "video+audio+soft-volume+buffering+deinterlace",
-        );
+        playbin.set_property_from_str("flags", "video+audio+soft-volume+buffering+deinterlace");
         // `scaletempo` takes three sample formats: convert to them first.
         let filter = gst::parse::bin_from_description("audioconvert ! scaletempo", true)
             .map_err(|error| glib::bool_error!("audio filter: {error}"))?;
@@ -257,9 +245,7 @@ impl Engine {
     }
 
     pub(crate) fn duration(&self) -> gst::ClockTime {
-        self.playbin
-            .query_duration::<gst::ClockTime>()
-            .unwrap_or_default()
+        self.playbin.query_duration::<gst::ClockTime>().unwrap_or_default()
     }
 
     /// What there is to hear in the film.
@@ -294,9 +280,7 @@ impl Engine {
         if plays {
             return false;
         }
-        let is_sound = |stream: &&gst::Stream| {
-            stream.stream_type().contains(gst::StreamType::AUDIO)
-        };
+        let is_sound = |stream: &&gst::Stream| stream.stream_type().contains(gst::StreamType::AUDIO);
         let playing = self.streams.borrow();
         let wanted = playing.iter().filter(|stream| !is_sound(stream)).chain([&sound]);
         let ids: Vec<glib::GString> = wanted.filter_map(|stream| stream.stream_id()).collect();
@@ -375,10 +359,8 @@ impl Engine {
         if self.failed.get() {
             return;
         }
-        let runs = self.playing.get()
-            && !self.buffering.get()
-            && !self.ended.get()
-            && self.seeking.get().is_none();
+        let runs =
+            self.playing.get() && !self.buffering.get() && !self.ended.get() && self.seeking.get().is_none();
         if !runs {
             let _ = self.playbin.set_state(gst::State::Paused);
         } else if !self.awaits_frame() {
@@ -411,11 +393,7 @@ impl Engine {
 
     /// The seek to `to`, at the speed the app wants.
     fn to(&self, to: gst::ClockTime) -> Seek {
-        Seek {
-            to,
-            rate: self.rate.get(),
-            pictured: false,
-        }
+        Seek { to, rate: self.rate.get(), pictured: false }
     }
 
     fn start(&self, seek: Seek) {
@@ -473,10 +451,7 @@ impl Engine {
             MessageView::Error(error) => {
                 log::warn!(
                     "{}: {} ({})",
-                    error
-                        .src()
-                        .map(|src| src.path_string().to_string())
-                        .unwrap_or_default(),
+                    error.src().map(|src| src.path_string().to_string()).unwrap_or_default(),
                     error.error(),
                     error.debug().unwrap_or_default()
                 );
@@ -513,9 +488,7 @@ impl Engine {
         let Some(decoder) = decoder else {
             return false;
         };
-        let its_own = error
-            .src()
-            .is_some_and(|src| src == &decoder || src.has_as_ancestor(&decoder));
+        let its_own = error.src().is_some_and(|src| src == &decoder || src.has_as_ancestor(&decoder));
         its_own || !error.error().is::<gst::ResourceError>()
     }
 
@@ -629,9 +602,7 @@ fn takes_fields(decoder: &gst::Element) -> bool {
 fn has_fields(caps: &gst::Caps) -> bool {
     caps.structure(0).is_some_and(|stream| {
         stream.get::<&str>("coded-picture-structure") == Ok("field")
-            || stream
-                .get::<&str>("interlace-mode")
-                .is_ok_and(|mode| mode != "progressive")
+            || stream.get::<&str>("interlace-mode").is_ok_and(|mode| mode != "progressive")
     })
 }
 

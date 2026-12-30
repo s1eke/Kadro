@@ -62,10 +62,7 @@ async fn browses_and_plays_from_a_webdav_server() {
     let odd = if cfg!(windows) { "100% real!.mp4" } else { "100% real?.mp4" };
     write(&folder, odd, b"x");
     for login in [LoginKind::Basic, LoginKind::Digest] {
-        let conditions = Conditions {
-            login: Some(login),
-            ..Conditions::default()
-        };
+        let conditions = Conditions { login: Some(login), ..Conditions::default() };
         let origin = Origin::start(Files::Folder(folder.path().to_owned()), conditions).await;
         let http = Http::new().unwrap();
         let address = origin.url("/");
@@ -111,23 +108,14 @@ async fn tells_progress_on_the_clock_of_the_player() {
     // 100 s at 1 MiB a second, over a line that carries 2 MiB a second.
     let origin = Origin::start(
         Files::one("/a.mkv", 100 * MIB),
-        Conditions {
-            total: Some(2 * MIB),
-            ..Conditions::default()
-        },
+        Conditions { total: Some(2 * MIB), ..Conditions::default() },
     )
     .await;
     let streams = Streams::start(None, 0).await.unwrap();
-    let ready = streams
-        .open(url_file(&origin, "/a.mkv"), Some("名字".into()), Config::default())
-        .await
-        .unwrap();
+    let ready =
+        streams.open(url_file(&origin, "/a.mkv"), Some("名字".into()), Config::default()).await.unwrap();
     assert_eq!(ready.name.as_deref(), Some("名字"));
-    let playing = Playing {
-        time: 0.0,
-        rate: 1.0,
-        duration: 100.0,
-    };
+    let playing = Playing { time: 0.0, rate: 1.0, duration: 100.0 };
     streams.playing(ready.id, playing);
     let url = ready.url.clone();
     let player = tokio::spawn(async move { get(&url, 0, 100 * MIB).await });
@@ -147,10 +135,7 @@ async fn tells_progress_on_the_clock_of_the_player() {
     streams.aim(ready.id, Some(50.0));
     sleep(Duration::from_millis(1500)).await;
     let progress = streams.progress(ready.id, 0.0).unwrap();
-    assert!(
-        progress.buffered.iter().any(|time| time.start <= 50.0 && time.end > 50.0),
-        "{progress:?}"
-    );
+    assert!(progress.buffered.iter().any(|time| time.start <= 50.0 && time.end > 50.0), "{progress:?}");
     let (_, data) = get(&ready.url, 50 * MIB, 1000).await;
     assert!(data == made(50 * MIB..50 * MIB + 1000));
     streams.close(ready.id);
@@ -264,11 +249,8 @@ async fn goes_on_at_the_keyframe_before_where_a_film_was_left() {
     // 200 KB a second, a keyframe every ten, or every forty.
     write(&folder, "a.mp4", &film(120, 10, 20_000));
     write(&folder, "b.mp4", &film(120, 40, 20_000));
-    let slow = Conditions {
-        delay: Duration::from_millis(50),
-        total: Some(1_000_000),
-        ..Conditions::default()
-    };
+    let slow =
+        Conditions { delay: Duration::from_millis(50), total: Some(1_000_000), ..Conditions::default() };
     let origin = Origin::start(Files::Folder(folder.path().to_owned()), slow).await;
     let streams = Streams::start(None, 0).await.unwrap();
     let open = async |name: &str| {
@@ -301,11 +283,8 @@ async fn brings_the_beginning_then_the_place_and_nothing_else() {
     // A megabyte a second, a keyframe every ten.
     let folder = tempdir().unwrap();
     write(&folder, "a.mp4", &film(100, 10, 100_000));
-    let slow = Conditions {
-        delay: Duration::from_millis(50),
-        total: Some(3_300_000),
-        ..Conditions::default()
-    };
+    let slow =
+        Conditions { delay: Duration::from_millis(50), total: Some(3_300_000), ..Conditions::default() };
     let origin = Origin::start(Files::Folder(folder.path().to_owned()), slow).await;
     let streams = Streams::start(None, 0).await.unwrap();
     let ready = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());
@@ -340,11 +319,8 @@ async fn brings_the_beginning_then_the_place_and_nothing_else() {
 async fn pauses_nobody_on_the_way_to_where_they_are_sent() {
     let folder = tempdir().unwrap();
     write(&folder, "a.mp4", &film(100, 10, 100_000));
-    let slow = Conditions {
-        delay: Duration::from_millis(50),
-        total: Some(2_500_000),
-        ..Conditions::default()
-    };
+    let slow =
+        Conditions { delay: Duration::from_millis(50), total: Some(2_500_000), ..Conditions::default() };
     let origin = Origin::start(Files::Folder(folder.path().to_owned()), slow).await;
     let streams = Streams::start(None, 0).await.unwrap();
     let ready = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());
@@ -374,20 +350,13 @@ async fn opens(bitrate: u32, rate: f64, line: Conditions) -> Played {
     // That of a film of two hours.
     let index = 500_000;
     write(&folder, "a.mp4", &film_with(index, 30, 5, bitrate / 10));
-    let line = Conditions {
-        handshake: Duration::from_millis(100),
-        delay: Duration::from_millis(100),
-        ..line
-    };
+    let line =
+        Conditions { handshake: Duration::from_millis(100), delay: Duration::from_millis(100), ..line };
     let origin = Origin::start(Files::Folder(folder.path().to_owned()), line).await;
     let streams = Arc::new(Streams::start(None, 0).await.unwrap());
     let ready = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());
     let id = ready.await.unwrap().id;
-    let film = Film {
-        rate,
-        begins_at: index as u64,
-        ..Film::new(bitrate.into())
-    };
+    let film = Film { rate, begins_at: index as u64, ..Film::new(bitrate.into()) };
     let mut player = Player::of(&streams, id, film);
     player.go(0.0, 0.0, false, Duration::from_secs(7)).await
 }
@@ -396,14 +365,8 @@ async fn opens(bitrate: u32, rate: f64, line: Conditions) -> Played {
 /// same, and does not stop again.
 #[tokio::test(flavor = "multi_thread")]
 async fn plays_on_once_it_has_begun() {
-    let all = |total| Conditions {
-        total: Some(total),
-        ..Conditions::default()
-    };
-    let each = |limit| Conditions {
-        per_connection: Some(limit),
-        ..Conditions::default()
-    };
+    let all = |total| Conditions { total: Some(total), ..Conditions::default() };
+    let each = |limit| Conditions { per_connection: Some(limit), ..Conditions::default() };
     // Bytes a second of film, the speed, the line, and how long it may take.
     let films = [
         ("usual", 390_000, 1.0, all(1_300_000), 2200),
@@ -412,9 +375,8 @@ async fn plays_on_once_it_has_begun() {
         ("large", 3_000_000, 1.0, all(6_000_000), 2600),
         ("both", 3_000_000, 1.0, each(1_500_000), 3700),
     ];
-    let films = films.map(|(name, bitrate, rate, line, most)| {
-        (name, tokio::spawn(opens(bitrate, rate, line)), most)
-    });
+    let films =
+        films.map(|(name, bitrate, rate, line, most)| (name, tokio::spawn(opens(bitrate, rate, line)), most));
     for (name, played, most) in films {
         let played = played.await.unwrap();
         assert!(played.begun < Duration::from_millis(most), "{name}: {played:?}");
@@ -442,11 +404,7 @@ async fn plays_on_wherever_the_last_keyframe_is() {
     let streams = Arc::new(Streams::start(None, 0).await.unwrap());
     let ready = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());
     let id = ready.await.unwrap().id;
-    let film = Film {
-        packet: 23,
-        apart: Some(5000),
-        ..Film::new(bitrate.into())
-    };
+    let film = Film { packet: 23, apart: Some(5000), ..Film::new(bitrate.into()) };
     let mut player = Player::of(&streams, id, film);
     player.go(0.0, 0.0, false, Duration::from_secs(4)).await;
     for time in [44.6, 79.2] {
@@ -462,10 +420,7 @@ async fn goes_to_the_keyframe_where_the_rest_would_take_long() {
     // 200 KB a second, a keyframe every ten.
     let folder = tempdir().unwrap();
     write(&folder, "a.mp4", &film(120, 10, 20_000));
-    let slow = Conditions {
-        total: Some(1_200_000),
-        ..Conditions::default()
-    };
+    let slow = Conditions { total: Some(1_200_000), ..Conditions::default() };
     let origin = Origin::start(Files::Folder(folder.path().to_owned()), slow).await;
     let streams = Streams::start(None, 0).await.unwrap();
     let ready = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());

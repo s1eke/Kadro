@@ -160,8 +160,9 @@ pub(super) fn of_code(code: &[u8]) -> String {
         b"alac" => "ALAC",
         b".mp3" | b"mp3 " => "MP3",
         b"samr" | b"sawb" => "AMR",
-        b"sowt" | b"twos" | b"lpcm" | b"ipcm" | b"fpcm" | b"in24" | b"in32" | b"fl32"
-        | b"fl64" | b"raw " => "PCM",
+        b"sowt" | b"twos" | b"lpcm" | b"ipcm" | b"fpcm" | b"in24" | b"in32" | b"fl32" | b"fl64" | b"raw " => {
+            "PCM"
+        }
         b"tx3g" | b"text" => "Timed Text",
         b"wvtt" => "WebVTT",
         b"stpp" => "TTML",

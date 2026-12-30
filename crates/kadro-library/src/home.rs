@@ -24,11 +24,9 @@ impl Library {
         if let Some(last) = last.filter(|last| !last.is_empty()) {
             let inside = |column: &str| format!("substr({column}, 1, length(?1) + 1) = ?1 || '/'");
             let moved = |column: &str| format!("?2 || substr({column}, length(?1) + 1)");
-            for (column, of, before) in [
-                ("path", "kind = 'file' AND", ""),
-                ("still", "", ""),
-                ("subtitle", "", "file:"),
-            ] {
+            for (column, of, before) in
+                [("path", "kind = 'file' AND", ""), ("still", "", ""), ("subtitle", "", "file:")]
+            {
                 transaction.execute(
                     &format!(
                         "UPDATE OR IGNORE media SET {column} = {} WHERE {of} {}",
@@ -76,9 +74,7 @@ mod tests {
         library.save_position(own.id, 600.0, 7200.0).unwrap();
         // Not in it, though the path begins alike.
         let other = at(&library, "/var/Application/AAAA2/a.mp4");
-        library
-            .set_setting("hiddenFolders", "[\"/var/Application/AAAA/Documents\",\"/films\"]")
-            .unwrap();
+        library.set_setting("hiddenFolders", "[\"/var/Application/AAAA/Documents\",\"/films\"]").unwrap();
 
         library.follow_home("/var/Application/BBBBBB").unwrap();
         let own = library.media(own.id).unwrap().unwrap();

@@ -248,10 +248,7 @@ struct Place {
 impl Descriptor {
     pub fn new(session: Session, role: Role) -> Self {
         Descriptor {
-            patience: Patience {
-                held: session.held(),
-                late: Duration::ZERO,
-            },
+            patience: Patience { held: session.held(), late: Duration::ZERO },
             session,
             role,
             places: Vec::new(),
@@ -315,11 +312,7 @@ impl Descriptor {
                     let start = start(&self.session, pace);
                     reader.begins(start.film, start.pause);
                 }
-                Place {
-                    since: reader.pos(),
-                    reader,
-                    used: Instant::now(),
-                }
+                Place { since: reader.pos(), reader, used: Instant::now() }
             }
         };
         self.places.retain(|place| place.used.elapsed() < FORGOTTEN);
@@ -366,11 +359,7 @@ impl Patience {
                 Ok(data) => return data,
                 Err(_) if reader.is_passed() => {}
                 Err(_) => {
-                    let line = Line {
-                        pace,
-                        headroom: reader.speed() / pace.demand(),
-                        link: reader.link(),
-                    };
+                    let line = Line { pace, headroom: reader.speed() / pace.demand(), link: reader.link() };
                     reader.hold(line.lacks(reader.lasts(*since)));
                     self.late = Duration::ZERO;
                 }

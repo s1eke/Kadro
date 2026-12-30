@@ -188,9 +188,7 @@ impl System {
 }
 
 /// The result of work that ran on another thread.
-pub fn joined<T, E: std::fmt::Display>(
-    result: Result<Result<T, Failure>, E>,
-) -> Result<T, Failure> {
+pub fn joined<T, E: std::fmt::Display>(result: Result<Result<T, Failure>, E>) -> Result<T, Failure> {
     // It panicked, which the log has.
     result.map_err(|error| Failure::new("closed", error))?
 }
@@ -231,7 +229,9 @@ async fn install_backend() -> (bool, Option<String>) {
 /// to know it.
 #[cfg(windows)]
 async fn install_backend() -> (bool, Option<String>) {
-    fn failed<T: std::fmt::Display, E: std::fmt::Display>(result: Result<Result<(), T>, E>) -> Option<String> {
+    fn failed<T: std::fmt::Display, E: std::fmt::Display>(
+        result: Result<Result<(), T>, E>,
+    ) -> Option<String> {
         result.map_or_else(|error| Some(error.to_string()), |done| done.err().map(|error| error.to_string()))
     }
     if let Some(error) = failed(blocking(kadro_mf::decode_sounds).await) {
@@ -273,8 +273,7 @@ mod awake {
         };
         match (on, HELD.get()) {
             (true, None) => {
-                let what = gtk::ApplicationInhibitFlags::IDLE
-                    | gtk::ApplicationInhibitFlags::SUSPEND;
+                let what = gtk::ApplicationInhibitFlags::IDLE | gtk::ApplicationInhibitFlags::SUSPEND;
                 let held = app.inhibit(app.active_window().as_ref(), what, Some("Kadro"));
                 HELD.set(Some(held).filter(|held| *held != 0));
             }
@@ -346,8 +345,7 @@ mod awake {
                     string(c"Kadro plays a video", |name| {
                         let mut id = 0;
                         // SAFETY: both strings live for as long as the call.
-                        let error =
-                            unsafe { IOPMAssertionCreateWithName(kind, ON, name, &raw mut id) };
+                        let error = unsafe { IOPMAssertionCreateWithName(kind, ON, name, &raw mut id) };
                         (error == 0).then_some(id)
                     })
                 });

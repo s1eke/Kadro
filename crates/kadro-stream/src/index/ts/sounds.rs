@@ -210,14 +210,7 @@ fn ac3(data: &[u8]) -> Option<Frame> {
         }
         _ => return None,
     };
-    Some(Frame {
-        len,
-        header: 0,
-        samples: 256 * blocks,
-        rate,
-        channels,
-        sort: version,
-    })
+    Some(Frame { len, header: 0, samples: 256 * blocks, rate, channels, sort: version })
 }
 
 /// DTS (ETSI TS 102 114): what every decoder of it can play.
@@ -248,7 +241,8 @@ pub mod tests {
     /// A frame of AAC: 48 kHz, stereo.
     pub fn adts(data: &[u8]) -> Vec<u8> {
         let len = data.len() + 7;
-        let mut made = vec![0xff, 0xf1, 0x4c, 0x80 | (len >> 11) as u8, (len >> 3) as u8, (len << 5) as u8 | 0x1f, 0xfc];
+        let mut made =
+            vec![0xff, 0xf1, 0x4c, 0x80 | (len >> 11) as u8, (len >> 3) as u8, (len << 5) as u8 | 0x1f, 0xfc];
         made.extend(data);
         made
     }
@@ -273,8 +267,14 @@ pub mod tests {
         assert_eq!(read(Coding::Mpeg, &[0xff, 0xfd, 0xa4, 0]), Some((576, 1152, 48_000, 2)));
         assert_eq!(read(Coding::Mpeg, &[0xff, 0xfb, 0x92, 0xc0]), Some((418, 1152, 44_100, 1)));
         // AC-3: 448 kbit/s, 5.1. E-AC-3: 768 bytes, 5.1.
-        assert_eq!(read(Coding::Ac3, &[0x0b, 0x77, 0, 0, 0x1e, 0x40, 0xe1, 0]), Some((1792, 1536, 48_000, 6)));
-        assert_eq!(read(Coding::Eac3, &[0x0b, 0x77, 0x01, 0x7f, 0x3f, 0x80, 0, 0]), Some((768, 1536, 48_000, 6)));
+        assert_eq!(
+            read(Coding::Ac3, &[0x0b, 0x77, 0, 0, 0x1e, 0x40, 0xe1, 0]),
+            Some((1792, 1536, 48_000, 6))
+        );
+        assert_eq!(
+            read(Coding::Eac3, &[0x0b, 0x77, 0x01, 0x7f, 0x3f, 0x80, 0, 0]),
+            Some((768, 1536, 48_000, 6))
+        );
         // DTS: 1536 kbit/s, 5.1.
         let dts = [0x7f, 0xfe, 0x80, 0x01, 0xfc, 0x3c, 0x7d, 0xb2, 0x77, 0x00, 0x02, 0x80];
         let Next::Frame(read) = frame(Coding::Dts, &dts) else { panic!() };
@@ -309,10 +309,12 @@ pub mod tests {
         for coding in [Coding::Aac, Coding::Mpeg, Coding::Ac3, Coding::Dts] {
             let mut noise = 1u32;
             for _ in 0..20_000 {
-                let mut data: Vec<u8> = (0..16).map(|_| {
-                    noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                    (noise >> 24) as u8
-                }).collect();
+                let mut data: Vec<u8> = (0..16)
+                    .map(|_| {
+                        noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        (noise >> 24) as u8
+                    })
+                    .collect();
                 let start: &[u8] = match coding {
                     Coding::Aac => &[0xff, 0xf1],
                     Coding::Mpeg => &[0xff, 0xfb],

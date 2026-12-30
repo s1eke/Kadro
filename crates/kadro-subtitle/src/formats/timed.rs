@@ -11,11 +11,8 @@ pub(super) fn parse(text: &str) -> Vec<Track> {
     let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
     // The lines with times say where cues are, whatever is between them:
     // files with missing numbers or empty lines are common.
-    let heads: Vec<(usize, Head)> = lines
-        .iter()
-        .enumerate()
-        .filter_map(|(index, line)| Some((index, head(line)?)))
-        .collect();
+    let heads: Vec<(usize, Head)> =
+        lines.iter().enumerate().filter_map(|(index, line)| Some((index, head(line)?))).collect();
     let mut cues = Vec::with_capacity(heads.len());
     for (nth, (index, head)) in heads.iter().enumerate() {
         let next = heads.get(nth + 1).map_or(lines.len(), |(next, _)| *next);
@@ -56,11 +53,7 @@ fn without_number<'a, 'b>(body: &'a [&'b str], next: usize) -> &'a [&'b str] {
     let apart = end + 1 < body.len();
     let after_text = before.last().is_some_and(|line| line.trim().is_empty())
         && before.iter().any(|line| !line.trim().is_empty());
-    if !apart || after_text || number.parse() == Ok(next) {
-        before
-    } else {
-        body
-    }
+    if !apart || after_text || number.parse() == Ok(next) { before } else { body }
 }
 
 struct Head {
@@ -73,11 +66,7 @@ struct Head {
 fn head(line: &str) -> Option<Head> {
     let (start, rest) = line.split_once("-->")?;
     let mut rest = rest.split_whitespace();
-    Some(Head {
-        start: time(start)?,
-        end: time(rest.next()?)?,
-        align: align(rest),
-    })
+    Some(Head { start: time(start)?, end: time(rest.next()?)?, align: align(rest) })
 }
 
 /// WebVTT settings as a place on the number pad.

@@ -136,9 +136,7 @@ fn video(pipeline: &gst::Element, stream: Option<gst::Caps>, fell_back: bool) ->
 fn audio(pipeline: &gst::Element, stream: Option<gst::Caps>) -> Option<Audio> {
     let decoder = decoders::find(pipeline, |element| {
         element.factory().is_some_and(|factory| {
-            factory.has_type(
-                gst::ElementFactoryType::DECODER | gst::ElementFactoryType::MEDIA_AUDIO,
-            )
+            factory.has_type(gst::ElementFactoryType::DECODER | gst::ElementFactoryType::MEDIA_AUDIO)
         })
     });
     let coming = decoder.as_ref().and_then(|decoder| caps_at(decoder, "sink")).or(stream)?;
@@ -146,11 +144,7 @@ fn audio(pipeline: &gst::Element, stream: Option<gst::Caps>) -> Option<Audio> {
     let sound = sound.unwrap_or_else(|| coming.clone());
     let sound = sound.structure(0)?;
     let count = |field: &str| sound.get::<i32>(field).ok().and_then(|n| u32::try_from(n).ok());
-    Some(Audio {
-        codec: name_of(&coming),
-        channels: count("channels")?,
-        sample_rate: count("rate")?,
-    })
+    Some(Audio { codec: name_of(&coming), channels: count("channels")?, sample_rate: count("rate")? })
 }
 
 /// Whether frames with these features are in the processor's memory.
@@ -205,9 +199,7 @@ mod tests {
     #[test]
     fn tells_where_frames_are() {
         gst::init().unwrap();
-        let on_card = |features: &[&str]| {
-            !in_memory(&gst::CapsFeatures::new(features.iter().copied()))
-        };
+        let on_card = |features: &[&str]| !in_memory(&gst::CapsFeatures::new(features.iter().copied()));
         assert!(!on_card(&["memory:SystemMemory"]));
         assert!(!on_card(&["meta:GstVideoOverlayComposition"]));
         assert!(on_card(&["memory:GLMemory"]));

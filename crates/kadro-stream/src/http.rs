@@ -31,10 +31,7 @@ pub struct Http {
 
 impl Http {
     pub fn new() -> Result<Self> {
-        Ok(Http {
-            strict: Client::new(false)?,
-            lenient: Client::new(true)?,
-        })
+        Ok(Http { strict: Client::new(false)?, lenient: Client::new(true)? })
     }
 }
 
@@ -50,10 +47,7 @@ pub struct Access {
 
 impl Access {
     pub fn with_login(user: &str, password: &str) -> Self {
-        Access {
-            login: Some(Arc::new(Login::new(user, password))),
-            ..Access::default()
-        }
+        Access { login: Some(Arc::new(Login::new(user, password))), ..Access::default() }
     }
 
     fn header_map(&self) -> Result<HeaderMap> {
@@ -156,18 +150,11 @@ pub fn parse_address(text: &str) -> Result<Url> {
 
 /// Splits a login out of an address (`https://me:secret@host/…`).
 pub fn split_login(mut url: Url) -> (Url, Option<Login>) {
-    let decode = |text: &str| {
-        percent_encoding::percent_decode_str(text)
-            .decode_utf8_lossy()
-            .into_owned()
-    };
+    let decode = |text: &str| percent_encoding::percent_decode_str(text).decode_utf8_lossy().into_owned();
     if url.username().is_empty() {
         return (url, None);
     }
-    let login = Login::new(
-        decode(url.username()),
-        decode(url.password().unwrap_or_default()),
-    );
+    let login = Login::new(decode(url.username()), decode(url.password().unwrap_or_default()));
     // Only addresses without a host refuse this.
     let _ = url.set_username("");
     let _ = url.set_password(None);
@@ -196,13 +183,7 @@ impl HttpFile {
         if let Some(login) = login {
             access.login = Some(Arc::new(login));
         }
-        Ok(HttpFile {
-            http,
-            url,
-            access,
-            moved: Mutex::default(),
-            asking: tokio::sync::Mutex::default(),
-        })
+        Ok(HttpFile { http, url, access, moved: Mutex::default(), asking: tokio::sync::Mutex::default() })
     }
 
     /// Its address, without a login.
@@ -293,11 +274,7 @@ impl HttpFile {
         let sent = self.http.send(&access, Method::GET, url, &headers, None);
         let answer = sent.await?;
         let status = answer.head().status();
-        if status.is_success() {
-            Ok(answer)
-        } else {
-            Err(Error::of_status(status.as_u16()))
-        }
+        if status.is_success() { Ok(answer) } else { Err(Error::of_status(status.as_u16())) }
     }
 }
 
@@ -310,11 +287,9 @@ impl RemoteFile for HttpFile {
             let text = |name| headers.get(name).and_then(|value| value.to_str().ok());
             let partial = response.status() == StatusCode::PARTIAL_CONTENT;
             let (start, size) = if partial {
-                let range = text(header::CONTENT_RANGE).ok_or_else(|| {
-                    Error::Protocol("a partial answer without Content-Range".into())
-                })?;
-                content_range(range)
-                    .ok_or_else(|| Error::Protocol(format!("Content-Range: {range}")))?
+                let range = text(header::CONTENT_RANGE)
+                    .ok_or_else(|| Error::Protocol("a partial answer without Content-Range".into()))?;
+                content_range(range).ok_or_else(|| Error::Protocol(format!("Content-Range: {range}")))?
             } else {
                 (0, response.content_length())
             };
@@ -322,18 +297,12 @@ impl RemoteFile for HttpFile {
                 size,
                 ranges: partial,
                 content_type: text(header::CONTENT_TYPE).map(str::to_owned),
-                tag: text(header::ETAG)
-                    .or_else(|| text(header::LAST_MODIFIED))
-                    .map(str::to_owned),
+                tag: text(header::ETAG).or_else(|| text(header::LAST_MODIFIED)).map(str::to_owned),
                 name: text(header::CONTENT_DISPOSITION)
                     .and_then(disposition_name)
                     .or_else(|| last_segment(&self.url)),
             };
-            Ok(Opened {
-                info,
-                start,
-                body: answer.body(),
-            })
+            Ok(Opened { info, start, body: answer.body() })
         })
     }
 
@@ -404,19 +373,12 @@ mod tests {
     #[test]
     fn reads_file_names() {
         let name = |text| disposition_name(text);
+        assert_eq!(name("attachment; filename=\"a b.mkv\"").as_deref(), Some("a b.mkv"));
         assert_eq!(
-            name("attachment; filename=\"a b.mkv\"").as_deref(),
-            Some("a b.mkv")
-        );
-        assert_eq!(
-            name("attachment; filename=\"x.mkv\"; filename*=UTF-8''%E7%AC%AC1%E9%9B%86.mkv")
-                .as_deref(),
+            name("attachment; filename=\"x.mkv\"; filename*=UTF-8''%E7%AC%AC1%E9%9B%86.mkv").as_deref(),
             Some("第1集.mkv")
         );
-        assert_eq!(
-            name("inline; filename=%E7%AC%AC1%E9%9B%86.mkv").as_deref(),
-            Some("第1集.mkv")
-        );
+        assert_eq!(name("inline; filename=%E7%AC%AC1%E9%9B%86.mkv").as_deref(), Some("第1集.mkv"));
         assert_eq!(name("inline"), None);
         let url = Url::parse("https://host/%E7%94%B5%E5%BD%B1/a%20b.mp4?sign=1").unwrap();
         assert_eq!(last_segment(&url).as_deref(), Some("a b.mp4"));
@@ -436,10 +398,7 @@ mod tests {
     fn keeps_secrets_to_the_server_they_are_for() {
         let access = Access {
             login: Some(Arc::new(Login::new("me", "secret"))),
-            headers: vec![
-                ("Cookie".into(), "session=1".into()),
-                ("Referer".into(), "https://host/".into()),
-            ],
+            headers: vec![("Cookie".into(), "session=1".into()), ("Referer".into(), "https://host/".into())],
             any_certificate: false,
         };
         let url = Url::parse("https://host/a.mp4").unwrap();

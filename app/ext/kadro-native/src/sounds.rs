@@ -128,9 +128,8 @@ fn places(own: &[&str], told: &[Told]) -> Option<Vec<Option<usize>>> {
         return Some((0..own.len()).map(Some).collect());
     }
     let mut left = told.iter().enumerate().peekable();
-    let places = own.iter().map(|format| {
-        left.next_if(|(_, told)| told.codec == *format).map(|(place, _)| place)
-    });
+    let places =
+        own.iter().map(|format| left.next_if(|(_, told)| told.codec == *format).map(|(place, _)| place));
     let places = places.collect();
     left.peek().is_none().then_some(places)
 }
@@ -144,11 +143,7 @@ mod tests {
             format: format.to_string(),
             language: Some("ja".to_owned()),
             title: None,
-            kind: Kind::Sound(Sound {
-                channels: 6,
-                sample_rate: 48_000,
-                packet: None,
-            }),
+            kind: Kind::Sound(Sound { channels: 6, sample_rate: 48_000, packet: None }),
         };
         let mut contents = Contents::default();
         contents.tracks = formats.iter().map(track).collect();
@@ -156,11 +151,7 @@ mod tests {
     }
 
     fn told(formats: &[&str]) -> Vec<Told> {
-        let told = |format: &&str| Told {
-            codec: format.to_string(),
-            playable: true,
-            ..Told::default()
-        };
+        let told = |format: &&str| Told { codec: format.to_string(), playable: true, ..Told::default() };
         formats.iter().map(told).collect()
     }
 

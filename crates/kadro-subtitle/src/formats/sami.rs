@@ -76,13 +76,7 @@ pub(super) fn parse(text: &str) -> Vec<Track> {
     }
     // The language with the most to say first: some are nearly empty.
     classes.sort_by_key(|class| std::cmp::Reverse(class.cues.len()));
-    classes
-        .into_iter()
-        .map(|class| Track {
-            language: class.language,
-            cues: class.cues,
-        })
-        .collect()
+    classes.into_iter().map(|class| Track { language: class.language, cues: class.cues }).collect()
 }
 
 /// Where the tag `<name` starts, not one whose name only begins like it.
@@ -136,10 +130,7 @@ mod tests {
         assert_eq!(korean.language.as_deref(), Some("ko-kr"));
         assert_eq!(english.language.as_deref(), Some("en-us"));
         let cues: Vec<_> = korean.cues.iter().map(|c| (c.start, c.end, c.text())).collect();
-        assert_eq!(
-            cues,
-            [(1.0, 2.5, "안녕\n하세요".into()), (4.0, 9.0, "끝".into())]
-        );
+        assert_eq!(cues, [(1.0, 2.5, "안녕\n하세요".into()), (4.0, 9.0, "끝".into())]);
         assert_eq!(korean.cues[1].spans[0].look.color, Some(0xFFFF00));
         assert_eq!(english.cues.len(), 1);
     }

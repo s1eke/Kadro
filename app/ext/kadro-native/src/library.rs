@@ -190,10 +190,7 @@ impl Library {
     pub async fn playlist_items(id: i64) -> Result<Vec<PlaylistItem>, JsError> {
         with(move |core| {
             let items = core.library.playlist_items(id)?.into_iter();
-            let items = items.map(|item| PlaylistItem {
-                id: item.id,
-                media: item.media.into(),
-            });
+            let items = items.map(|item| PlaylistItem { id: item.id, media: item.media.into() });
             Ok(items.collect())
         })
         .await

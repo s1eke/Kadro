@@ -45,11 +45,7 @@ pub struct Glimpses<S = Stills> {
 
 impl<S> Default for Glimpses<S> {
     fn default() -> Self {
-        Glimpses {
-            last: AtomicU64::new(0),
-            source: Arc::default(),
-            under_way: Mutex::default(),
-        }
+        Glimpses { last: AtomicU64::new(0), source: Arc::default(), under_way: Mutex::default() }
     }
 }
 
@@ -215,7 +211,10 @@ mod tests {
             taken
         }
 
-        fn gets(&self, taken: JoinHandle<Result<Option<()>, &'static str>>) -> Result<Option<()>, &'static str> {
+        fn gets(
+            &self,
+            taken: JoinHandle<Result<Option<()>, &'static str>>,
+        ) -> Result<Option<()>, &'static str> {
             self.runtime.block_on(taken).unwrap()
         }
     }
@@ -267,10 +266,13 @@ mod tests {
         user.glimpses.stop();
         let turn = user.runtime.block_on(user.glimpses.ask()).unwrap();
         let (glimpses, video) = (user.glimpses.clone(), Fake::default());
-        let taken = turn.take(|| Ok(video), move |_| {
-            glimpses.stop();
-            Ok::<_, &str>(())
-        });
+        let taken = turn.take(
+            || Ok(video),
+            move |_| {
+                glimpses.stop();
+                Ok::<_, &str>(())
+            },
+        );
         assert_eq!(taken, Ok(Some(())));
         let next = user.points(SHORT);
         assert_eq!(user.gets(next), Ok(Some(())));

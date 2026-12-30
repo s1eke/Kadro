@@ -124,9 +124,9 @@ pub(crate) fn sounds(all: &[gst::Stream], playing: &[gst::Stream]) -> Vec<Sound>
         Sound {
             codec: caps.as_ref().map(name_of).unwrap_or_default(),
             channels: channels.and_then(|channels| u32::try_from(channels).ok()),
-            language: tags.as_ref().and_then(|tags| {
-                tags.get::<gst::tags::LanguageCode>().map(|tag| tag.get().to_owned())
-            }),
+            language: tags
+                .as_ref()
+                .and_then(|tags| tags.get::<gst::tags::LanguageCode>().map(|tag| tag.get().to_owned())),
             title: tags
                 .as_ref()
                 .and_then(|tags| tags.get::<gst::tags::Title>().map(|tag| tag.get().to_owned())),
@@ -144,12 +144,9 @@ pub(crate) fn can_decode(stream: &gst::Stream) -> bool {
         return true;
     };
     let raw = caps.structure(0).is_some_and(|format| format.name().ends_with("/x-raw"));
-    raw || gst::ElementFactory::factories_with_type(
-        gst::ElementFactoryType::DECODER,
-        gst::Rank::MARGINAL,
-    )
-    .iter()
-    .any(|decoder| decoder.can_sink_any_caps(&caps))
+    raw || gst::ElementFactory::factories_with_type(gst::ElementFactoryType::DECODER, gst::Rank::MARGINAL)
+        .iter()
+        .any(|decoder| decoder.can_sink_any_caps(&caps))
 }
 
 /// What of a film cannot be played here.

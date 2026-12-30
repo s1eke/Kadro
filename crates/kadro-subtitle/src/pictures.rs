@@ -96,19 +96,14 @@ impl Disc {
     /// The pictures of a set that was just taken in. `None` when it counts on
     /// something that never came.
     pub fn paint(&self, composition: &Composition) -> Option<Vec<Picture>> {
-        let Composition {
-            canvas,
-            palette,
-            placed,
-        } = composition;
+        let Composition { canvas, palette, placed } = composition;
         let painted = placed.iter().map(|placed| {
             let object = self.objects.get(&placed.object)?;
             let fits = object.width <= canvas.0 && object.height <= canvas.1;
             if !fits || canvas.0 * canvas.1 > LARGEST {
                 return None;
             }
-            let [left, top, width, height] =
-                placed.part.unwrap_or([0, 0, object.width, object.height]);
+            let [left, top, width, height] = placed.part.unwrap_or([0, 0, object.width, object.height]);
             let left = left.min(object.width);
             let top = top.min(object.height);
             let width = width.min(object.width - left);
@@ -156,11 +151,7 @@ impl Disc {
             };
             placed.push(Placed { object, x, y, part });
         }
-        Some(Composition {
-            canvas,
-            palette,
-            placed,
-        })
+        Some(Composition { canvas, palette, placed })
     }
 
     fn color(&mut self, mut data: &[u8], fine: bool) -> Option<()> {
@@ -187,11 +178,7 @@ impl Disc {
         number(&mut data, 3)?;
         let (width, height) = (number(&mut data, 2)?, number(&mut data, 2)?);
         let runs = data.to_vec();
-        let object = Object {
-            width,
-            height,
-            runs,
-        };
+        let object = Object { width, height, runs };
         self.objects.insert(id, object);
         Some(())
     }
@@ -241,21 +228,11 @@ fn color(light: u8, red: u8, blue: u8, cover: u8, fine: bool) -> [u8; 4] {
         false => (1.596, 0.813, 0.392, 2.017),
     };
     let byte = |value: f32| value.round().clamp(0.0, 255.0) as u8;
-    [
-        byte(light + r * red),
-        byte(light - gr * red - gb * blue),
-        byte(light + b * blue),
-        cover,
-    ]
+    [byte(light + r * red), byte(light - gr * red - gb * blue), byte(light + b * blue), cover]
 }
 
 /// The pixels of `lines` as a PNG, which can have a palette too.
-fn png<'a>(
-    width: usize,
-    height: usize,
-    palette: &Palette,
-    lines: impl Iterator<Item = &'a [u8]>,
-) -> Vec<u8> {
+fn png<'a>(width: usize, height: usize, palette: &Palette, lines: impl Iterator<Item = &'a [u8]>) -> Vec<u8> {
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
     let mut chunk = |kind: &[u8; 4], data: &[u8]| {
         png.extend((data.len() as u32).to_be_bytes());
@@ -305,7 +282,10 @@ mod tests {
             Object { width, height, runs }.pixels()
         };
         // One, none, more of a colour, the end of a line.
-        assert_eq!(object(6, 2, &[7, 0, 2, 0, 0x83, 9, 0, 0, 5]), *b"\x07\0\0\x09\x09\x09\x05\xff\xff\xff\xff\xff");
+        assert_eq!(
+            object(6, 2, &[7, 0, 2, 0, 0x83, 9, 0, 0, 5]),
+            *b"\x07\0\0\x09\x09\x09\x05\xff\xff\xff\xff\xff"
+        );
         // Long ones, of nothing and of a colour.
         let long = object(700, 1, &[0, 0x41, 0x2c, 0, 0xc1, 0x2c, 3]);
         assert_eq!(long.iter().position(|pixel| *pixel == 3), Some(300));

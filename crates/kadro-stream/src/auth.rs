@@ -51,11 +51,7 @@ impl std::fmt::Debug for Login {
 
 impl Login {
     pub fn new(user: impl Into<String>, password: impl Into<String>) -> Self {
-        Login {
-            user: user.into(),
-            password: password.into(),
-            scheme: Mutex::default(),
-        }
+        Login { user: user.into(), password: password.into(), scheme: Mutex::default() }
     }
 
     /// The `Authorization` header for a request, when one can be made.
@@ -83,11 +79,9 @@ impl Login {
             .iter()
             .filter_map(|header| Challenge::parse(header))
             .max_by_key(|challenge| challenge.hash == Hash::Sha256);
-        let basic = headers.iter().any(|h| {
-            h.trim_start()
-                .get(..5)
-                .is_some_and(|scheme| scheme.eq_ignore_ascii_case("basic"))
-        });
+        let basic = headers
+            .iter()
+            .any(|h| h.trim_start().get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("basic")));
         let mut scheme = self.scheme.lock().unwrap();
         let next = match digest {
             Some(challenge) => Scheme::Digest(challenge, 0),
@@ -98,9 +92,7 @@ impl Login {
         // nonce for a digest that has been in use is worth another try.
         let again = match (&*scheme, &next) {
             (Scheme::Basic, Scheme::Basic) => false,
-            (Scheme::Digest(old, used), Scheme::Digest(new, _)) => {
-                old.nonce != new.nonce && *used > 1
-            }
+            (Scheme::Digest(old, used), Scheme::Digest(new, _)) => old.nonce != new.nonce && *used > 1,
             _ => true,
         };
         *scheme = next;
@@ -176,9 +168,7 @@ impl Challenge {
         }
         let request = hash(format!("{method}:{uri}"));
         let response = if self.auth {
-            hash(format!(
-                "{secret}:{nonce}:{count:08x}:{client_nonce}:auth:{request}"
-            ))
+            hash(format!("{secret}:{nonce}:{count:08x}:{client_nonce}:auth:{request}"))
         } else {
             hash(format!("{secret}:{nonce}:{request}"))
         };
@@ -257,10 +247,7 @@ mod tests {
         let client = "f2/wE4q74E6zIJEtWaHKaf5wv/H5QzzpXusqGemxURZJ";
         for (algorithm, response) in [
             ("MD5", "8ca523f5e9506fed4657c9700eebdbec"),
-            (
-                "SHA-256",
-                "753927fa0e85d155564e2e272a28d1802ca10daf4496794697cf8db5856cb6c1",
-            ),
+            ("SHA-256", "753927fa0e85d155564e2e272a28d1802ca10daf4496794697cf8db5856cb6c1"),
         ] {
             let header = format!(
                 "Digest realm=\"http-auth@example.org\", qop=\"auth, auth-int\", \
@@ -268,14 +255,7 @@ mod tests {
                  opaque=\"FQhe/qaU925kfnzjCev0ciny7QMkPqMAFRtzCUYo5tdS\""
             );
             let challenge = Challenge::parse(&header).unwrap();
-            let answer = challenge.answer(
-                "Mufasa",
-                "Circle of Life",
-                "GET",
-                "/dir/index.html",
-                1,
-                client,
-            );
+            let answer = challenge.answer("Mufasa", "Circle of Life", "GET", "/dir/index.html", 1, client);
             assert!(answer.contains(&format!("response=\"{response}\"")), "{answer}");
             assert!(answer.contains("nc=00000001"));
         }
@@ -285,10 +265,7 @@ mod tests {
     fn asks_before_sending_a_password_in_the_open() {
         let login = Login::new("me", "secret");
         assert_eq!(login.header("GET", "/", false), None);
-        assert_eq!(
-            login.header("GET", "/", true).as_deref(),
-            Some("Basic bWU6c2VjcmV0")
-        );
+        assert_eq!(login.header("GET", "/", true).as_deref(), Some("Basic bWU6c2VjcmV0"));
         assert!(login.challenged(["Basic realm=\"files\""].into_iter()));
         assert!(login.header("GET", "/", false).unwrap().starts_with("Basic "));
         // Asked again, the password is wrong.
@@ -316,9 +293,6 @@ mod tests {
     fn reads_quoted_parameters() {
         let pairs = parameters(r#"realm="a, \"b\"", stale=false , nonce="x=y""#);
         let pairs: Vec<_> = pairs.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
-        assert_eq!(
-            pairs,
-            [("realm", "a, \"b\""), ("stale", "false"), ("nonce", "x=y")]
-        );
+        assert_eq!(pairs, [("realm", "a, \"b\""), ("stale", "false"), ("nonce", "x=y")]);
     }
 }

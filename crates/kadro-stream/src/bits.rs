@@ -12,10 +12,7 @@ pub struct Bits {
 impl Bits {
     /// An empty set of numbers below `len`.
     pub fn new(len: u32) -> Self {
-        Bits {
-            words: vec![0; len.div_ceil(64) as usize],
-            len,
-        }
+        Bits { words: vec![0; len.div_ceil(64) as usize], len }
     }
 
     pub fn len(&self) -> u32 {
@@ -63,32 +60,24 @@ impl Bits {
 
     /// The first number in `range` that is not in the set.
     pub fn next_clear(&self, range: Range<u32>) -> Option<u32> {
-        next(range.start..range.end.min(self.len), |word| {
-            !self.words[word]
-        })
+        next(range.start..range.end.min(self.len), |word| !self.words[word])
     }
 
     /// The first number in `range` that is in the set.
     pub fn next_set(&self, range: Range<u32>) -> Option<u32> {
-        next(range.start..range.end.min(self.len), |word| {
-            self.words[word]
-        })
+        next(range.start..range.end.min(self.len), |word| self.words[word])
     }
 
     /// The first number in `range` that is in neither set.
     pub fn next_clear_in_both(&self, other: &Bits, range: Range<u32>) -> Option<u32> {
         let end = range.end.min(self.len).min(other.len);
-        next(range.start..end, |word| {
-            !(self.words[word] | other.words[word])
-        })
+        next(range.start..end, |word| !(self.words[word] | other.words[word]))
     }
 
     /// The first number in `range` that is in either set.
     pub fn next_set_in_either(&self, other: &Bits, range: Range<u32>) -> Option<u32> {
         let end = range.end.min(self.len).min(other.len);
-        next(range.start..end, |word| {
-            self.words[word] | other.words[word]
-        })
+        next(range.start..end, |word| self.words[word] | other.words[word])
     }
 
     /// The runs of consecutive numbers in the set, in order.

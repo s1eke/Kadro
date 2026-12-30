@@ -48,10 +48,7 @@ impl Library {
 
     pub fn create_playlist(&self, name: &str) -> Result<i64> {
         let db = self.db();
-        db.execute(
-            "INSERT INTO playlist (name, changed) VALUES (?1, ?2)",
-            params![name.trim(), now()],
-        )?;
+        db.execute("INSERT INTO playlist (name, changed) VALUES (?1, ?2)", params![name.trim(), now()])?;
         Ok(db.last_insert_rowid())
     }
 
@@ -75,9 +72,8 @@ impl Library {
              WHERE playlist_item.playlist = ?1
              ORDER BY playlist_item.place, playlist_item.id";
         let media = media::select(&db, order, [id])?;
-        let mut statement = db.prepare_cached(
-            "SELECT id FROM playlist_item WHERE playlist = ?1 ORDER BY place, id",
-        )?;
+        let mut statement =
+            db.prepare_cached("SELECT id FROM playlist_item WHERE playlist = ?1 ORDER BY place, id")?;
         let ids = statement.query_map([id], |row| row.get(0))?;
         let ids = ids.collect::<Result<Vec<i64>>>()?;
         let items = ids.into_iter().zip(media);
@@ -122,18 +118,15 @@ impl Library {
             return Ok(());
         };
         let mut order = {
-            let mut statement = transaction
-                .prepare("SELECT id FROM playlist_item WHERE playlist = ?1 ORDER BY place, id")?;
+            let mut statement =
+                transaction.prepare("SELECT id FROM playlist_item WHERE playlist = ?1 ORDER BY place, id")?;
             let ids = statement.query_map([playlist], |row| row.get(0))?;
             ids.collect::<Result<Vec<i64>>>()?
         };
         order.retain(|id| *id != item);
         order.insert(index.min(order.len()), item);
         for (place, id) in (1_i64..).zip(order) {
-            transaction.execute(
-                "UPDATE playlist_item SET place = ?2 WHERE id = ?1",
-                params![id, place],
-            )?;
+            transaction.execute("UPDATE playlist_item SET place = ?2 WHERE id = ?1", params![id, place])?;
         }
         touch(&transaction, playlist)?;
         transaction.commit()

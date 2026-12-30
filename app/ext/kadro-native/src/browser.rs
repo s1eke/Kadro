@@ -202,10 +202,7 @@ impl Browser {
 fn own_folders() -> Vec<UsualFolder> {
     let folder = std::env::var_os("HOME").map(|home| Path::new(&home).join("Documents"));
     let folder = folder.and_then(|folder| {
-        Some(UsualFolder {
-            usage: FolderUse::Documents,
-            place: Place::file(folder.to_str()?),
-        })
+        Some(UsualFolder { usage: FolderUse::Documents, place: Place::file(folder.to_str()?) })
     });
     folder.into_iter().collect()
 }
@@ -230,10 +227,7 @@ pub fn parent(place: &Place) -> Option<Place> {
         }
         PlaceKind::Url => return None,
     };
-    Some(Place {
-        path,
-        ..place.clone()
-    })
+    Some(Place { path, ..place.clone() })
 }
 
 async fn list(place: Place) -> Result<Listing, Failure> {
@@ -284,9 +278,7 @@ async fn list_server(source: i64, path: String) -> Result<Listing, Failure> {
                 media: None,
             })
             .collect();
-        entries.sort_by(|a, b| {
-            kadro_files::in_order((&a.name, a.folder), (&b.name, b.folder))
-        });
+        entries.sort_by(|a, b| kadro_files::in_order((&a.name, a.folder), (&b.name, b.folder)));
         Ok(Listing {
             way: way_on_server(source, name.unwrap_or_default(), &root, &path),
             entries: known(&core, entries)?,
@@ -298,10 +290,7 @@ async fn list_server(source: i64, path: String) -> Result<Listing, Failure> {
 /// The steps down to a folder on a server, from where its address points.
 fn way_on_server(source: i64, name: String, root: &str, path: &str) -> Vec<Crumb> {
     let mut at = root.to_owned();
-    let mut way = vec![Crumb {
-        name,
-        place: Place::dav(source, at.clone()),
-    }];
+    let mut way = vec![Crumb { name, place: Place::dav(source, at.clone()) }];
     let below = path.strip_prefix(root).unwrap_or_default();
     for part in below.split('/').filter(|part| !part.is_empty()) {
         at = format!("{at}{part}/");
@@ -331,10 +320,7 @@ fn way_to(folder: &Path) -> Vec<Crumb> {
     let crumbs = steps.filter_map(|step| {
         let path = step.to_str()?;
         let name = step.file_name().map_or(path, |name| name.to_str().unwrap_or(path));
-        Some(Crumb {
-            name: name.to_owned(),
-            place: Place::file(path),
-        })
+        Some(Crumb { name: name.to_owned(), place: Place::file(path) })
     });
     let mut way: Vec<Crumb> = crumbs.collect();
     way.reverse();
@@ -359,10 +345,8 @@ pub fn known(core: &Core, mut entries: Vec<Entry>) -> Result<Vec<Entry>, Failure
     let places = videos.map(|entry| entry.place.clone().try_into());
     let places = places.collect::<Result<Vec<library::Place>, Failure>>()?;
     let known = core.library.known(&places)?;
-    let mut by_path: HashMap<String, Media> = known
-        .into_iter()
-        .map(|media| (media.place.path().to_owned(), media.into()))
-        .collect();
+    let mut by_path: HashMap<String, Media> =
+        known.into_iter().map(|media| (media.place.path().to_owned(), media.into())).collect();
     for entry in &mut entries {
         entry.media = by_path.remove(&entry.place.path);
     }

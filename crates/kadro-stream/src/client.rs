@@ -45,13 +45,7 @@ impl Client {
     /// For one request.
     pub fn exchange(self: &Arc<Self>) -> Exchange {
         let (number, http) = self.now.lock().unwrap().clone();
-        Exchange {
-            http,
-            number,
-            alive: Instant::now(),
-            done: false,
-            client: self.clone(),
-        }
+        Exchange { http, number, alive: Instant::now(), done: false, client: self.clone() }
     }
 
     /// Uses none of the connections any more that were there for `number`.
@@ -97,10 +91,7 @@ impl Exchange {
     /// The server answers.
     pub fn answer(mut self, response: Response) -> Answer {
         self.alive = Instant::now();
-        Answer {
-            response,
-            exchange: self,
-        }
+        Answer { response, exchange: self }
     }
 }
 
@@ -160,16 +151,11 @@ fn tls(any_certificate: bool) -> Result<rustls::ClientConfig> {
         #[cfg(not(target_os = "android"))]
         {
             let verifier = rustls_platform_verifier::Verifier::new(provider).map_err(broken)?;
-            builder
-                .dangerous()
-                .with_custom_certificate_verifier(Arc::new(verifier))
-                .with_no_client_auth()
+            builder.dangerous().with_custom_certificate_verifier(Arc::new(verifier)).with_no_client_auth()
         }
         #[cfg(target_os = "android")]
         {
-            let roots = rustls::RootCertStore {
-                roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-            };
+            let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
             builder.with_root_certificates(roots).with_no_client_auth()
         }
     };

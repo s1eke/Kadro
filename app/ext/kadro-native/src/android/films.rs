@@ -175,13 +175,7 @@ impl Cut {
             Some(film) => film.map(|(stream, role, _)| (stream, role))?,
             None => (core.runtime.block_on(core.streams.cut_file(open_file(address)?))?, Role::Lookup),
         };
-        let mut cut = Cut {
-            stream,
-            role,
-            ours: film.is_none(),
-            duration: 0.0,
-            stopper: stopper.clone(),
-        };
+        let mut cut = Cut { stream, role, ours: film.is_none(), duration: 0.0, stopper: stopper.clone() };
         cut.duration = core.runtime.block_on(core.streams.cuts(stream))?;
         Some(cut)
     }

@@ -16,11 +16,7 @@ struct Style {
 
 impl Default for Style {
     fn default() -> Self {
-        Style {
-            look: Look::default(),
-            size: 0.0,
-            align: 2,
-        }
+        Style { look: Look::default(), size: 0.0, align: 2 }
     }
 }
 
@@ -47,10 +43,7 @@ pub(super) fn parse(text: &str) -> Vec<Track> {
     for line in &lines {
         script.count(line);
     }
-    vec![Track {
-        language: None,
-        cues: lines.iter().map(|line| script.cue(line)).collect(),
-    }]
+    vec![Track { language: None, cues: lines.iter().map(|line| script.cue(line)).collect() }]
 }
 
 impl Script {
@@ -95,11 +88,7 @@ impl Script {
             (None, Some(y)) => (y * 4.0 / 3.0, y),
             (None, None) => (384.0, 288.0),
         };
-        let script = Script {
-            styles,
-            canvas,
-            uses: HashMap::new(),
-        };
+        let script = Script { styles, canvas, uses: HashMap::new() };
         (script, lines)
     }
 
@@ -192,13 +181,7 @@ fn from_old(align: u8) -> u8 {
     }
 }
 
-fn cue(
-    line: &Line,
-    style: &Style,
-    styles: &HashMap<String, Style>,
-    usual: f32,
-    canvas: (f32, f32),
-) -> Cue {
+fn cue(line: &Line, style: &Style, styles: &HashMap<String, Style>, usual: f32, canvas: (f32, f32)) -> Cue {
     let scale = |size: f32| {
         if usual > 0.0 && size > 0.0 {
             // Tiny and huge type would not be read, or cover the picture.
@@ -207,10 +190,7 @@ fn cue(
             1.0
         }
     };
-    let base = Look {
-        scale: scale(style.size),
-        ..style.look
-    };
+    let base = Look { scale: scale(style.size), ..style.look };
     let mut writer = Writer::new(base);
     let mut align = style.align;
     let mut place = None;
@@ -233,21 +213,14 @@ fn cue(
             Tag::Size(size) => writer.look.scale = size.map_or(base.scale, scale),
             Tag::Reset(name) => {
                 let to = styles.get(style_name(name)).unwrap_or(style);
-                writer.look = Look {
-                    scale: scale(to.size),
-                    ..to.look
-                };
+                writer.look = Look { scale: scale(to.size), ..to.look };
             }
             Tag::Drawing(on) => drawing = on,
             Tag::Other => {}
         },
     });
     let inside = |(x, y): &(f32, f32)| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y);
-    Cue {
-        align,
-        place: place.filter(inside),
-        ..Cue::new(line.start, line.end, writer.finish())
-    }
+    Cue { align, place: place.filter(inside), ..Cue::new(line.start, line.end, writer.finish()) }
 }
 
 enum Piece<'a> {

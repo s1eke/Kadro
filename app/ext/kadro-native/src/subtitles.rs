@@ -127,10 +127,7 @@ pub struct CueSpan {
 
 impl From<kadro_subtitle::Track> for SubtitleTrack {
     fn from(track: kadro_subtitle::Track) -> Self {
-        SubtitleTrack {
-            language: track.language,
-            cues: track.cues.into_iter().map(Cue::from).collect(),
-        }
+        SubtitleTrack { language: track.language, cues: track.cues.into_iter().map(Cue::from).collect() }
     }
 }
 
@@ -262,9 +259,7 @@ async fn find(place: Place, locale: String) -> Result<Vec<SubtitleFile>, Failure
             (video, joined(blocking(move || near_file(&place)).await)?)
         }
         (PlaceKind::Dav, Some(source)) => {
-            let video = percent_decode_str(&name_in(&place.path))
-                .decode_utf8_lossy()
-                .into_owned();
+            let video = percent_decode_str(&name_in(&place.path)).decode_utf8_lossy().into_owned();
             (video, near_remote(source, &place).await?)
         }
         (PlaceKind::Dav, None) => return Err(Failure::new("address", "no server")),
@@ -324,10 +319,7 @@ fn near_file(place: &Place) -> Result<Vec<Near>, Failure> {
             near.extend(inside.into_iter().filter(|entry| is_subtitle(&entry.name)));
         }
     }
-    let near = near.into_iter().map(|entry| Near {
-        id: format!("file:{}", entry.path),
-        name: entry.name,
-    });
+    let near = near.into_iter().map(|entry| Near { id: format!("file:{}", entry.path), name: entry.name });
     Ok(near.collect())
 }
 
@@ -353,10 +345,7 @@ async fn near_remote(source: i64, place: &Place) -> Result<Vec<Near>, Failure> {
         Ok::<_, kadro_stream::Error>(near)
     });
     let listed = listed.await.map_err(|error| Failure::new("closed", error))??;
-    let near = listed.into_iter().map(|entry| Near {
-        id: format!("dav:{}", entry.path),
-        name: entry.name,
-    });
+    let near = listed.into_iter().map(|entry| Near { id: format!("dav:{}", entry.path), name: entry.name });
     Ok(near.collect())
 }
 
@@ -388,10 +377,13 @@ async fn near_web(address: Url, locale: &str) -> Result<Vec<Near>, Failure> {
     }
     let mut near = Vec::new();
     for asked in asked {
-        near.extend(asked.await.ok().flatten().map(|address| Near {
-            name: file_name(&address),
-            id: format!("url:{address}"),
-        }));
+        near.extend(
+            asked
+                .await
+                .ok()
+                .flatten()
+                .map(|address| Near { name: file_name(&address), id: format!("url:{address}") }),
+        );
     }
     Ok(near)
 }
@@ -465,10 +457,7 @@ async fn read(
         _ => return Err(unknown()),
     };
     let parsed = blocking(move || {
-        let hints = Hints {
-            frame_rate,
-            locale: Some(&locale),
-        };
+        let hints = Hints { frame_rate, locale: Some(&locale) };
         let tracks = kadro_subtitle::read(&data, hints).map_err(|error| {
             let code = match error {
                 kadro_subtitle::Error::Pictures => "pictures",

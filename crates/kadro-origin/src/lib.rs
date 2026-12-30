@@ -147,16 +147,10 @@ type Body = Either<Full<Bytes>, StreamBody<BoxStream<'static, io::Result<Frame<B
 
 impl Origin {
     pub async fn start(files: Files, conditions: Conditions) -> Self {
-        Self::listen(files, conditions, ([127, 0, 0, 1], 0).into())
-            .await
-            .expect("a port is free")
+        Self::listen(files, conditions, ([127, 0, 0, 1], 0).into()).await.expect("a port is free")
     }
 
-    pub async fn listen(
-        files: Files,
-        conditions: Conditions,
-        address: SocketAddr,
-    ) -> io::Result<Self> {
+    pub async fn listen(files: Files, conditions: Conditions, address: SocketAddr) -> io::Result<Self> {
         #[cfg(windows)]
         tick_often();
         let listener = TcpListener::bind(address).await?;
@@ -184,11 +178,7 @@ impl Origin {
                 tokio::spawn(serving.clone().serve(stream));
             }
         });
-        Ok(Origin {
-            address,
-            shared,
-            task,
-        })
+        Ok(Origin { address, shared, task })
     }
 
     /// The address of a path on this server.
@@ -264,9 +254,7 @@ fn made_byte(at: u64) -> u8 {
 
 /// Whether `data` is what a made-up file has at `at`.
 pub fn is_made(at: u64, data: &[u8]) -> bool {
-    data.iter()
-        .zip(at..)
-        .all(|(byte, at)| *byte == made_byte(at))
+    data.iter().zip(at..).all(|(byte, at)| *byte == made_byte(at))
 }
 
 /// Counts a request while it is being answered.
@@ -312,11 +300,7 @@ impl AsyncRead for Socket {
 }
 
 impl AsyncWrite for Socket {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        data: &[u8],
-    ) -> Poll<io::Result<usize>> {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, data: &[u8]) -> Poll<io::Result<usize>> {
         self.open().map_or(Poll::Pending, |stream| stream.poll_write(cx, data))
     }
 
@@ -381,12 +365,8 @@ impl Shared {
 
         tokio::time::sleep(conditions.delay).await;
         let range = range_of(&headers);
-        let mut response = self
-            .respond(&conditions, now, &method, &path, &query, &headers, active)
-            .await;
-        response
-            .headers_mut()
-            .insert(header::SERVER, HeaderValue::from_static("kadro-origin"));
+        let mut response = self.respond(&conditions, now, &method, &path, &query, &headers, active).await;
+        response.headers_mut().insert(header::SERVER, HeaderValue::from_static("kadro-origin"));
         self.log.lock().unwrap().push(Served {
             method: method.to_string(),
             path,
@@ -445,9 +425,7 @@ impl Shared {
                 Some(_) => return plain(StatusCode::FORBIDDEN),
             }
         }
-        let name = percent_encoding::percent_decode_str(path)
-            .decode_utf8_lossy()
-            .into_owned();
+        let name = percent_encoding::percent_decode_str(path).decode_utf8_lossy().into_owned();
         if method == Method::DELETE {
             self.gone.lock().unwrap().insert(name);
             return plain(StatusCode::NO_CONTENT);
@@ -469,9 +447,7 @@ impl Shared {
             }
             ("OPTIONS", _) => {
                 let mut response = plain(StatusCode::OK);
-                response
-                    .headers_mut()
-                    .insert("dav", HeaderValue::from_static("1"));
+                response.headers_mut().insert("dav", HeaderValue::from_static("1"));
                 response
             }
             _ => plain(StatusCode::METHOD_NOT_ALLOWED),
@@ -483,10 +459,7 @@ impl Shared {
             Files::Made(files) => {
                 let modified = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
                 if let Some(size) = files.get(name) {
-                    return Found::File {
-                        size: *size,
-                        modified,
-                    };
+                    return Found::File { size: *size, modified };
                 }
                 let folder = format!("{}/", name.trim_end_matches('/'));
                 let mut listed = BTreeMap::new();
@@ -525,10 +498,7 @@ impl Shared {
                 };
                 let modified = about.modified().unwrap_or(SystemTime::UNIX_EPOCH);
                 if about.is_file() {
-                    return Found::File {
-                        size: about.len(),
-                        modified,
-                    };
+                    return Found::File { size: about.len(), modified };
                 }
                 let mut listed = Vec::new();
                 if let Ok(mut entries) = tokio::fs::read_dir(&path).await {
@@ -564,15 +534,11 @@ impl Shared {
             Some((start, _)) if start >= size => {
                 return plain(StatusCode::RANGE_NOT_SATISFIABLE);
             }
-            Some((start, end)) => (
-                StatusCode::PARTIAL_CONTENT,
-                start..end.unwrap_or(size).min(size),
-            ),
+            Some((start, end)) => (StatusCode::PARTIAL_CONTENT, start..end.unwrap_or(size).min(size)),
         };
         let answer = self.answers.fetch_add(1, Ordering::Relaxed) + 1;
         let every = |rule: Option<(u32, u64)>| {
-            rule.filter(|(n, _)| answer.is_multiple_of(*n))
-                .map(|(_, after)| after)
+            rule.filter(|(n, _)| answer.is_multiple_of(*n)).map(|(_, after)| after)
         };
         let source = match &self.files {
             Files::Made(_) => Source::Made,
@@ -652,16 +618,9 @@ impl Shared {
         tokio::time::sleep_until(turn).await;
     }
 
-    fn check_login(
-        &self,
-        kind: LoginKind,
-        method: &Method,
-        headers: &HeaderMap,
-    ) -> Result<(), String> {
-        let given = headers
-            .get(header::AUTHORIZATION)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or_default();
+    fn check_login(&self, kind: LoginKind, method: &Method, headers: &HeaderMap) -> Result<(), String> {
+        let given =
+            headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()).unwrap_or_default();
         match kind {
             // kadro:sesame
             LoginKind::Basic if given == "Basic a2Fkcm86c2VzYW1l" => Ok(()),
@@ -681,17 +640,14 @@ impl Shared {
                     let request = hash(format!("{method}:{}", field("uri")?));
                     let (nonce, count) = (field("nonce")?, field("nc")?);
                     let client = field("cnonce")?;
-                    let wanted =
-                        hash(format!("{secret}:{nonce}:{count}:{client}:auth:{request}"));
+                    let wanted = hash(format!("{secret}:{nonce}:{count}:{client}:auth:{request}"));
                     Some(field("response")? == wanted)
                 })();
                 if right == Some(true) {
                     return Ok(());
                 }
                 let nonce = self.nonces.fetch_add(1, Ordering::Relaxed);
-                Err(format!(
-                    "Digest realm=\"origin\", qop=\"auth\", nonce=\"n{nonce}\""
-                ))
+                Err(format!("Digest realm=\"origin\", qop=\"auth\", nonce=\"n{nonce}\""))
             }
         }
     }
@@ -820,27 +776,15 @@ fn plain(status: StatusCode) -> Response<Body> {
 /// A WebDAV multi-status answer.
 fn listing(name: &str, found: &Found, deep: bool) -> Response<Body> {
     use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
-    const PATH: &AsciiSet = &NON_ALPHANUMERIC
-        .remove(b'/')
-        .remove(b'.')
-        .remove(b'-')
-        .remove(b'_');
-    let mut xml = String::from(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<D:multistatus xmlns:D=\"DAV:\">\n",
-    );
+    const PATH: &AsciiSet = &NON_ALPHANUMERIC.remove(b'/').remove(b'.').remove(b'-').remove(b'_');
+    let mut xml =
+        String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<D:multistatus xmlns:D=\"DAV:\">\n");
     let mut entry = |path: &str, folder: bool, size: u64, modified: SystemTime| {
         let path = utf8_percent_encode(path, PATH);
-        let slash = if folder && !path.to_string().ends_with('/') {
-            "/"
-        } else {
-            ""
-        };
+        let slash = if folder && !path.to_string().ends_with('/') { "/" } else { "" };
         let kind = if folder { "<D:collection/>" } else { "" };
-        let length = if folder {
-            String::new()
-        } else {
-            format!("<D:getcontentlength>{size}</D:getcontentlength>")
-        };
+        let length =
+            if folder { String::new() } else { format!("<D:getcontentlength>{size}</D:getcontentlength>") };
         let modified = httpdate::fmt_http_date(modified);
         xml += &format!(
             "<D:response><D:href>{path}{slash}</D:href><D:propstat><D:prop>\

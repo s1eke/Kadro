@@ -29,7 +29,8 @@ pub type Error = rusqlite::Error;
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Changes to the schema, in order. One that was released is never edited.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE source (
         id INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
@@ -76,9 +77,11 @@ const MIGRATIONS: &[&str] = &["
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
     ) WITHOUT ROWID;
-", "
+",
+    "
     ALTER TABLE media ADD COLUMN sound INTEGER;
-"];
+",
+];
 
 /// The library. It may be used from any thread.
 pub struct Library(Mutex<Connection>);

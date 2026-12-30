@@ -11,8 +11,8 @@ use std::{
 use android::{Film, Played, Player};
 use kadro_origin::{Conditions, Files, Origin, is_made};
 use kadro_stream::{
-    Access, Config, Descriptor, Error, Goal, Http, HttpFile, Opening, Pace, Role, Session,
-    descriptor::start, plan::BLOCK,
+    Access, Config, Descriptor, Error, Goal, Http, HttpFile, Opening, Pace, Role, Session, descriptor::start,
+    plan::BLOCK,
 };
 use tokio::time::{sleep, timeout};
 
@@ -35,11 +35,7 @@ async fn open_with(size: u64, conditions: Conditions, config: Config) -> (Origin
 
 /// Reads ahead so many seconds, whatever the film.
 fn ahead(seconds: u64) -> Config {
-    Config {
-        ahead: Duration::from_secs(seconds),
-        ahead_bytes: BLOCK..256 * MIB,
-        ..Config::default()
-    }
+    Config { ahead: Duration::from_secs(seconds), ahead_bytes: BLOCK..256 * MIB, ..Config::default() }
 }
 
 /// Waits until `len` bytes from `pos` on are here, in one piece.
@@ -60,11 +56,7 @@ async fn comes(session: &Session, pos: u64, len: u64) {
 
 /// A line that carries `total` bytes a second, and takes a while to answer.
 fn line(total: u64) -> Conditions {
-    Conditions {
-        delay: Duration::from_millis(20),
-        total: Some(total),
-        ..Conditions::default()
-    }
+    Conditions { delay: Duration::from_millis(20), total: Some(total), ..Conditions::default() }
 }
 
 /// Has the player pause until all of `range` is here.
@@ -115,11 +107,7 @@ async fn a_seek_has_the_line_to_itself() {
     let target = 500 * MIB;
     let mark = origin.served().len();
     let needed = target..target + 2 * MIB;
-    let goal = Goal {
-        ranges: vec![needed.clone()],
-        place: target,
-        pause: false,
-    };
+    let goal = Goal { ranges: vec![needed.clone()], place: target, pause: false };
     session.go(needed, Some(goal));
     // It still reads where it was, for a moment.
     read(&mut file, MIB, 128 * KIB).await;
@@ -202,11 +190,7 @@ async fn leaves_a_player_alone_that_the_line_can_feed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn keeps_ahead_of_picture_and_sound_far_apart() {
     let (origin, session) = open(1000 * MIB, line(12 * MIB)).await;
-    let film = Film {
-        rate: 4.0,
-        sound_at: Some(500 * MIB),
-        ..Film::new(MIB)
-    };
+    let film = Film { rate: 4.0, sound_at: Some(500 * MIB), ..Film::new(MIB) };
     let done = Player::new(&session, film).play(0.0, Duration::from_secs(8)).await;
     let paused: Duration = done.pauses.iter().sum();
     assert!(done.pauses.len() < 2 && paused < Duration::from_secs(1), "{done:?}");
@@ -251,10 +235,7 @@ async fn plays_on_soon_wherever_it_is_sent() {
     let faster = Film { rate: 3.0, ..usual };
     // A second and a half of MP3 is less than what is taken in at a time.
     let mp3 = Film { packet: 26, ..Film::new(506_000) };
-    let limited = Conditions {
-        per_connection: Some(500_000),
-        ..far(1_100_000)
-    };
+    let limited = Conditions { per_connection: Some(500_000), ..far(1_100_000) };
     // The film, the line, and how long it may take to begin.
     let lines = [
         (usual, far(1_300_000), 1600),
@@ -378,10 +359,7 @@ async fn brings_what_is_still_read_with_few_requests() {
 /// one connection, until the others take their share.
 #[tokio::test(flavor = "multi_thread")]
 async fn everyone_helps_with_what_is_left() {
-    let limited = Conditions {
-        per_connection: Some(MIB),
-        ..far(100 * MIB)
-    };
+    let limited = Conditions { per_connection: Some(MIB), ..far(100 * MIB) };
     let (_origin, session) = open(1000 * MIB, limited).await;
     sleep(Duration::from_millis(1500)).await;
     let place = 500 * MIB;
@@ -421,10 +399,7 @@ async fn goes_on_with_what_is_needed_next() {
 /// no room for all of it at once.
 #[tokio::test(flavor = "multi_thread")]
 async fn asks_a_player_to_wait_for_no_more_than_can_be_kept() {
-    let config = Config {
-        memory: 8 * MIB,
-        ..Config::default()
-    };
+    let config = Config { memory: 8 * MIB, ..Config::default() };
     let (origin, session) = open_with(1000 * MIB, line(40 * MIB), config).await;
     let mut held = session.held();
     let needed = 500 * MIB..520 * MIB;

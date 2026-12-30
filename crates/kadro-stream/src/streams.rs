@@ -21,8 +21,7 @@ use tokio::{
 };
 
 use crate::{
-    Config, Contents, Descriptor, Disk, Error, Goal, HttpFile, Index, Opening, Pace, Result, Role,
-    Session,
+    Config, Contents, Descriptor, Disk, Error, Goal, HttpFile, Index, Opening, Pace, Result, Role, Session,
     descriptor::{BEYOND, start},
     index::{
         Source, is_matroska,
@@ -195,12 +194,7 @@ impl Streams {
     }
 
     /// Opens a file for playing.
-    pub async fn open(
-        &self,
-        file: HttpFile,
-        name: Option<String>,
-        config: Config,
-    ) -> Result<Ready> {
+    pub async fn open(&self, file: HttpFile, name: Option<String>, config: Config) -> Result<Ready> {
         let direct = file.url().to_string();
         let file: Arc<dyn RemoteFile> = Arc::new(file);
         let opening = Session::open(file.clone(), self.disk.clone(), config).await?;
@@ -214,13 +208,7 @@ impl Streams {
         if kind.starts_with("text/html") {
             return Err(Error::NotMedia);
         }
-        let ready = |id, url, cached| Ready {
-            id,
-            url,
-            name,
-            size: info.size,
-            cached,
-        };
+        let ready = |id, url, cached| Ready { id, url, name, size: info.size, cached };
         if is_playlist(&shown, kind) {
             // Its segments have addresses of their own.
             return Ok(ready(self.add(Stream::new(None, None)), direct, false));
@@ -563,9 +551,7 @@ impl Streams {
         let status = session.status();
         let bitrate = stream.with_index(|index| index.bitrate(time, AHEAD));
         Some(Progress {
-            buffered: stream
-                .with_index(|index| index.times(&status.buffered))
-                .unwrap_or_default(),
+            buffered: stream.with_index(|index| index.times(&status.buffered)).unwrap_or_default(),
             speed: status.speed,
             fastest: bitrate
                 .zip(status.capacity)
@@ -721,11 +707,7 @@ impl Stream {
         let opens = !self.begun.load(Ordering::Relaxed) && needed.start > first.start;
         let first = opens.then(|| first.start..first.end + 2 * BEYOND);
         let ranges = first.into_iter().chain([needed]).collect();
-        Some(Goal {
-            ranges,
-            place: index.stretch(time, 0.0).end,
-            pause: far || start.pause,
-        })
+        Some(Goal { ranges, place: index.stretch(time, 0.0).end, pause: far || start.pause })
     }
 
     /// What a player asks for to begin at `time`, and to play on for `more`
@@ -746,10 +728,7 @@ impl Stream {
 fn is_playlist(name: &str, kind: &str) -> bool {
     let name = name.to_ascii_lowercase();
     let kind = kind.to_ascii_lowercase();
-    name.ends_with(".m3u8")
-        || name.ends_with(".mpd")
-        || kind.contains("mpegurl")
-        || kind.contains("dash+xml")
+    name.ends_with(".m3u8") || name.ends_with(".mpd") || kind.contains("mpegurl") || kind.contains("dash+xml")
 }
 
 #[cfg(test)]

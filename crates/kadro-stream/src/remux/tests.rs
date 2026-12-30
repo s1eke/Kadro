@@ -23,8 +23,8 @@ const PICTURE: u64 = 3600;
 const FRAME: u64 = 1920;
 /// By x264: 1920 × 1080 at 25 pictures a second.
 const SPS: [u8; 28] = [
-    0x67, 0x64, 0, 0x28, 0xac, 0xd9, 0x40, 0x78, 2, 0x27, 0xe5, 0xc0, 0x44, 0, 0, 3, 0, 4, 0, 0, 3, 0, 0xc8, 0x3c,
-    0x60, 0xc6, 0x58, 0x80,
+    0x67, 0x64, 0, 0x28, 0xac, 0xd9, 0x40, 0x78, 2, 0x27, 0xe5, 0xc0, 0x44, 0, 0, 3, 0, 4, 0, 0, 3, 0, 0xc8,
+    0x3c, 0x60, 0xc6, 0x58, 0x80,
 ];
 const PPS: [u8; 6] = [0x68, 0xeb, 0xe3, 0xcb, 0x22, 0xc0];
 
@@ -107,14 +107,22 @@ impl Recipe {
         for (turn, number) in (0u64..).zip(order) {
             let key = number % self.group == 0;
             let kind = if key { [0x65, 0x88] } else { [0x41, 0x9a] };
-            let slice = [&kind[..], &number.to_be_bytes().map(|byte| byte | 0x80), &filler(number, (self.picture)(number))].concat();
+            let slice = [
+                &kind[..],
+                &number.to_be_bytes().map(|byte| byte | 0x80),
+                &filler(number, (self.picture)(number)),
+            ]
+            .concat();
             let mut units: Vec<&[u8]> = vec![&[9, 0xf0]];
             if key {
                 units.extend([&SPS[..], &PPS]);
             }
             units.push(&slice);
             let packed = |units: &[&[u8]]| -> Vec<u8> {
-                units.iter().flat_map(|unit| [&(unit.len() as u32).to_be_bytes()[..], unit].concat()).collect()
+                units
+                    .iter()
+                    .flat_map(|unit| [&(unit.len() as u32).to_be_bytes()[..], unit].concat())
+                    .collect()
             };
             pictures.push((1, ms(number * PICTURE), key, packed(&units[1..])));
             let time = self.begins + (number + 2) * PICTURE;
@@ -159,7 +167,8 @@ impl Recipe {
         let streams: Vec<(u8, u16, &[u8])> = std::iter::once((0x1b, 0x100, &b""[..]))
             .chain((0..self.sounds).map(|sound| (0x0f, 0x101 + sound as u16, &b"\x0a\x04chi\0"[..])))
             .collect();
-        let tables = [packets(0, &of_programs(&[0x1000])), packets(0x1000, &of_streams(b"", &streams))].concat();
+        let tables =
+            [packets(0, &of_programs(&[0x1000])), packets(0x1000, &of_streams(b"", &streams))].concat();
         let mut file = tables.clone();
         for (number, (_, data)) in (1..).zip(&parts) {
             file.extend(data);
@@ -191,7 +200,8 @@ impl Made {
 
     /// What there is from a keyframe on: the pictures in the order of the file.
     fn from(&self, time: i64) -> (Vec<Block>, Vec<Vec<Block>>) {
-        let begins = self.pictures.iter().position(|(_, at, key, _)| *key && *at == time).expect("a keyframe");
+        let begins =
+            self.pictures.iter().position(|(_, at, key, _)| *key && *at == time).expect("a keyframe");
         let shown = |blocks: &[Block]| -> Vec<Block> {
             blocks.iter().filter(|(_, at, ..)| *at >= time).cloned().collect()
         };
@@ -331,22 +341,25 @@ fn compare(found: &[Block], expected: (Vec<Block>, Vec<Vec<Block>>), what: &str)
     for (track, expected) in (1..).zip(std::iter::once(pictures).chain(sounds)) {
         let found: Vec<_> = of(track).collect();
         for (at, (found, expected)) in found.iter().zip(&expected).enumerate() {
-            assert!(*found == expected, "{what}: {at} of track {track}: {:?} not {:?}", short(found), short(expected));
+            assert!(
+                *found == expected,
+                "{what}: {at} of track {track}: {:?} not {:?}",
+                short(found),
+                short(expected)
+            );
         }
         assert_eq!(found.len(), expected.len(), "{what}: track {track}");
     }
 }
 
 fn player(film: &Arc<Remux>, role: Role) -> Player {
-    Player {
-        reader: film.read(role).unwrap(),
-        pos: 0,
-    }
+    Player { reader: film.read(role).unwrap(), pos: 0 }
 }
 
 /// The keyframe a player should begin with to get to a moment.
 fn keyframe(made: &Made, moment: i64, every: i64) -> i64 {
-    let mut keys: Vec<_> = made.pictures.iter().filter(|(_, _, key, _)| *key).map(|(_, time, ..)| *time).collect();
+    let mut keys: Vec<_> =
+        made.pictures.iter().filter(|(_, _, key, _)| *key).map(|(_, time, ..)| *time).collect();
     keys.sort_unstable();
     let soon = keys.iter().find(|time| (moment..moment + every).contains(*time));
     *soon.unwrap_or_else(|| keys.iter().rfind(|time| **time < moment).unwrap())
@@ -369,29 +382,13 @@ async fn check(recipe: Recipe, what: &str) {
 #[tokio::test]
 async fn leads_from_every_moment_to_the_end() {
     check(Recipe::default(), "plain").await;
-    let sounds = Recipe {
-        sounds: 3,
-        begins: (1 << 33) - 10 * 90_000,
-        ..Recipe::default()
-    };
+    let sounds = Recipe { sounds: 3, begins: (1 << 33) - 10 * 90_000, ..Recipe::default() };
     check(sounds, "three sounds, and time begins anew").await;
-    let silent = Recipe {
-        sounds: 0,
-        group: 12,
-        before: 4,
-        ..Recipe::default()
-    };
+    let silent = Recipe { sounds: 0, group: 12, before: 4, ..Recipe::default() };
     check(silent, "silent, as on a Blu-ray").await;
-    let seldom = Recipe {
-        group: 260,
-        ..Recipe::default()
-    };
+    let seldom = Recipe { group: 260, ..Recipe::default() };
     check(seldom, "few keyframes").await;
-    let only = Recipe {
-        group: 1,
-        seconds: 5,
-        ..Recipe::default()
-    };
+    let only = Recipe { group: 1, seconds: 5, ..Recipe::default() };
     check(only, "keyframes alone").await;
     let uneven = Recipe {
         seconds: 60,
@@ -470,11 +467,8 @@ impl Noise {
 
 #[tokio::test]
 async fn gives_the_same_bytes_in_any_order() {
-    let recipe = Recipe {
-        sounds: 2,
-        picture: |number| 3000 + number as usize * 37 % 9000,
-        ..Recipe::default()
-    };
+    let recipe =
+        Recipe { sounds: 2, picture: |number| 3000 + number as usize * 37 % 9000, ..Recipe::default() };
     let made = recipe.make();
     let film = made.open().await;
     let begins = |way: u64, cluster: u64| film.header.len() as u64 + (way * film.clusters + cluster) * ROOM;
@@ -512,11 +506,7 @@ async fn gives_the_same_bytes_in_any_order() {
 
 #[tokio::test]
 async fn makes_do_with_a_damaged_film() {
-    let recipe = Recipe {
-        sounds: 2,
-        seconds: 12,
-        ..Recipe::default()
-    };
+    let recipe = Recipe { sounds: 2, seconds: 12, ..Recipe::default() };
     let made = recipe.make();
     let path = made.path();
     let whole = std::fs::read(&path).unwrap();
@@ -580,10 +570,7 @@ async fn tells_where_a_player_begins() {
     // A little before a keyframe it begins with that.
     film.find(19.9, Role::Index).await.unwrap();
     assert_eq!(film.index().point(19.9).time, 18.0);
-    let recipe = Recipe {
-        group: 53,
-        ..Recipe::default()
-    };
+    let recipe = Recipe { group: 53, ..Recipe::default() };
     let made = recipe.make();
     let film = made.open().await;
     film.find(19.05, Role::Index).await.unwrap();
@@ -594,10 +581,7 @@ async fn tells_where_a_player_begins() {
 #[tokio::test]
 async fn knows_how_far_the_sound_is_behind() {
     for late in [0, 27_000, 90_000] {
-        let recipe = Recipe {
-            late,
-            ..Recipe::default()
-        };
+        let recipe = Recipe { late, ..Recipe::default() };
         let made = recipe.make();
         let film = made.open().await;
         let mut player = player(&film, Role::Player);
@@ -653,11 +637,8 @@ fn usual(seconds: u64) -> Made {
 #[tokio::test(flavor = "multi_thread")]
 async fn goes_over_the_network_to_where_it_is_sent() {
     let made = usual(120);
-    let line = Conditions {
-        delay: Duration::from_millis(50),
-        total: Some(1_500_000),
-        ..Conditions::default()
-    };
+    let line =
+        Conditions { delay: Duration::from_millis(50), total: Some(1_500_000), ..Conditions::default() };
     let origin = Origin::start(Files::Folder(made.dir.path().to_owned()), line).await;
     let streams = Streams::start(None, 0).await.unwrap();
     let url = origin.url("/film.ts").parse().unwrap();
@@ -706,7 +687,9 @@ async fn leaves_other_films_as_they_are() {
     // Something else, nothing, and one without pictures.
     assert!(Remux::open(file("film.mkv", b"\x1a\x45\xdf\xa3 and more")).await.unwrap().is_none());
     assert!(Remux::open(file("empty.ts", b"")).await.unwrap().is_none());
-    let tables = [packets(0, &of_programs(&[0x1000])), packets(0x1000, &of_streams(b"", &[(0x0f, 0x101, b"")]))].concat();
+    let tables =
+        [packets(0, &of_programs(&[0x1000])), packets(0x1000, &of_streams(b"", &[(0x0f, 0x101, b"")]))]
+            .concat();
     let sound = packets(0x101, &unit(0xc0, 9000, &adts(&[1; 300]).repeat(9)));
     assert!(Remux::open(file("radio.ts", &[tables, sound].concat())).await.unwrap().is_none());
 }

@@ -9,8 +9,8 @@ use std::{
 use windows::{
     Win32::{
         Graphics::Imaging::{
-            CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR, IWICImagingFactory,
-            WICBitmapEncoderNoCache,
+            CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR,
+            IWICImagingFactory, WICBitmapEncoderNoCache,
         },
         Media::MediaFoundation::{
             IMFMediaEvent, IMFMediaType, IMFSample, IMFSourceReader, IMFSourceReaderCallback,
@@ -416,7 +416,8 @@ fn encoded(pixels: &[u8], (width, height): (u32, u32), quality: f32) -> Answer<V
     // SAFETY: these are objects of its own, and what they are given lives as
     // long as the calls.
     unsafe {
-        let maker: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let maker: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
         let file = SHCreateMemStream(None).ok_or_else(Error::from_thread)?;
         let encoder = maker.CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null())?;
         encoder.Initialize(&file, WICBitmapEncoderNoCache)?;

@@ -145,7 +145,14 @@ fn pcm(name: &'static str, speakers: &str, pcm: Pcm) -> Film {
     };
     let packets: Vec<Vec<u8>> = (0..8).map(packet).collect();
     let times = (0..=packets.len()).map(|at| (at * SAMPLES) as i64 * SECOND / pcm.rate as i64);
-    Film { name, format: Format::Pcm(pcm), speakers: bits(speakers), rate: pcm.rate, times: times.collect(), packets }
+    Film {
+        name,
+        format: Format::Pcm(pcm),
+        speakers: bits(speakers),
+        rate: pcm.rate,
+        times: times.collect(),
+        packets,
+    }
 }
 
 /// AAC as streams have it: frames behind a head that says how long both are.
@@ -301,7 +308,11 @@ fn every_speaker_gets_its_tone() {
                     _ => LOUD,
                 };
                 // As little of so low a tone is not all that exact in Vorbis.
-                let exact = if matches!(film.format, Format::Vorbis { .. }) && *speaker == "LFE" { 0.05 } else { 0.01 };
+                let exact = if matches!(film.format, Format::Vorbis { .. }) && *speaker == "LFE" {
+                    0.05
+                } else {
+                    0.01
+                };
                 assert!((loud - wanted).abs() < exact, "{}: {speaker} has {tone} Hz at {loud}", film.name);
             }
         }
@@ -351,7 +362,8 @@ fn a_gap_stays_one() {
             decoder.decode(packet, Some(time))
         });
         let sounds: Vec<Sound> = sounds.collect();
-        let gaps: Vec<i64> = sounds.windows(2).map(|pair| pair[1].time - pair[0].time - pair[0].length()).collect();
+        let gaps: Vec<i64> =
+            sounds.windows(2).map(|pair| pair[1].time - pair[0].time - pair[0].length()).collect();
         assert_eq!(gaps.iter().filter(|&&found| found > 1).count(), 1, "{}", film.name);
         assert!(gaps.iter().any(|found| (found - gap).abs() <= 2), "{}: {gaps:?}", film.name);
     }
@@ -477,7 +489,11 @@ fn two_speakers_hear_all_of_it() {
             };
             for (channel, wanted) in [left, right].into_iter().enumerate() {
                 let loud = loudness(samples, 2, channel, film.rate, *tone);
-                assert!((loud - wanted).abs() < 0.01, "{}: {name} ({bit:#x}) in {channel}: {loud}", film.name);
+                assert!(
+                    (loud - wanted).abs() < 0.01,
+                    "{}: {name} ({bit:#x}) in {channel}: {loud}",
+                    film.name
+                );
             }
         }
     }

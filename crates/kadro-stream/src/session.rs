@@ -240,11 +240,7 @@ pub struct Pace {
 impl Pace {
     /// That of a film like most.
     pub fn new(bitrate: f64, rate: f64) -> Self {
-        Pace {
-            bitrate,
-            rate,
-            appetite: Appetite::default(),
-        }
+        Pace { bitrate, rate, appetite: Appetite::default() }
     }
 
     /// Bytes a second.
@@ -362,11 +358,7 @@ pub struct Status {
 impl Session {
     /// Opens `file`. The request that finds out about it also brings its
     /// beginning, so nothing is asked twice.
-    pub async fn open(
-        file: Arc<dyn RemoteFile>,
-        disk: Option<Arc<Disk>>,
-        config: Config,
-    ) -> Result<Opening> {
+    pub async fn open(file: Arc<dyn RemoteFile>, disk: Option<Arc<Disk>>, config: Config) -> Result<Opening> {
         let asked = Instant::now();
         let opened = file.open(0..FIRST).await?;
         // It had a connection to make as well.
@@ -411,11 +403,7 @@ impl Session {
             readers: BTreeMap::new(),
             left: Vec::new(),
             // Every player begins there.
-            aim: Some(Aim {
-                range: 0..FIRST.min(size),
-                until: asked + AIM_FOR,
-                held: false,
-            }),
+            aim: Some(Aim { range: 0..FIRST.min(size), until: asked + AIM_FOR, held: false }),
             aimed: 1,
             heading: None,
             bound: None,
@@ -429,11 +417,7 @@ impl Session {
             next_id: 0,
             most_connections: connections,
             pace: None,
-            line: Line::new(Link {
-                delay,
-                connections,
-                ..Link::default()
-            }),
+            line: Line::new(Link { delay, connections, ..Link::default() }),
             trouble: None,
             closed: None,
         };
@@ -453,9 +437,7 @@ impl Session {
             let end = FIRST.min(size);
             state.busy.insert_range(0..blocks_to(end));
             let body = opened.body;
-            inner.spawn(&mut state, 0..end, move |inner, id| async move {
-                inner.drain(id, body).await
-            });
+            inner.spawn(&mut state, 0..end, move |inner, id| async move { inner.drain(id, body).await });
         }
         // Notices what no event tells: a request gone quiet, a wait over.
         let weak = Arc::downgrade(&inner);
@@ -511,12 +493,7 @@ impl Session {
         state.readers.insert(id, cursor);
         self.0.pump(&mut state);
         drop(state);
-        Reader {
-            inner: self.0.clone(),
-            id,
-            pos,
-            end,
-        }
+        Reader { inner: self.0.clone(), id, pos, end }
     }
 
     /// Reads all of `range` at once.
@@ -637,11 +614,7 @@ impl Session {
         state.bound = goal.is_some().then(|| now + BOUND_FOR);
         state.place = goal.as_ref().map(|goal| goal.place);
         state.at = goal.is_some().then_some(range.start);
-        state.aim = Some(Aim {
-            range,
-            until: now + AIM_FOR,
-            held: false,
-        });
+        state.aim = Some(Aim { range, until: now + AIM_FOR, held: false });
         state.unsure = goal.is_none();
         // Whatever it needed before, it was at the place it leaves.
         state.goal = goal;
@@ -746,9 +719,7 @@ impl Session {
             // A moment's wait is not worth a word.
             waiting: state.readers.values().any(|cursor| {
                 cursor.role == Role::Player
-                    && cursor
-                        .waiting
-                        .is_some_and(|since| now - since > Duration::from_millis(200))
+                    && cursor.waiting.is_some_and(|since| now - since > Duration::from_millis(200))
             }),
             trouble: state
                 .trouble
@@ -814,10 +785,7 @@ impl Reader {
         let mut state = inner.lock();
         let arrived = state.heading.as_ref().is_some_and(|heading| holds(heading, pos));
         let waits = pos < self.end && !state.has(pos);
-        let cursor = state
-            .readers
-            .get_mut(&self.id)
-            .expect("a reader has a cursor until it is dropped");
+        let cursor = state.readers.get_mut(&self.id).expect("a reader has a cursor until it is dropped");
         cursor.pos = pos;
         cursor.end = self.end;
         if !goes_on {
@@ -895,9 +863,7 @@ impl Reader {
         let offset = (self.pos - start_of(block)) as usize;
         let most = (self.end - self.pos).min(BLOCK) as usize;
         let data = match state.blocks.get(&block) {
-            Some(Block::Full(data)) => {
-                Some(data.slice(offset..data.len().min(offset + most)))
-            }
+            Some(Block::Full(data)) => Some(data.slice(offset..data.len().min(offset + most))),
             Some(Block::Partial(data)) if data.len() > offset => {
                 let end = data.len().min(offset + most);
                 Some(Bytes::copy_from_slice(&data[offset..end]))
@@ -909,10 +875,7 @@ impl Reader {
         if stored {
             inner.load(&mut state, block / PART);
         }
-        let cursor = state
-            .readers
-            .get_mut(&self.id)
-            .expect("a reader has a cursor until it is dropped");
+        let cursor = state.readers.get_mut(&self.id).expect("a reader has a cursor until it is dropped");
         let Some(data) = data else {
             let first = cursor.waiting.is_none() && !stored;
             if first {
@@ -1003,9 +966,7 @@ impl State {
             (Some(Role::Player | Role::Index), _) if self.let_go => Err(Error::Closed),
             (Some(Role::Player), _) => Ok(()),
             // A picture is not worth waiting for as long as the film.
-            (Some(role), Some(trouble)) if self.is_cut_off(role, patience) => {
-                Err(trouble.error.clone())
-            }
+            (Some(role), Some(trouble)) if self.is_cut_off(role, patience) => Err(trouble.error.clone()),
             _ => Ok(()),
         }
     }
@@ -1030,11 +991,7 @@ impl State {
     /// What to fetch next.
     fn next(&self, windows: &[Window]) -> Option<Window> {
         let coming: Vec<_> = self.jobs.iter().map(|job| job.next..job.end).collect();
-        let stock = Stock {
-            have: &self.have,
-            busy: &self.busy,
-            coming: &coming,
-        };
+        let stock = Stock { have: &self.have, busy: &self.busy, coming: &coming };
         plan::next(windows, &stock, &self.line.link)
     }
 
@@ -1054,8 +1011,7 @@ impl State {
     fn stop(&mut self, index: usize) {
         let job = self.jobs.swap_remove(index);
         job.abort.abort();
-        self.busy
-            .remove_range(block_of(job.next)..blocks_to(job.end));
+        self.busy.remove_range(block_of(job.next)..blocks_to(job.end));
     }
 }
 
@@ -1097,10 +1053,7 @@ impl Inner {
         let mut want = |need, pos: u64, blocks: u32| {
             if pos < self.size {
                 let start = block_of(pos);
-                windows.push(Window {
-                    need,
-                    blocks: start..start.saturating_add(blocks),
-                });
+                windows.push(Window { need, blocks: start..start.saturating_add(blocks) });
             }
         };
         // Who got a part of a block waits for the rest in a moment. The request
@@ -1298,11 +1251,7 @@ impl Inner {
         let cursor = &state.readers[&reader];
         let bytes = pace.bitrate * film * state.share(cursor, Instant::now());
         let range = cursor.pos..cursor.pos + bytes as u64 + BEYOND;
-        state.goal = Some(Goal {
-            place: range.start,
-            ranges: vec![range],
-            pause,
-        });
+        state.goal = Some(Goal { place: range.start, ranges: vec![range], pause });
         self.judge(state);
         self.pump(state);
     }
@@ -1315,8 +1264,7 @@ impl Inner {
             state.reached = Some(Instant::now());
         }
         let held = state.goal.as_ref().is_some_and(|goal| goal.pause);
-        self.held
-            .send_if_modified(|was| std::mem::replace(was, held) != held);
+        self.held.send_if_modified(|was| std::mem::replace(was, held) != held);
     }
 
     // --- Requests ---------------------------------------------------------
@@ -1365,9 +1313,7 @@ impl Inner {
             }
         }
         while let Some(next) = state.next(windows) {
-            if state.jobs.len() >= state.line.link.connections
-                && !self.make_way(state, windows, next.need)
-            {
+            if state.jobs.len() >= state.line.link.connections && !self.make_way(state, windows, next.need) {
                 break;
             }
             self.fetch(state, next.blocks);
@@ -1419,10 +1365,8 @@ impl Inner {
     fn help_waiting(&self, state: &mut State, now: Instant) {
         let link = state.line.link;
         let readers = state.readers.values();
-        let mut waiting: Vec<u64> = readers
-            .filter(|cursor| cursor.waiting.is_some())
-            .map(|cursor| cursor.pos)
-            .collect();
+        let mut waiting: Vec<u64> =
+            readers.filter(|cursor| cursor.waiting.is_some()).map(|cursor| cursor.pos).collect();
         for goal in state.goal.iter().flat_map(|goal| &goal.ranges) {
             let jobs = state.jobs.iter();
             let jobs = jobs.filter(|job| job.next < goal.end && goal.start < job.end);
@@ -1435,11 +1379,7 @@ impl Inner {
         }
         for pos in waiting {
             let start = start_of(block_of(pos));
-            let Some(index) = state
-                .jobs
-                .iter()
-                .position(|job| job.next <= pos && start < job.end)
-            else {
+            let Some(index) = state.jobs.iter().position(|job| job.next <= pos && start < job.end) else {
                 continue;
             };
             let patience = (link.delay * 6).max(Duration::from_secs(1));
@@ -1510,9 +1450,8 @@ impl Inner {
     /// short, so it is not done for little.
     fn level(self: &Arc<Self>, state: &mut State, windows: &[Window], now: Instant) {
         let goals = windows.iter().filter(|window| window.need == Need::Goal);
-        let goals: Vec<Range<u64>> = goals
-            .map(|goal| start_of(goal.blocks.start)..start_of(goal.blocks.end))
-            .collect();
+        let goals: Vec<Range<u64>> =
+            goals.map(|goal| start_of(goal.blocks.start)..start_of(goal.blocks.end)).collect();
         loop {
             let free = state.line.link.connections.saturating_sub(state.jobs.len()) as f64;
             if goals.is_empty() || free < 1.0 {
@@ -1564,8 +1503,8 @@ impl Inner {
     ) -> bool {
         // The last one that works for the seek bar stays, see `serve_aim`.
         let aim = windows.iter().find(|window| window.need == Need::Aim);
-        let mut aimed = (0..state.jobs.len())
-            .filter(|index| aim.is_some_and(|aim| state.jobs[*index].works_on(aim)));
+        let mut aimed =
+            (0..state.jobs.len()).filter(|index| aim.is_some_and(|aim| state.jobs[*index].works_on(aim)));
         let last_aimed = match (aimed.next(), aimed.next()) {
             (Some(index), None) if state.line.link.connections > 1 => Some(index),
             _ => None,
@@ -1578,9 +1517,7 @@ impl Inner {
             .map(|(index, job)| (plan::need_for(windows, block_of(job.next)), job, index))
             .filter(|(work, _, _)| may(*work))
             // What nobody wants goes first, then what has most to go.
-            .max_by_key(|(work, job, _)| {
-                (work.map_or(u8::MAX, |work| work as u8), job.end - job.next)
-            })
+            .max_by_key(|(work, job, _)| (work.map_or(u8::MAX, |work| work as u8), job.end - job.next))
             .map(|(_, _, index)| index);
         if let Some(index) = victim {
             state.stop(index);
@@ -1653,11 +1590,7 @@ impl Inner {
         Ok(())
     }
 
-    async fn drain(
-        self: &Arc<Self>,
-        id: u64,
-        mut body: BoxStream<'static, Result<Bytes>>,
-    ) -> Result<()> {
+    async fn drain(self: &Arc<Self>, id: u64, mut body: BoxStream<'static, Result<Bytes>>) -> Result<()> {
         while let Some(data) = body.next().await {
             if !self.receive(id, &data?) {
                 break;
@@ -1693,10 +1626,7 @@ impl Inner {
         while !data.is_empty() {
             let block = block_of(pos);
             let full = self.block_len(block);
-            let held = state
-                .blocks
-                .entry(block)
-                .or_insert_with(|| Block::Partial(Vec::with_capacity(full)));
+            let held = state.blocks.entry(block).or_insert_with(|| Block::Partial(Vec::with_capacity(full)));
             let Block::Partial(bytes) = held else {
                 unreachable!("a request brings blocks that are missing");
             };
@@ -1895,9 +1825,7 @@ impl Inner {
                     for block in blocks {
                         let from = (start_of(block) - start) as usize;
                         let to = from + inner.block_len(block);
-                        state
-                            .blocks
-                            .insert(block, Block::Full(data.slice(from..to)));
+                        state.blocks.insert(block, Block::Full(data.slice(from..to)));
                     }
                     inner.trim(&mut state);
                 }

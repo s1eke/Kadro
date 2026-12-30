@@ -9,8 +9,7 @@ use std::{
 
 use kadro_origin::{Conditions, Files, LoginKind, Origin, PASSWORD, USER, is_made};
 use kadro_stream::{
-    Access, Config, Disk, Error, Goal, Http, HttpFile, Login, Opening, Pace, Role, Session,
-    plan::BLOCK,
+    Access, Config, Disk, Error, Goal, Http, HttpFile, Login, Opening, Pace, Role, Session, plan::BLOCK,
 };
 use tempfile::tempdir;
 
@@ -22,10 +21,7 @@ async fn origin(size: u64, conditions: Conditions) -> Origin {
 
 fn file(origin: &Origin, access: Access) -> Arc<HttpFile> {
     let url = origin.url("/films/a.mkv").parse().unwrap();
-    let access = Access {
-        any_certificate: true,
-        ..access
-    };
+    let access = Access { any_certificate: true, ..access };
     Arc::new(HttpFile::new(Http::new().unwrap(), url, access).unwrap())
 }
 
@@ -73,11 +69,7 @@ async fn reads_a_file_from_end_to_end_and_only_once() {
     assert_eq!(session.size(), size);
     assert_eq!(session.info().name.as_deref(), Some("a.mkv"));
     read(&session, 0..size).await.unwrap();
-    assert!(
-        origin.sent() <= size + size / 50,
-        "{} bytes sent for {size}",
-        origin.sent()
-    );
+    assert!(origin.sent() <= size + size / 50, "{} bytes sent for {size}", origin.sent());
     assert!(origin.most_active() <= 5, "{}", origin.most_active());
 }
 
@@ -98,11 +90,7 @@ async fn gives_the_right_bytes_whatever_happens() {
     // Little memory and a small disk: blocks come and go all the time.
     let folder = tempdir().unwrap();
     let disk = Arc::new(Disk::open(folder.path(), 12 * MIB).unwrap());
-    let config = Config {
-        memory: 6 * MIB,
-        ahead_bytes: 4 * MIB..6 * MIB,
-        ..Config::default()
-    };
+    let config = Config { memory: 6 * MIB, ahead_bytes: 4 * MIB..6 * MIB, ..Config::default() };
     let session = open_with(&origin, Some(disk), config).await;
     let readers = (1..=3).map(|seed| {
         let session = session.clone();
@@ -166,10 +154,7 @@ async fn plays_from_disk_what_was_seen_before() {
 async fn gives_what_is_at_hand_and_fetches_nothing_for_it() {
     // No reading ahead gets to the end of this one.
     let size = 500 * MIB + 5;
-    let line = Conditions {
-        total: Some(40 * MIB),
-        ..Conditions::default()
-    };
+    let line = Conditions { total: Some(40 * MIB), ..Conditions::default() };
     let origin = origin(size, line).await;
     let folder = tempdir().unwrap();
     let disk = || Arc::new(Disk::open(folder.path(), 100 * MIB).unwrap());
@@ -211,11 +196,7 @@ async fn a_seek_leaves_nothing_behind() {
     let size = 2000 * MIB;
     let origin = origin(
         size,
-        Conditions {
-            delay: Duration::from_millis(20),
-            total: Some(8 * MIB),
-            ..Conditions::default()
-        },
+        Conditions { delay: Duration::from_millis(20), total: Some(8 * MIB), ..Conditions::default() },
     )
     .await;
     let session = open(&origin).await;
@@ -291,11 +272,7 @@ async fn a_look_takes_nothing_from_a_player_that_was_just_sent_on() {
     // Three seconds of film, which the player takes in as soon as they are here.
     // After that it asks for nothing until it has used them up.
     let goal = 500 * MIB..500 * MIB + 12 * BLOCK;
-    let needs = Goal {
-        ranges: vec![goal.clone()],
-        place: goal.start,
-        pause: true,
-    };
+    let needs = Goal { ranges: vec![goal.clone()], place: goal.start, pause: true };
     session.go(goal.clone(), Some(needs));
     let looks = 1000 * MIB;
     let looking = tokio::spawn({
@@ -394,14 +371,7 @@ async fn who_looked_makes_way_for_who_looks() {
 #[tokio::test(flavor = "multi_thread")]
 async fn rides_out_a_server_that_goes_down() {
     let size = 30 * MIB;
-    let origin = origin(
-        size,
-        Conditions {
-            total: Some(10 * MIB),
-            ..Conditions::default()
-        },
-    )
-    .await;
+    let origin = origin(size, Conditions { total: Some(10 * MIB), ..Conditions::default() }).await;
     let session = open(&origin).await;
     let reading = tokio::spawn({
         let session = session.clone();
@@ -426,16 +396,10 @@ async fn rides_out_a_server_that_goes_down() {
 #[tokio::test(flavor = "multi_thread")]
 async fn holds_out_while_there_is_something_to_play() {
     let size = 400 * MIB;
-    let line = Conditions {
-        total: Some(40 * MIB),
-        ..Conditions::default()
-    };
+    let line = Conditions { total: Some(40 * MIB), ..Conditions::default() };
     let origin = origin(size, line).await;
-    let config = Config {
-        ahead_bytes: 16 * MIB..16 * MIB,
-        patience: Duration::from_secs(1),
-        ..Config::default()
-    };
+    let config =
+        Config { ahead_bytes: 16 * MIB..16 * MIB, patience: Duration::from_secs(1), ..Config::default() };
     let session = open_with(&origin, None, config).await;
     let mut reader = session.read(0..size, Role::Player);
     let more = async |reader: &mut kadro_stream::session::Reader, to: u64| {
@@ -469,11 +433,8 @@ async fn holds_out_while_there_is_something_to_play() {
 async fn a_picture_is_not_waited_for_forever() {
     let size = 400 * MIB;
     let origin = origin(size, Conditions::default()).await;
-    let config = Config {
-        ahead_bytes: 16 * MIB..16 * MIB,
-        patience: Duration::from_secs(1),
-        ..Config::default()
-    };
+    let config =
+        Config { ahead_bytes: 16 * MIB..16 * MIB, patience: Duration::from_secs(1), ..Config::default() };
     let session = open_with(&origin, None, config).await;
     let mut reader = session.read(0..size, Role::Player);
     reader.next().await.unwrap();
@@ -493,11 +454,7 @@ async fn asks_again_when_a_connection_goes_quiet() {
     let size = 4 * MIB;
     let origin = origin(
         size,
-        Conditions {
-            delay: Duration::from_millis(5),
-            go_quiet: Some((2, 50_000)),
-            ..Conditions::default()
-        },
+        Conditions { delay: Duration::from_millis(5), go_quiet: Some((2, 50_000)), ..Conditions::default() },
     )
     .await;
     let session = open(&origin).await;
@@ -518,11 +475,7 @@ async fn waits_for_a_server_that_takes_longer_to_answer() {
     let start = Instant::now();
     // All of it is waited for at once.
     let needed = 300 * MIB..301 * MIB;
-    let goal = Goal {
-        ranges: vec![needed.clone()],
-        place: needed.start,
-        pause: false,
-    };
+    let goal = Goal { ranges: vec![needed.clone()], place: needed.start, pause: false };
     session.go(needed.clone(), Some(goal));
     let came = tokio::time::timeout(Duration::from_secs(20), read(&session, needed)).await;
     came.expect("it comes").unwrap();
@@ -533,10 +486,7 @@ async fn waits_for_a_server_that_takes_longer_to_answer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn tells_of_a_server_that_does_not_answer() {
     let origin = origin(400 * MIB, Conditions::default()).await;
-    let config = Config {
-        patience: Duration::from_secs(10),
-        ..Config::default()
-    };
+    let config = Config { patience: Duration::from_secs(10), ..Config::default() };
     let session = open_with(&origin, None, config).await;
     read(&session, 0..MIB).await.unwrap();
     let silent = |silent: bool| origin.change(|now| now.go_quiet = silent.then_some((1, 0)));
@@ -565,11 +515,7 @@ async fn tells_of_a_server_that_does_not_answer() {
 async fn uses_its_connections_again() {
     for secure in [false, true] {
         let size = 20 * MIB;
-        let line = Conditions {
-            secure,
-            delay: Duration::from_millis(5),
-            ..Conditions::default()
-        };
+        let line = Conditions { secure, delay: Duration::from_millis(5), ..Conditions::default() };
         let origin = origin(size, line).await;
         let session = open(&origin).await;
         read(&session, 0..size).await.unwrap();
@@ -582,10 +528,7 @@ async fn uses_its_connections_again() {
 /// Nobody vouches for its certificate, and nobody said to take any.
 #[tokio::test(flavor = "multi_thread")]
 async fn refuses_a_server_it_cannot_trust() {
-    let line = Conditions {
-        secure: true,
-        ..Conditions::default()
-    };
+    let line = Conditions { secure: true, ..Conditions::default() };
     let origin = origin(MIB, line).await;
     let url = origin.url("/films/a.mkv").parse().unwrap();
     let file = HttpFile::new(Http::new().unwrap(), url, Access::default()).unwrap();
@@ -600,22 +543,14 @@ async fn refuses_a_server_it_cannot_trust() {
 #[tokio::test(flavor = "multi_thread")]
 async fn gets_over_a_change_of_networks() {
     for secure in [false, true] {
-        let line = Conditions {
-            secure,
-            per_connection: Some(2 * MIB),
-            ..Conditions::default()
-        };
+        let line = Conditions { secure, per_connection: Some(2 * MIB), ..Conditions::default() };
         let origin = origin(400 * MIB, line).await;
         let session = open(&origin).await;
         read(&session, 0..3 * MIB).await.unwrap();
         origin.cut();
         let start = Instant::now();
         let needed = 300 * MIB..304 * MIB;
-        let goal = Goal {
-            ranges: vec![needed.clone()],
-            place: needed.start,
-            pause: true,
-        };
+        let goal = Goal { ranges: vec![needed.clone()], place: needed.start, pause: true };
         session.go(needed, Some(goal));
         let mut held = session.held();
         let goes_on = held.wait_for(|held| !held);
@@ -629,21 +564,14 @@ async fn gets_over_a_change_of_networks() {
 /// It stands still for longer than anybody waits for an answer.
 #[tokio::test(flavor = "multi_thread")]
 async fn goes_on_as_before_once_the_server_does() {
-    let line = Conditions {
-        per_connection: Some(MIB),
-        ..Conditions::default()
-    };
+    let line = Conditions { per_connection: Some(MIB), ..Conditions::default() };
     let origin = origin(400 * MIB, line).await;
     let session = open(&origin).await;
     read(&session, 0..2 * MIB).await.unwrap();
     let asleep = |asleep: bool| origin.change(|now| now.asleep = asleep);
     asleep(true);
     let needed = 300 * MIB..308 * MIB;
-    let goal = Goal {
-        ranges: vec![needed.clone()],
-        place: needed.start,
-        pause: true,
-    };
+    let goal = Goal { ranges: vec![needed.clone()], place: needed.start, pause: true };
     session.go(needed, Some(goal));
     tokio::time::sleep(Duration::from_secs(17)).await;
     let trouble = session.status().trouble;
@@ -662,10 +590,7 @@ async fn goes_on_as_before_once_the_server_does() {
 /// many they are.
 #[tokio::test(flavor = "multi_thread")]
 async fn notices_soon_that_the_server_is_back() {
-    let line = Conditions {
-        per_connection: Some(MIB),
-        ..Conditions::default()
-    };
+    let line = Conditions { per_connection: Some(MIB), ..Conditions::default() };
     let origin = origin(400 * MIB, line).await;
     let session = open(&origin).await;
     read(&session, 0..2 * MIB).await.unwrap();
@@ -687,11 +612,7 @@ async fn makes_do_with_fewer_connections_when_told_to() {
     let size = 24 * MIB;
     let origin = origin(
         size,
-        Conditions {
-            delay: Duration::from_millis(5),
-            most_requests: Some(2),
-            ..Conditions::default()
-        },
+        Conditions { delay: Duration::from_millis(5), most_requests: Some(2), ..Conditions::default() },
     )
     .await;
     let session = open(&origin).await;
@@ -704,15 +625,8 @@ async fn makes_do_with_fewer_connections_when_told_to() {
 #[tokio::test(flavor = "multi_thread")]
 async fn follows_links_that_run_out() {
     let size = 60 * MIB;
-    let origin = origin(
-        size,
-        Conditions {
-            total: Some(60 * MIB),
-            redirect: Some(4),
-            ..Conditions::default()
-        },
-    )
-    .await;
+    let origin =
+        origin(size, Conditions { total: Some(60 * MIB), redirect: Some(4), ..Conditions::default() }).await;
     let session = open(&origin).await;
     read(&session, 0..size).await.unwrap();
     let served = origin.served();
@@ -728,14 +642,7 @@ async fn follows_links_that_run_out() {
 async fn logs_in() {
     for kind in [LoginKind::Basic, LoginKind::Digest] {
         let size = 10 * MIB;
-        let origin = origin(
-            size,
-            Conditions {
-                login: Some(kind),
-                ..Conditions::default()
-            },
-        )
-        .await;
+        let origin = origin(size, Conditions { login: Some(kind), ..Conditions::default() }).await;
         let with = |password: &str| Access {
             login: Some(Arc::new(Login::new(USER, password))),
             ..Access::default()
@@ -765,33 +672,19 @@ async fn says_what_is_wrong() {
         }
     };
     assert_eq!(open(origin.url("/films/b.mkv")).await, Error::NotFound);
-    assert!(matches!(
-        open("http://127.0.0.1:9/a.mkv".into()).await,
-        Error::Unreachable(_)
-    ));
+    assert!(matches!(open("http://127.0.0.1:9/a.mkv".into()).await, Error::Unreachable(_)));
     // Behind a proxy it is the proxy that says so.
     let nowhere = open("http://no-such-host.invalid/a.mkv".into()).await;
     assert!(nowhere.is_transient(), "{nowhere:?}");
 
     origin.change(|now| now.no_ranges = true);
-    let opening = Session::open(
-        file(&origin, Access::default()),
-        None,
-        Config::default(),
-    );
+    let opening = Session::open(file(&origin, Access::default()), None, Config::default());
     assert!(matches!(opening.await, Ok(Opening::Sequential(info)) if info.size == Some(MIB)));
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn notices_that_the_file_was_replaced() {
-    let origin = origin(
-        64 * MIB,
-        Conditions {
-            total: Some(20 * MIB),
-            ..Conditions::default()
-        },
-    )
-    .await;
+    let origin = origin(64 * MIB, Conditions { total: Some(20 * MIB), ..Conditions::default() }).await;
     let session = open(&origin).await;
     // Another server takes its place, with a file of another size.
     let address = origin.address;
@@ -817,14 +710,7 @@ async fn notices_that_the_file_was_replaced() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn closing_ends_its_readers() {
-    let origin = origin(
-        64 * MIB,
-        Conditions {
-            total: Some(MIB),
-            ..Conditions::default()
-        },
-    )
-    .await;
+    let origin = origin(64 * MIB, Conditions { total: Some(MIB), ..Conditions::default() }).await;
     let session = open(&origin).await;
     let reading = tokio::spawn({
         let session = session.clone();
@@ -840,11 +726,8 @@ async fn closing_ends_its_readers() {
 async fn reads_ahead_as_far_as_it_plays_fast() {
     let size = 1000 * MIB;
     let origin = origin(size, Conditions::default()).await;
-    let config = Config {
-        ahead: Duration::from_secs(10),
-        ahead_bytes: 2 * MIB..200 * MIB,
-        ..Config::default()
-    };
+    let config =
+        Config { ahead: Duration::from_secs(10), ahead_bytes: 2 * MIB..200 * MIB, ..Config::default() };
     let ahead = async |session: &Session| {
         tokio::time::sleep(Duration::from_millis(1200)).await;
         let status = session.status();
@@ -867,20 +750,12 @@ async fn reads_ahead_as_far_as_it_plays_fast() {
 #[tokio::test(flavor = "multi_thread")]
 async fn reads_far_ahead_only_once() {
     let size = 400 * MIB;
-    let line = Conditions {
-        delay: Duration::from_millis(5),
-        total: Some(40 * MIB),
-        ..Conditions::default()
-    };
+    let line = Conditions { delay: Duration::from_millis(5), total: Some(40 * MIB), ..Conditions::default() };
     let origin = origin(size, line).await;
     // Much more is read ahead than memory holds: the rest is on the disk.
     let folder = tempdir().unwrap();
     let disk = Arc::new(Disk::open(folder.path(), 1024 * MIB).unwrap());
-    let config = Config {
-        memory: 8 * MIB,
-        ahead_bytes: 64 * MIB..64 * MIB,
-        ..Config::default()
-    };
+    let config = Config { memory: 8 * MIB, ahead_bytes: 64 * MIB..64 * MIB, ..Config::default() };
     let session = open_with(&origin, Some(disk), config).await;
     let mut reader = session.read(0..size, Role::Player);
     reader.next().await.unwrap();
@@ -898,11 +773,7 @@ async fn reads_far_ahead_only_once() {
 async fn keeps_the_place_aimed_at_when_memory_is_full() {
     let size = 2000 * MIB;
     let origin = origin(size, Conditions::default()).await;
-    let config = Config {
-        memory: 16 * MIB,
-        ahead_bytes: 8 * MIB..8 * MIB,
-        ..Config::default()
-    };
+    let config = Config { memory: 16 * MIB, ahead_bytes: 8 * MIB..8 * MIB, ..Config::default() };
     let session = open_with(&origin, None, config).await;
     // It has played for a while: what it left behind fills the memory.
     let mut reader = session.read(0..size, Role::Player);
@@ -923,22 +794,14 @@ async fn keeps_the_place_aimed_at_when_memory_is_full() {
 #[tokio::test(flavor = "multi_thread")]
 async fn reads_less_far_ahead_when_the_disk_is_full() {
     let size = 400 * MIB;
-    let line = Conditions {
-        delay: Duration::from_millis(5),
-        total: Some(40 * MIB),
-        ..Conditions::default()
-    };
+    let line = Conditions { delay: Duration::from_millis(5), total: Some(40 * MIB), ..Conditions::default() };
     let origin = origin(size, line).await;
     let folder = tempdir().unwrap();
     let disk = Arc::new(Disk::open(folder.path(), 1024 * MIB).unwrap());
     // Nothing can be written below a file.
     std::fs::remove_dir_all(folder.path()).unwrap();
     std::fs::write(folder.path(), "").unwrap();
-    let config = Config {
-        memory: 16 * MIB,
-        ahead_bytes: 64 * MIB..64 * MIB,
-        ..Config::default()
-    };
+    let config = Config { memory: 16 * MIB, ahead_bytes: 64 * MIB..64 * MIB, ..Config::default() };
     let session = open_with(&origin, Some(disk), config).await;
     let mut reader = session.read(0..size, Role::Player);
     while reader.pos() < 20 * MIB {

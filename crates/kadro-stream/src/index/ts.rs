@@ -175,10 +175,10 @@ async fn look(source: &Source) -> Result<Option<(Vec<Track>, Option<Film>)>> {
         log::debug!("the times in it make no sense");
         return Ok(Some((tracks, None)));
     }
-    let marks = [Some(start), middle, Some(last)].into_iter().flatten().map(|mark| Point {
-        time: seconds(&mark),
-        pos: mark.pos,
-    });
+    let marks = [Some(start), middle, Some(last)]
+        .into_iter()
+        .flatten()
+        .map(|mark| Point { time: seconds(&mark), pos: mark.pos });
     let film = Film {
         layout,
         pictures,
@@ -388,7 +388,8 @@ impl Beginning {
         let mut times = self.times.clone();
         times.push(0);
         times.sort_unstable();
-        let mut steps: Vec<_> = times.windows(2).map(|pair| pair[1] - pair[0]).filter(|step| *step > 0).collect();
+        let mut steps: Vec<_> =
+            times.windows(2).map(|pair| pair[1] - pair[0]).filter(|step| *step > 0).collect();
         steps.sort_unstable();
         steps.get(steps.len() / 2).map(|step| SECOND / *step as f64)
     }

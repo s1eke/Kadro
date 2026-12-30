@@ -1,11 +1,6 @@
 //! Writes Matroska (RFC 9559), as much of it as a player needs.
 
-use crate::index::ts::{
-    Film, Voice,
-    pictures::Shape,
-    sounds::aac_setup,
-    tables::Coding,
-};
+use crate::index::ts::{Film, Voice, pictures::Shape, sounds::aac_setup, tables::Coding};
 
 const EBML: u32 = 0x1a45_dfa3;
 const SEGMENT: u32 = 0x1853_8067;
@@ -204,14 +199,7 @@ fn track(id: u8, kind: u64, codec: &str, setup: &[u8], more: &[Vec<u8>]) -> Vec<
 }
 
 fn picture(film: &Film) -> Vec<u8> {
-    let Shape {
-        width,
-        height,
-        pixel,
-        bits,
-        colour,
-        ..
-    } = film.setup.shape;
+    let Shape { width, height, pixel, bits, colour, .. } = film.setup.shape;
     let mut video = vec![number(0xb0, u64::from(width)), number(0xba, u64::from(height))];
     if let Some((wide, high)) = pixel {
         let shown = u64::from(width) * u64::from(wide) / u64::from(high);
