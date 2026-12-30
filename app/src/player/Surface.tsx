@@ -13,13 +13,17 @@ export function Surface(props: PlayerParts) {
 function Mouse(props: PlayerParts) {
   const { session, stage, commands } = props;
   let single: ReturnType<typeof setTimeout> | undefined;
+  /** The system counts clicks at a place: the first of two may have been on what opened the film. */
+  let first = false;
   cleanup(() => clearTimeout(single));
 
   function click(event: PressEvent) {
     clearTimeout(single);
-    if (event.clickCount === 2) {
+    const second = first && event.clickCount === 2;
+    first = event.clickCount <= 1;
+    if (second) {
       commands.run.fullScreen();
-    } else if (event.clickCount <= 1) {
+    } else if (first) {
       if (stage.panel() !== null) stage.panel.set(null);
       // The first of two clicks must not stop the film.
       else single = setTimeout(commands.run.toggle, 220);
