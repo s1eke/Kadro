@@ -1,0 +1,3 @@
+# Lines end alike on every system: the licences built into the app are read as
+# they are, and the scripts in tools/ run as they are.
+* text=auto eol=lf

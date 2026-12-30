@@ -31,7 +31,7 @@ describe("the app starts in", () => {
     test(`${own} for ${languages.join(", ")}`, async () => {
       const app = await start(languages);
       await app.waitFor(t("nav.library", { locale: own }));
-      expect(app.shows(t("open.file", { locale: own }))).toBe(true);
+      expect(app.shows(t("nav.settings", { locale: own }))).toBe(true);
     });
   }
 });
