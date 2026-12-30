@@ -1,14 +1,8 @@
 // Films that play: with the system's own windows and player, on a screen nobody sees.
 //   tools/test.sh --desktop
-import { type App, describe, expect, open, test } from "nsh/test";
-
-const film = (name: string) => new URL(`../films/${encodeURI(name)}`, import.meta.url).href;
-
-async function start() {
-  const app = await open("../../App.tsx", { platform: "linux", width: 1180, height: 760, locale: "en-US", network: "live" });
-  await app.waitFor("id:library", { timeout: 20_000 });
-  return app;
-}
+// On Windows every step takes two seconds while one plays: a test cannot count on where the film is after it.
+import { type App, describe, expect, test } from "nsh/test";
+import { film, onLinux, start } from "./start";
 
 const seconds = (clock: string) => clock.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
 
@@ -72,7 +66,7 @@ describe("a film", () => {
     await app.keyboard.press("escape");
     await app.waitFor("Continue watching");
     await app.press("Harbour (2019)");
-    await app.waitUntil(() => app.texts().some((text) => /^Resumed at 0:05:0\d$/.test(text)), { timeout: 20_000 });
+    await app.waitUntil(() => app.texts().some((text) => /^Resumed at 0:05:\d\d$/.test(text)), { timeout: 20_000 });
     await playing(app);
     expect(clock(app).now).toBeGreaterThanOrEqual(300);
     // The offer to start over is that film's: it goes with it.
@@ -106,15 +100,22 @@ describe("a film", () => {
     await app.waitUntil(() => clock(app).now >= 30);
     await playing(app);
     await app.keyboard.press("[");
-    const from = clock(app).now;
     await app.wait(2500);
     await app.keyboard.press("]");
-    await app.wait(4000);
-    expect(clock(app).now).toBeLessThanOrEqual(from + 3);
-    expect(clock(app).now).toBeGreaterThanOrEqual(from);
+    const said = app.texts().find((text) => text.startsWith("Looping"))!;
+    const [from, to] = said.match(/[\d:]+/g)!.map(seconds);
+    for (let n = 0; n < 2; n++) {
+      let last = clock(app).now;
+      await app.waitUntil(() => {
+        const { now } = clock(app);
+        const back = now < last;
+        last = now;
+        return back;
+      }, { timeout: 20_000 });
+      expect(clock(app).now).toBeGreaterThanOrEqual(from!);
+    }
     await app.keyboard.press("\\");
-    await app.wait(3500);
-    expect(clock(app).now).toBeGreaterThanOrEqual(from + 3);
+    await app.waitUntil(() => clock(app).now > to! + 1, { timeout: 20_000 });
   }, 60_000);
 
   test("that ends is followed by the next, after a countdown", async () => {
@@ -128,7 +129,8 @@ describe("a film", () => {
     expect(clock(app).length).toBe(1410);
   }, 60_000);
 
-  test("goes on without what cannot be decoded, and says so", async () => {
+  // `tools/test.sh` takes the decoders away.
+  onLinux("goes on without what cannot be decoded, and says so", async () => {
     const app = await plays("../films-unplayable/Foghorn.mkv");
     await app.waitFor("This device cannot decode Theora, so there is only sound.", { timeout: 5000 });
     expect(await gone(app, 2000)).toBeGreaterThanOrEqual(1);
@@ -152,15 +154,17 @@ describe("a film", () => {
     await app.waitFor("On your marks.", { timeout: 20_000 });
     await panel("Audio");
     expect(checked("Japanese")).toBe(true);
-    const before = clock(app).now;
+    const [before, began] = [clock(app).now, Date.now()];
     await app.press("role:radio[English · Commentary]");
     await app.waitUntil(() => checked("English · Commentary"));
-    expect(clock(app).now - before).toBeLessThanOrEqual(1);
+    expect(clock(app).now).toBeGreaterThanOrEqual(before);
+    expect(clock(app).now - before).toBeLessThanOrEqual((Date.now() - began) / 1000 + 1);
     await app.press("role:radio[Subtitles]");
     expect(checked("English")).toBe(true);
     await app.press("role:radio[German]");
-    await app.waitFor("Auf die Plätze.");
     await app.keyboard.press("escape");
+    await app.keyboard.press("mod+left");
+    await app.waitFor("Auf die Plätze.");
 
     // Nothing is said in this one for long, and it does not wait for that. It has no German subtitles.
     await app.keyboard.press("pagedown");
@@ -179,16 +183,18 @@ describe("a film", () => {
     expect(checked("English · Commentary")).toBe(true);
     await app.press("role:radio[Subtitles]");
     expect(checked("German")).toBe(true);
-  }, 90_000);
+  }, 150_000);
 
   test("shows subtitles that are pictures where they belong", async () => {
     const app = await plays("../films-tracks/Regatta E01.mkv");
     await controls(app);
     await app.press("id:subtitles-open");
     await app.press("role:radio[French]");
+    await app.keyboard.press("escape");
+    await app.keyboard.press("mod+left");
     await app.waitFor("id:painted");
     await app.waitFor("On your marks.", { state: "gone" });
-    await app.keyboard.press("escape");
+    // They make room for the controls.
     await app.wait(3000);
     // On the disc they end 70 lines above its lower edge. The film stands in the middle of the window, as wide as that.
     const { x, y, width, height } = app.layout("id:painted")!;

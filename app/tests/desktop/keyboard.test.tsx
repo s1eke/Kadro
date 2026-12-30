@@ -1,10 +1,10 @@
 // Where the keyboard is, on pages and between them: only a real window system moves it.
-import { type App, describe, open, test } from "nsh/test";
+import { type App, describe, test } from "nsh/test";
+import { start } from "./start";
 
 /** A server's folder: one film, and another folder with four. `tools/test.sh` starts it. */
-async function start(width = 1180) {
-  const app = await open("../../App.tsx", { platform: "linux", width, height: 760, locale: "en-US", network: "live" });
-  await app.waitFor("id:library", { timeout: 20_000 });
+async function connected(width?: number) {
+  const app = await start({ width });
   await app.press("role:button[Add server] >> nth=0");
   await app.type("label:Address", "http://127.0.0.1:18391");
   await app.press("Connect");
@@ -39,7 +39,7 @@ async function plays(app: App, place: string) {
 
 describe("the keyboard", () => {
   test("goes on from where it left a page", async () => {
-    const app = await start();
+    const app = await connected();
     await atFolder(app);
     await keys(app, "enter");
     await app.waitFor("Lighthouse E10");
@@ -57,7 +57,7 @@ describe("the keyboard", () => {
 
   test("goes over films as they lie on the page", async () => {
     // Three in a row.
-    const app = await start(960);
+    const app = await connected(960);
     await app.press("label:Show pictures");
     await atFolder(app);
     await keys(app, "enter");
@@ -79,7 +79,7 @@ describe("the keyboard", () => {
   }, 90_000);
 
   test("stays on a button that shows the folder in another way", async () => {
-    const app = await start();
+    const app = await connected();
     await atFolder(app);
     await keys(app, "enter");
     await app.waitFor("Lighthouse E10");

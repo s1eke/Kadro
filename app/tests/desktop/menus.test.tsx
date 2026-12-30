@@ -1,15 +1,9 @@
 // Where menus open, and who has the keyboard after them: only a real window system knows.
-import { type App, describe, expect, open, test } from "nsh/test";
-
-const film = (name: string) => new URL(`../films/${encodeURI(name)}`, import.meta.url).href;
+import { platform } from "os";
+import { type App, describe, expect, test } from "nsh/test";
+import { film, onLinux, start } from "./start";
 
 const HEIGHT = 760;
-
-async function start() {
-  const app = await open("../../App.tsx", { platform: "linux", width: 1180, height: HEIGHT, locale: "en-US", network: "live" });
-  await app.waitFor("id:library", { timeout: 20_000 });
-  return app;
-}
 
 /** Goes on with Tab until a key opens a menu with that entry. */
 async function menuByKey(app: App, entry: string) {
@@ -25,7 +19,7 @@ async function menuByKey(app: App, entry: string) {
 
 describe("a context menu", () => {
   test("shows all there is in it in the middle of a film", async () => {
-    const app = await start();
+    const app = await start({ height: HEIGHT });
     await app.dropFiles("id:library", [film("Lighthouse")]);
     await app.waitFor("1/4", { timeout: 20_000 });
     await app.keyboard.press("pagedown");
@@ -35,12 +29,15 @@ describe("a context menu", () => {
     await app.waitFor("role:menuitem[/Full screen/]");
     const first = app.layout("role:menuitem[/Pause|Play/] >> nth=0")!;
     const last = app.layout("role:menuitem[/Full screen/]")!;
-    expect(first.y).toBeGreaterThanOrEqual(0);
-    expect(last.y + last.height).toBeLessThanOrEqual(HEIGHT);
     expect(first.clipped || last.clipped).toBe(false);
+    // On Linux a menu stays within the window. Elsewhere it reaches out of it.
+    if (platform() === "linux") {
+      expect(first.y).toBeGreaterThanOrEqual(0);
+      expect(last.y + last.height).toBeLessThanOrEqual(HEIGHT);
+    }
   }, 60_000);
 
-  test("tells who keeps the window on top where the app cannot", async () => {
+  onLinux("tells who keeps the window on top where the app cannot", async () => {
     // No window manager runs on the screen that nobody sees.
     const app = await start();
     await app.dropFiles("id:library", [film("Lighthouse")]);
