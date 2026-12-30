@@ -3,7 +3,7 @@ import { type App, describe, open, test } from "nsh/test";
 
 /** A server's folder: one film, and another folder with four. `tools/test.sh` starts it. */
 async function start(width = 1180) {
-  const app = await open("../../App.tsx", { platform: "linux", width, height: 760, network: "live" });
+  const app = await open("../../App.tsx", { platform: "linux", width, height: 760, locale: "en-US", network: "live" });
   await app.waitFor("id:library", { timeout: 20_000 });
   await app.press("role:button[Add server] >> nth=0");
   await app.type("label:Address", "http://127.0.0.1:18391");

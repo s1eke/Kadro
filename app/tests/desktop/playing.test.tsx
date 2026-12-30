@@ -1,11 +1,11 @@
-// Films that play: with real GTK and GStreamer, on a screen nobody sees.
-//   tools/test.sh --linux
+// Films that play: with the system's own windows and player, on a screen nobody sees.
+//   tools/test.sh --desktop
 import { type App, describe, expect, open, test } from "nsh/test";
 
 const film = (name: string) => new URL(`../films/${encodeURI(name)}`, import.meta.url).href;
 
 async function start() {
-  const app = await open("../../App.tsx", { platform: "linux", width: 1180, height: 760, network: "live" });
+  const app = await open("../../App.tsx", { platform: "linux", width: 1180, height: 760, locale: "en-US", network: "live" });
   await app.waitFor("id:library", { timeout: 20_000 });
   return app;
 }

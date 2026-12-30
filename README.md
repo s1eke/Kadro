@@ -153,7 +153,7 @@ xvfb-run -a cargo test --workspace    # 核心。Linux 的播放后端要在有�
 cd app
 nsh check                             # 类型，和漏掉的译文
 tools/test.sh                         # 界面，不开窗口
-tools/test.sh --linux                 # 在真实的 GTK 和 GStreamer 上播放影片
+tools/test.sh --desktop               # 在本机真实的窗口和播放器里放影片
 ```
 
 - **改外观**：先改 `app/DESIGN.md` 和 `app/theme.json`，再改代码。`nsh run gallery.tsx --target linux` 摆出所有组件的每种样子。

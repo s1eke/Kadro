@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests the app on its real core, without a screen: tools/test.sh [FILE…]
-# With --linux, films play in it too: GTK and GStreamer are real then.
+# With --desktop, films play in it too: the system's windows and its player are
+# real then, though nobody sees them.
 # Two servers with the sample films run meanwhile, and one with a long one that
 # has nothing in it.
 set -euo pipefail
@@ -17,19 +18,23 @@ stop() {
   rm -r "$empty" ${home:+"$home"}
 }
 trap stop EXIT
-if [ "${1:-}" = --linux ]; then
-  shift
-  [ $# -gt 0 ] || set -- tests/linux/*.test.ts*
-  # The library it finds is a new one, and so are the folders it looks into.
-  home=$(mktemp -d)
-  mkdir "$home/Videos"
-  printf 'XDG_VIDEOS_DIR="%s/Videos"\nXDG_DOWNLOAD_DIR="%s"\nXDG_PICTURES_DIR="%s"\n' \
-    "$home" "$home" "$home" > "$home/user-dirs.dirs"
-  # Two films are in formats that nothing decodes while the tests run.
-  without=$(printf '%s:NONE,' theoradec avdec_theora vorbisdec avdec_vorbis ivorbisdec)
-  GST_PLUGIN_FEATURE_RANK=${without%,} XDG_CONFIG_HOME=$home LANG=en_US.UTF-8 LANGUAGE=en \
-    nsh test "$@" --target linux --headless
-else
+if [ "${1:-}" != --desktop ]; then
   [ $# -gt 0 ] || set -- tests/*.test.ts* tests/cloud/*.test.ts*
   LANG=en_US.UTF-8 nsh test "$@"
+  exit
 fi
+shift
+[ $# -gt 0 ] || set -- tests/desktop/*.test.ts*
+if [ "$(uname -s)" != Linux ]; then
+  nsh test "$@" --headless --target "$(case $(uname -s) in Darwin) echo macos ;; *) echo windows ;; esac)"
+  exit
+fi
+# The library it finds is a new one, and so are the folders it looks into.
+home=$(mktemp -d)
+mkdir "$home/Videos"
+printf 'XDG_VIDEOS_DIR="%s/Videos"\nXDG_DOWNLOAD_DIR="%s"\nXDG_PICTURES_DIR="%s"\n' \
+  "$home" "$home" "$home" > "$home/user-dirs.dirs"
+# Two films are in formats that nothing decodes while the tests run.
+without=$(printf '%s:NONE,' theoradec avdec_theora vorbisdec avdec_vorbis ivorbisdec)
+GST_PLUGIN_FEATURE_RANK=${without%,} XDG_CONFIG_HOME=$home LANG=en_US.UTF-8 \
+  nsh test "$@" --target linux --headless

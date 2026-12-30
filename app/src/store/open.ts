@@ -71,10 +71,13 @@ export async function playPaths(paths: readonly string[]) {
 
 /**
  * Plays what a command line names beyond files, which come by themselves: addresses on the network, and folders.
- * Anybody may start the app with anything, and on Windows `nsh run` starts it with the `ws:` address of its server.
+ * Anybody may start the app with anything. On Windows the development host tells its own options too: they stand
+ * before a `--`, and in a test there is nothing but them.
  */
 export function playArguments({ args, cwd }: ApplicationSecondInstance) {
-  const named = args.filter((arg) => !/^(?:-|wss?:)/i.test(arg));
+  const end = args.indexOf("--");
+  const given = end < 0 && args.includes("--dev-server") ? [] : args.slice(end + 1);
+  const named = given.filter((arg) => !arg.startsWith("-"));
   const addresses = named.filter((arg) => isAddress(arg) && !/^file:/i.test(arg));
   if (addresses.length > 0) return play(addresses.map(fromAddress));
   const whole = (path: string) => (/^(?:[/\\]|[a-z]:[/\\])/i.test(path) || !cwd ? path : `${cwd}/${path}`);

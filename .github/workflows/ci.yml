@@ -48,7 +48,7 @@ jobs:
         run: tools/test.sh
         working-directory: app
       - name: Test the app with films that play
-        run: dbus-run-session -- tools/test.sh --linux
+        run: dbus-run-session -- tools/test.sh --desktop
         working-directory: app
       - name: Package
         run: tools/linux.py

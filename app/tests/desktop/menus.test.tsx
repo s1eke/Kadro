@@ -6,7 +6,7 @@ const film = (name: string) => new URL(`../films/${encodeURI(name)}`, import.met
 const HEIGHT = 760;
 
 async function start() {
-  const app = await open("../../App.tsx", { platform: "linux", width: 1180, height: HEIGHT, network: "live" });
+  const app = await open("../../App.tsx", { platform: "linux", width: 1180, height: HEIGHT, locale: "en-US", network: "live" });
   await app.waitFor("id:library", { timeout: 20_000 });
   return app;
 }
