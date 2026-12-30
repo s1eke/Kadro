@@ -137,7 +137,8 @@ struct Shared {
     signature: AtomicU32,
     signature_uses: AtomicU32,
     nonces: AtomicU32,
-    /// Files somebody asked to delete: they are only denied.
+    /// Files somebody asked to delete: they are only denied, until somebody sends them
+    /// again. What is sent does not matter.
     gone: Mutex<HashSet<String>>,
     /// How many connections there were, and how many of them are cut.
     connections: AtomicU32,
@@ -431,10 +432,17 @@ impl Shared {
             self.gone.lock().unwrap().insert(name);
             return plain(StatusCode::NO_CONTENT);
         }
+        if method == Method::PUT && self.gone.lock().unwrap().remove(&name) {
+            return plain(StatusCode::CREATED);
+        }
         if self.gone.lock().unwrap().contains(&name) {
             return plain(StatusCode::NOT_FOUND);
         }
-        let found = self.find(&name).await;
+        let mut found = self.find(&name).await;
+        if let Found::Folder(listed) = &mut found {
+            let (gone, folder) = (self.gone.lock().unwrap(), name.trim_end_matches('/'));
+            listed.retain(|entry| !gone.contains(&format!("{folder}/{}", entry.name)));
+        }
         match (method.as_str(), found) {
             (_, Found::Nothing) => plain(StatusCode::NOT_FOUND),
             ("PROPFIND", found) => {

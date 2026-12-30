@@ -14,7 +14,7 @@ import {
   System,
   type UsualFolder,
 } from "kadro-native";
-import { computed, effect, network, platform, resource, signal, type Signal, untracked } from "nsh";
+import { computed, effect, lifecycle, network, platform, resource, signal, type Signal, untracked } from "nsh";
 import { root } from "../nav";
 import { isShare, readAddress, tidyPath } from "./address";
 import { restore, settings } from "./settings";
@@ -60,6 +60,29 @@ export const unfinished = resource(historyKey, () => Library.unfinished(24));
 export const playlists = resource(playlistsKey, () => Library.playlists(), { initialValue: [] });
 export const servers = resource(sourcesKey, () => Sources.list(), { initialValue: [] });
 
+/** Goes up when Kadro is in use again after the user was elsewhere: what is on the disk may have changed. */
+export const returned = signal(0);
+/** Since when they are, in milliseconds. */
+let away = Infinity;
+effect(() => {
+  const now = performance.now();
+  if (lifecycle() !== "active") {
+    away = Math.min(away, now);
+    return;
+  }
+  // Nobody puts a video into a folder in less.
+  if (now - away > 1000) queueMicrotask(() => returned.update((n) => n + 1));
+  away = Infinity;
+});
+
+/**
+ * A key that changes when folders are to be read again: videos in them were played, or others may have come. Under the
+ * player nobody sees them: a server need not be asked for each change of the history.
+ */
+export const foldersKey = computed<string>((before) =>
+  root.routes().length > 1 && before !== undefined ? before : `${changes().history}/${returned()}`,
+);
+
 /** Has them here for what cannot wait for the first page to show them. */
 export const loadServers = async () => servers.mutate(await Sources.list());
 
@@ -89,7 +112,7 @@ export const arrivals = resource(
   () => {
     if (!started()) return null;
     const where = platform.os === "android" ? `${allowed()}` : folders().map((folder) => folder.place.path).join("\n");
-    return `${changes().history}\n${where}`;
+    return `${foldersKey()}\n${where}`;
   },
   async () => {
     const paths = untracked(() => folders().map((folder) => folder.place.path));
@@ -246,7 +269,7 @@ export function useCovers() {
 export function stillOf(item: Listed): string | null | undefined {
   if (item.media?.still) return item.media.still;
   if (!started()?.stills || !hasCover(item.place)) return null;
-  const key = keyOf(item.place);
+  const key = keyFor(item);
   const before = covers.get(key);
   if (before) return before.still();
   const cover: Cover = { of: item, still: signal<string | null | undefined>(undefined) };
@@ -283,6 +306,23 @@ export function forgetCovers() {
 
 const lengths = new Map<string, Signal<number | null>>();
 
+/** The files that lists last told of, by the keys of their places. */
+const files = new Map<string, Listed>();
+
+/** The key of a video's place. When there is another file by now, or more of the same, what was found out of it goes. */
+function keyFor(item: Listed): string {
+  const key = keyOf(item.place);
+  // The history knows nothing of the file.
+  if (item.size == null) return key;
+  const before = files.get(key);
+  if (before && (before.size !== item.size || before.modified !== item.modified)) {
+    covers.delete(key);
+    lengths.delete(key);
+  }
+  files.set(key, item);
+  return key;
+}
+
 /**
  * How long a video in a list plays: what the library knows, else what its file says, or what was learned with its
  * cover. `null` until that is read, and for what says nothing.
@@ -294,10 +334,11 @@ export function lengthOf(item: Listed): number | null {
 
 function lengthAt(item: Listed): Signal<number | null> {
   const { place } = item;
-  const known = lengths.get(keyOf(place));
+  const key = keyFor(item);
+  const known = lengths.get(key);
   if (known) return known;
   const length = signal<number | null>(null);
-  lengths.set(keyOf(place), length);
+  lengths.set(key, length);
   const found =
     place.kind === "file" ? Browser.length(place) : pictureOf(item, false).then((picture) => picture?.length ?? null);
   void found.then((seconds) => seconds && length.set(seconds)).catch(() => {});

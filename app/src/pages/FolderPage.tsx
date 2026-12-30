@@ -2,12 +2,12 @@ import { Browser, type Crumb, type Entry, type Place } from "kadro-native";
 import { computed, resource, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { layout, nav } from "../nav";
-import { fromEntry, play, playerShown } from "../player/queue";
+import { fromEntry, play } from "../player/queue";
 import { entriesOf, frameOf, noteOf } from "../store/actions";
 import { serverAsk } from "../store/asks";
 import { bytes, clock, date } from "../store/format";
 import {
-  changes,
+  foldersKey,
   isTop,
   keyOf,
   lengthOf,
@@ -35,13 +35,10 @@ import { useTable } from "../ui/table";
 
 /** The folders and videos at a place, on this device or on a server. */
 export function FolderPage(props: { place: Place; title: string; way?: Crumb[] }) {
-  // While the player is open the page is out of sight: a server need not be
-  // asked again for each change of the history.
-  const played = computed<number>((before) => (playerShown() ? (before ?? 0) : changes().history));
   // A server that was changed may let Kadro in now.
   const server = () => (props.place.source ? JSON.stringify(servers().find(({ id }) => id === props.place.source)) : "");
   const listing = resource(
-    () => `${played()} ${server()}`,
+    () => `${foldersKey()} ${server()}`,
     () => Browser.list(props.place),
   );
   return (

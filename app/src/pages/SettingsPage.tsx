@@ -1,14 +1,15 @@
 import { type Storage, System } from "kadro-native";
-import { appInfo, type JSX, platform, resource, Scroll, Text, View } from "nsh";
+import { appInfo, effect, type JSX, platform, resource, Scroll, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import { nav, touch } from "../nav";
 import { KEYS } from "../player/keys";
+import { playerShown } from "../player/queue";
 import { attempt, reveal } from "../store/actions";
 import { plainAddress } from "../store/address";
 import { serverAsk } from "../store/asks";
 import { bytes, labelOf, speed } from "../store/format";
 import { languages } from "../store/language";
-import { forgetCovers, servers, started } from "../store/library";
+import { forgetCovers, returned, servers, started } from "../store/library";
 import { change, settings } from "../store/settings";
 import { removeServer } from "../store/sources";
 import { Button, Trigger } from "../ui/button";
@@ -190,7 +191,14 @@ function Network() {
 
 /** What Kadro keeps on this device: how much room it takes, and where it is. */
 function Kept() {
-  const kept = resource(() => System.storage());
+  // The page may have been under a film for hours.
+  const kept = resource(() => `${playerShown()}/${returned()}`, () => System.storage());
+  effect(() => {
+    if (playerShown()) return;
+    // Some films go on coming in for a moment after they were closed. What is over the budget goes then.
+    const timer = setTimeout(() => void kept.refetch(), 3000);
+    return () => clearTimeout(timer);
+  });
   const clear = (films: boolean, covers: boolean) =>
     attempt(async () => {
       await System.clearStorage(films, covers);

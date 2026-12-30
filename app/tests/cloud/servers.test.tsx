@@ -5,6 +5,8 @@ import { type App, describe, expect, open, test } from "nsh/test";
 const FREE = "http://127.0.0.1:18391";
 const LOCKED = "http://127.0.0.1:18392";
 const SHARED = "127.0.0.1:18394";
+/** With films that have nothing in them. */
+const EMPTY = "http://127.0.0.1:18393";
 
 async function start() {
   const app = await open("../../App.tsx", { platform: "linux", width: 1180, height: 760, locale: "en-US" });
@@ -12,7 +14,7 @@ async function start() {
   return app;
 }
 
-async function added(address: string, name: string, login = false) {
+async function added(address: string, name: string, login = false, film = "Harbour (2019)") {
   const app = await start();
   await app.press("role:button[Add server] >> nth=0");
   await app.type("label:Address", address);
@@ -23,7 +25,7 @@ async function added(address: string, name: string, login = false) {
   }
   await app.press("Connect");
   await app.waitFor(`Added ${name}`, { timeout: 20_000 });
-  await app.waitFor("Harbour (2019)");
+  await app.waitFor(film);
   return app;
 }
 
@@ -55,6 +57,21 @@ describe("a server", () => {
     await app.waitFor("1/4");
     await app.keyboard.press("escape");
     await app.waitFor("id:folder");
+  });
+
+  test("shows what came while the user was elsewhere", async () => {
+    const errand = await open("../parts/errand.tsx", { network: "live", platform: "linux" });
+    await errand.press("label:Take it away");
+    await errand.waitFor("DELETE");
+    const app = await added(EMPTY, "Drawer", false, "Long");
+    expect(app.shows("Short")).toBe(false);
+    await app.setLifecycle("inactive");
+    await errand.press("label:Bring it back");
+    await errand.waitFor("PUT");
+    await app.wait(1200);
+    expect(app.shows("Short")).toBe(false);
+    await app.setLifecycle("active");
+    await app.waitFor("Short");
   });
 
   test("shows its films side by side, as one piece of film", async () => {

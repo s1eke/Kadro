@@ -1,11 +1,11 @@
 import { type Asking, Browser } from "kadro-native";
-import { effect, lifecycle, platform, resource, Scroll, untracked, View } from "nsh";
+import { platform, resource, Scroll, View } from "nsh";
 import { AppSettings } from "nsh/mobile";
 import { t } from "nsh/i18n";
 import { nav } from "../nav";
 import { addressAsk, serverAsk } from "../store/asks";
 import { plainAddress } from "../store/address";
-import { allFiles, allowed, changes, folders, servers, topOf } from "../store/library";
+import { allFiles, allowed, folders, foldersKey, servers, topOf } from "../store/library";
 import { lookIntoFolders, openFiles } from "../store/open";
 import { iconOf, nameOf } from "../store/places";
 import { foldersOn, keepEntry, placeOf, serverEntries } from "../store/sources";
@@ -93,25 +93,18 @@ export function FilesPage() {
 /** Android: every video the system knows of. */
 export function DevicePage() {
   let asking: Asking = "needed";
-  const found = resource(
-    () => `${changes().history}`,
-    async () => {
-      const how = asking;
-      asking = "never";
-      const seen = await Browser.deviceVideos(how);
-      if (how !== "never") allowed.update((n) => n + 1);
-      return seen;
-    },
-  );
+  // Read again when they are back from the settings, too, where it may be allowed by now.
+  const found = resource(foldersKey, async () => {
+    const how = asking;
+    asking = "never";
+    const seen = await Browser.deviceVideos(how);
+    if (how !== "never") allowed.update((n) => n + 1);
+    return seen;
+  });
   const ask = (how: Asking) => {
     asking = how;
     void found.refetch();
   };
-  // Back from the settings, where it may be allowed by now.
-  effect(() => {
-    if (lifecycle() !== "active" || untracked(() => codeOf(found.error())) !== "denied") return;
-    queueMicrotask(() => ask("never"));
-  });
   return (
     <Page
       title={t("nav.deviceVideos")}
