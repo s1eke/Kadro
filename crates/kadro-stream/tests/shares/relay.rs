@@ -20,6 +20,8 @@ use tokio::{
 
 /// What goes over the line in one go.
 const CHUNK: usize = 16 * 1024;
+/// The clocks of some systems wake up as much too late. The line makes up for it.
+const LATE: Duration = Duration::from_millis(20);
 
 pub struct Relay {
     pub port: u16,
@@ -145,7 +147,7 @@ impl Line {
                     let takes = Duration::from_secs_f64(data.len() as f64 / speed as f64);
                     let until = {
                         let mut free = self.free.lock().unwrap();
-                        *free = (*free).max(Instant::now()) + takes;
+                        *free = (*free).max(Instant::now() - LATE) + takes;
                         *free
                     };
                     sleep_until(until).await;
