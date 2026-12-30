@@ -21,7 +21,7 @@ pub struct Facts {
 /// The facts about a stream's picture.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Video {
-    /// The name of its format: `H.264 (High Profile)`.
+    /// The name of its format: `H.264 (High)`.
     pub codec: String,
     /// How wide the picture is, in pixels.
     pub width: u32,
@@ -181,15 +181,20 @@ pub(crate) fn name_of(caps: &gst::Caps) -> String {
         "ITU H.26n" => "H.263",
         // With the kind of samples in between.
         name if name.starts_with("Raw ") && name.ends_with(" audio") => "PCM",
-        name if name.starts_with("MPEG-") => return name.replace(" Video", ""),
+        name if name.starts_with("MPEG-") => return short(name).replace(" Video", ""),
         name => match name.split_once('/') {
             // It has none: that is the caps' own.
             Some(("audio" | "video", name)) => return name.trim_start_matches("x-").to_uppercase(),
             // "ITU H.264" for some files, "H.264" for others.
-            _ => name.strip_prefix("ITU ").unwrap_or(name),
+            _ => return short(name.strip_prefix("ITU ").unwrap_or(name)),
         },
     }
     .to_owned()
+}
+
+/// `H.264 (High Profile)` is `H.264 (High)`: that is what stands there.
+fn short(name: &str) -> String {
+    name.replace(" Profile)", ")")
 }
 
 #[cfg(test)]
@@ -211,10 +216,7 @@ mod tests {
     fn names_formats_the_way_people_do() {
         gst::init().unwrap();
         let name = |caps: &str| name_of(&caps.parse().unwrap());
-        assert_eq!(
-            name("video/x-h264, stream-format=avc, alignment=au, profile=high"),
-            "H.264 (High Profile)"
-        );
+        assert_eq!(name("video/x-h264, stream-format=avc, alignment=au, profile=high"), "H.264 (High)");
         assert_eq!(name("video/x-av1"), "AV1");
         assert_eq!(name("audio/mpeg, mpegversion=4, stream-format=raw"), "AAC");
         assert_eq!(name("audio/mpeg, mpegversion=1, layer=3"), "MP3");
@@ -223,9 +225,6 @@ mod tests {
         assert_eq!(name("audio/x-ac3"), "AC-3");
         assert_eq!(name("audio/x-raw, format=S16LE"), "PCM");
         assert_eq!(name("audio/x-mlp"), "MLP");
-        assert_eq!(
-            name("video/mpeg, mpegversion=2, systemstream=false, profile=main"),
-            "MPEG-2 (Main Profile)"
-        );
+        assert_eq!(name("video/mpeg, mpegversion=2, systemstream=false, profile=main"), "MPEG-2 (Main)");
     }
 }

@@ -148,6 +148,7 @@ pub fn install() -> Result<(), InstallError> {
     if point.extension_by_name(media_file::EXTENSION).is_some() {
         return Ok(());
     }
+    settle();
     prepare()?;
     gio::IOExtensionPoint::implement(
         EXTENSION_POINT,
@@ -160,6 +161,16 @@ pub fn install() -> Result<(), InstallError> {
     }
     log::info!("kadro media backend: {}", gst::version_string());
     Ok(())
+}
+
+/// Has GIO make what it makes when it is first asked for: how to get round a
+/// proxy, which every stream asks for on a thread of its own, and on GNOME takes
+/// the desktop's settings, and the way to those settings, which the interface
+/// asks for. When both are asked for the first time at once, each waits for the
+/// other for ever: a film that was opened together with the app met that.
+fn settle() {
+    drop(gio::ProxyResolver::default());
+    drop(gio::SettingsBackend::default());
 }
 
 /// Takes down every pipeline, as the program ends. What still plays would go

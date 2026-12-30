@@ -47,7 +47,7 @@ impl Range {
 /// What a video's picture is, and what decodes it.
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
 pub struct PictureFacts {
-    /// The name of its format: `H.264 (High Profile)`.
+    /// The name of its format: `H.264 (High)`.
     pub codec: String,
     pub width: u32,
     pub height: u32,
