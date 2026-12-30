@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use kadro_aac::{Head, Speakers};
+
 use super::tables::Coding;
 
 /// What a decoder takes in at a time.
@@ -43,10 +45,6 @@ pub enum Next {
     /// Something else.
     Nothing,
 }
-
-/// The rates AAC has numbers for.
-const AAC_RATES: [u32; 13] =
-    [96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8000, 7350];
 
 /// Reads the header of a frame.
 type Read = fn(&[u8]) -> Option<Frame>;
@@ -102,28 +100,30 @@ pub fn first_frame(coding: Coding, data: &[u8], known: Option<&Frame>) -> First 
     maybe.unwrap_or(First::Maybe(data.len(), None))
 }
 
-/// AAC as television has it (ADTS, ISO/IEC 13818-7).
+/// AAC as television has it.
 fn aac(data: &[u8]) -> Option<Frame> {
-    if data[0] != 0xff || data[1] & 0xf6 != 0xf0 {
-        return None;
-    }
-    let len = usize::from(data[3] & 3) << 11 | usize::from(data[4]) << 3 | usize::from(data[5] >> 5);
-    let channels = u32::from(data[2] & 1) << 2 | u32::from(data[3] >> 6);
+    let head = Head::read(data)?;
     Some(Frame {
-        len,
-        header: if data[1] & 1 == 1 { 7 } else { 9 },
-        samples: 1024 * (u32::from(data[6] & 3) + 1),
-        rate: *AAC_RATES.get(usize::from(data[2] >> 2 & 15))?,
-        channels: if channels == 7 { 8 } else { channels },
-        sort: (data[2] >> 6) + 1,
+        len: head.len,
+        header: head.own,
+        samples: 1024 * head.blocks,
+        rate: head.rate(),
+        channels: head.channels(),
+        sort: head.kind,
     })
 }
 
-/// What a decoder of AAC has to know, by one of its frames (ISO/IEC 14496-3).
-pub fn aac_setup(frame: &Frame) -> Vec<u8> {
-    let rate = AAC_RATES.iter().position(|rate| *rate == frame.rate).unwrap_or(3) as u16;
-    let channels = if frame.channels == 8 { 7 } else { frame.channels as u16 };
-    (u16::from(frame.sort) << 11 | rate << 7 | channels << 3).to_be_bytes().to_vec()
+/// How many channels a sound has, and what its decoder has to know (`AudioSpecificConfig`
+/// of AAC), by the bytes its first frame begins with. Not every header says it.
+pub fn told(coding: Coding, frame: &Frame, data: &[u8]) -> (u32, Vec<u8>) {
+    match Head::read(data).filter(|_| coding == Coding::Aac) {
+        Some(head) => {
+            let mut speakers = Speakers::default();
+            let packet = &data[..head.len.min(data.len())];
+            (speakers.channels(&head, packet), speakers.setup(&head, packet))
+        }
+        None => (frame.channels, Vec::new()),
+    }
 }
 
 /// MPEG audio of all layers (ISO/IEC 11172-3 and 13818-3).
@@ -262,7 +262,7 @@ pub mod tests {
         assert_eq!(read(Coding::Aac, &made[..16]), Some((107, 1024, 48_000, 2)));
         let Next::Frame(aac) = frame(Coding::Aac, &made) else { panic!() };
         // Low complexity, 48 kHz, two channels.
-        assert_eq!(aac_setup(&aac), [0x11, 0x90]);
+        assert_eq!(told(Coding::Aac, &aac, &made), (2, vec![0x11, 0x90]));
         // Layer II at 192 kbit/s and 48 kHz, layer III at 128 and 44.1, padded.
         assert_eq!(read(Coding::Mpeg, &[0xff, 0xfd, 0xa4, 0]), Some((576, 1152, 48_000, 2)));
         assert_eq!(read(Coding::Mpeg, &[0xff, 0xfb, 0x92, 0xc0]), Some((418, 1152, 44_100, 1)));

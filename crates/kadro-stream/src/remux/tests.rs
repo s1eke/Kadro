@@ -1,5 +1,5 @@
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -9,11 +9,14 @@ use tempfile::{TempDir, tempdir};
 use super::*;
 use crate::{
     Access, Config, Http, HttpFile, StreamFile, Streams,
-    index::ts::{
-        packets::tests::{packets, unit},
-        pictures::tests::marked,
-        sounds::tests::adts,
-        tables::tests::{of_programs, of_streams},
+    index::{
+        tracks::Kind,
+        ts::{
+            packets::tests::{packets, unit},
+            pictures::tests::marked,
+            sounds::tests::adts,
+            tables::tests::{of_programs, of_streams},
+        },
     },
 };
 
@@ -674,6 +677,31 @@ async fn goes_over_the_network_to_where_it_is_sent() {
         assert!(streams.landing(id, sent, 0.0) == sent && streams.progress(id, sent).is_some());
     }
     streams.close(id);
+}
+
+/// Films in two languages say nothing of their speakers in their frames. In Matroska it
+/// has to be told beforehand.
+#[tokio::test]
+async fn speakers_are_told_at_the_beginning() {
+    let films = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kadro-aac/tests/films");
+    let setup = [0x11, 0x80, 0x04, 0xc8, 0x00, 0x00, 0x00, 0x10, 0x00];
+    for (name, channels, comes) in [("languages.ts", 2, true), ("sides.ts", 6, false)] {
+        let place = Place::File(Arc::new(File::open(films.join(name)).unwrap()));
+        let film = Arc::new(Remux::open(place).await.unwrap().unwrap());
+        assert_eq!(film.sounds().collect::<Vec<_>>(), [("AAC", comes)]);
+        assert!(film.tracks().iter().any(|track| match &track.kind {
+            Kind::Sound(sound) => (sound.channels, sound.sample_rate) == (channels, 48_000),
+            _ => false,
+        }));
+        let mut player = player(&film, Role::Player);
+        let first = cues(&mut player).await[0].1;
+        player.pos = 0;
+        let head = player.bytes(first as usize).await;
+        let told = [&[0x63, 0xa2, 0x80 | setup.len() as u8][..], &setup].concat();
+        assert_eq!(head.windows(told.len()).any(|part| part == told), comes, "{name}: {head:02x?}");
+        let frames = blocks(&mut player, first).await.iter().filter(|block| block.0 == 2).count();
+        assert!(if comes { (225..=236).contains(&frames) } else { frames == 0 }, "{name}: {frames}");
+    }
 }
 
 #[tokio::test]

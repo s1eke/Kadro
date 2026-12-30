@@ -1,6 +1,6 @@
 //! Writes Matroska (RFC 9559), as much of it as a player needs.
 
-use crate::index::ts::{Film, Voice, pictures::Shape, sounds::aac_setup, tables::Coding};
+use crate::index::ts::{Film, Voice, pictures::Shape, tables::Coding};
 
 const EBML: u32 = 0x1a45_dfa3;
 const SEGMENT: u32 = 0x1853_8067;
@@ -89,10 +89,12 @@ pub fn block(made: &mut Vec<u8>, track: u8, after: i16, key: bool, write: impl F
 }
 
 /// Whether a player finds the sound of `voice` in Matroska: Android's knows no
-/// AC-3 and no DTS there.
+/// AC-3 and no DTS there. Nor does it play a film whose AAC lists its speakers, unless
+/// there are two of them.
 pub fn carries(voice: &Voice) -> bool {
     match voice.coding {
-        Coding::Aac => (1..=8).contains(&voice.frame.channels),
+        Coding::Aac if voice.frame.channels == 0 => (1..=2).contains(&voice.channels),
+        Coding::Aac => true,
         Coding::Mpeg => voice.frame.sort > 1,
         _ => false,
     }
@@ -227,13 +229,13 @@ fn picture(film: &Film) -> Vec<u8> {
 
 fn sound(voice: &Voice, id: u8) -> Vec<u8> {
     let frame = &voice.frame;
-    let audio = [float(0xb5, f64::from(frame.rate)), number(0x9f, u64::from(frame.channels))];
+    let audio = [float(0xb5, f64::from(frame.rate)), number(0x9f, u64::from(voice.channels))];
     let mut more = Vec::new();
     more.extend(voice.language.as_deref().map(|language| text(0x22_b59c, language)));
     more.push(number(0x23_e383, frame.lasts().as_nanos() as u64));
     more.push(element(0xe1, &audio.concat()));
     match voice.coding {
-        Coding::Aac => track(id, 2, "A_AAC", &aac_setup(frame), &more),
+        Coding::Aac => track(id, 2, "A_AAC", &voice.setup, &more),
         _ if frame.sort == 3 => track(id, 2, "A_MPEG/L3", &[], &more),
         _ => track(id, 2, "A_MPEG/L2", &[], &more),
     }

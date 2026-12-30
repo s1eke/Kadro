@@ -17,7 +17,7 @@ use futures_util::future::join3;
 use self::{
     packets::{Layout, Packet, Packets, Unit, ticks},
     pictures::{Setup, is_key},
-    sounds::{First, Frame, first_frame},
+    sounds::{First, Frame, first_frame, told},
     tables::{Coding, Listed, PROGRAMS, Sort, Table},
 };
 use super::{
@@ -81,22 +81,20 @@ pub struct Voice {
     pub language: Option<String>,
     /// What its packets are like.
     pub frame: Frame,
+    /// 0 where nobody knows.
+    pub channels: u32,
+    /// What a decoder has to know before they come.
+    pub setup: Vec<u8>,
 }
 
 impl Voice {
     /// What people call its format.
     pub fn format(&self) -> &'static str {
-        format(self.coding, Some(&self.frame))
-    }
-}
-
-/// What people call the format of a stream, by one of its frames if it is one of
-/// sound.
-fn format(coding: Coding, frame: Option<&Frame>) -> &'static str {
-    match (coding, frame.map(|frame| frame.sort)) {
-        (Coding::Mpeg, Some(1)) => "MP1",
-        (Coding::Mpeg, Some(3)) => "MP3",
-        _ => coding.name(),
+        match (self.coding, self.frame.sort) {
+            (Coding::Mpeg, 1) => "MP1",
+            (Coding::Mpeg, 3) => "MP3",
+            _ => self.coding.name(),
+        }
     }
 }
 
@@ -232,7 +230,7 @@ struct Beginning {
     keys: Vec<i64>,
     /// How far sound lies behind the pictures, in ticks.
     behind: i64,
-    sounds: HashMap<u16, Frame>,
+    sounds: HashMap<u16, Voice>,
     /// What may be frames of sounds: one like it will tell.
     maybe: HashMap<u16, Frame>,
 }
@@ -322,9 +320,10 @@ impl Beginning {
 
     /// Takes note of a picture or some sound.
     fn seen(&mut self, stream: u16, unit: Unit) {
-        let Some(coding) = self.listed.iter().find(|one| one.stream == stream).map(|one| one.coding) else {
+        let Some(listed) = self.listed.iter().find(|one| one.stream == stream) else {
             return;
         };
+        let coding = listed.coding;
         let since = self.start.as_ref().zip(unit.time()).map(|((start, _), time)| ticks(start.time, time));
         match coding.sort() {
             Sort::Picture if self.of(Sort::Picture).next().is_some_and(|one| one.stream == stream) => {
@@ -352,7 +351,12 @@ impl Beginning {
                     return;
                 }
                 match first_frame(coding, unit.data(), self.maybe.get(&stream)) {
-                    First::At(_, frame) => drop(self.sounds.insert(stream, frame)),
+                    First::At(at, frame) => {
+                        let language = listed.language.clone();
+                        let (channels, setup) = told(coding, &frame, &unit.data()[at..]);
+                        self.sounds
+                            .insert(stream, Voice { stream, coding, language, frame, channels, setup });
+                    }
                     First::Maybe(_, Some(frame)) => drop(self.maybe.insert(stream, frame)),
                     First::Maybe(_, None) => {}
                 }
@@ -369,15 +373,7 @@ impl Beginning {
     }
 
     fn voices(&self) -> Vec<Voice> {
-        let voice = |listed: &Listed| {
-            Some(Voice {
-                stream: listed.stream,
-                coding: listed.coding,
-                language: listed.language.clone(),
-                frame: *self.sounds.get(&listed.stream)?,
-            })
-        };
-        self.of(Sort::Sound).filter_map(voice).collect()
+        self.of(Sort::Sound).filter_map(|listed| self.sounds.get(&listed.stream)).cloned().collect()
     }
 
     /// Pictures a second.
@@ -406,6 +402,7 @@ impl Beginning {
     fn tracks(&self) -> Vec<Track> {
         let track = |listed: &Listed| {
             let coding = listed.coding;
+            let voice = self.sounds.get(&listed.stream);
             let kind = match coding.sort() {
                 Sort::Picture => {
                     let shape = self.start.as_ref().map(|(_, setup)| setup.shape).unwrap_or_default();
@@ -416,20 +413,17 @@ impl Beginning {
                         transfer: shape.colour.map(|colour| colour.transfer),
                     })
                 }
-                Sort::Sound => {
-                    let frame = self.sounds.get(&listed.stream);
-                    Kind::Sound(Sound {
-                        channels: frame.map_or(0, |frame| frame.channels),
-                        sample_rate: frame.map_or(0, |frame| frame.rate),
-                        packet: frame.map(Frame::lasts),
-                    })
-                }
+                Sort::Sound => Kind::Sound(Sound {
+                    channels: voice.map_or(0, |voice| voice.channels),
+                    sample_rate: voice.map_or(0, |voice| voice.frame.rate),
+                    packet: voice.map(|voice| voice.frame.lasts()),
+                }),
                 Sort::Subtitle => {
                     Kind::Subtitle(Subtitle::new(u32::from(listed.stream), texts::Coding::Other))
                 }
             };
             Track {
-                format: format(coding, self.sounds.get(&listed.stream)).to_owned(),
+                format: voice.map_or(coding.name(), Voice::format).to_owned(),
                 language: listed.language.as_deref().and_then(tracks::language),
                 title: None,
                 kind,
