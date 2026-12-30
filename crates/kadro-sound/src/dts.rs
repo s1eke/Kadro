@@ -1,7 +1,11 @@
 //! DTS.
 
-use oxideav_dts::{CoreStreamDecoder, DtsFrameHeader, parse_frame_header};
+mod codes;
+mod core;
 
+use oxideav_dts::{DtsFrameHeader, parse_frame_header};
+
+use self::core::Core;
 use crate::{Coded, Piece, speaker::*, weave};
 
 /// What a frame begins with, and what a stretch of an extension does.
@@ -16,7 +20,7 @@ const LOUDEST: f32 = 2_147_483_648.0;
 
 #[derive(Default)]
 pub struct Dts {
-    decoder: Option<CoreStreamDecoder>,
+    core: Option<Core>,
     /// The beginning of a frame the last packet did not have all of, and its time.
     rest: Vec<u8>,
     rest_time: Option<i64>,
@@ -74,26 +78,21 @@ impl Dts {
         let rate = header.sample_rate_hz()?;
         let mut speakers = speakers(&header)?;
         let count = (header.blocks_per_frame as usize + 1) * header.sample_count_per_block as usize;
-        let decoder = match &mut self.decoder {
-            Some(decoder) if decoder.channel_count() == speakers.len() => decoder,
-            decoder => decoder.insert(CoreStreamDecoder::new(speakers.len())),
+        let core = match &mut self.core {
+            Some(core) if core.channels() == speakers.len() => core,
+            core => core.insert(Core::new(speakers.len())),
         };
-        let decoded = decoder.decode_frame(bytes, &header);
-        let low = decoder.take_last_lfe_pcm();
+        let decoded = core.decode(bytes, &header);
+        if header.lfe.is_present() {
+            speakers.push(LOW);
+        }
         let (speakers, samples) = match decoded {
-            Ok(mut channels) => {
-                if !low.is_empty() {
-                    channels.push(low);
-                    speakers.push(LOW);
-                }
+            Ok(channels) => {
                 let count = channels.iter().map(Vec::len).min().unwrap_or(0);
                 weave(&speakers, count, |channel, at| channels[channel][at] as f32 / LOUDEST)
             }
             Err(error) => {
                 log::debug!("DTS at {time:?}: {error}");
-                if header.lfe.is_present() {
-                    speakers.push(LOW);
-                }
                 weave(&speakers, count, |_, _| 0.0)
             }
         };
