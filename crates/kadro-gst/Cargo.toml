@@ -13,11 +13,13 @@ workspace = true
 # Everywhere but Linux this crate is empty, so the workspace builds on any
 # machine.
 [target.'cfg(target_os = "linux")'.dependencies]
+kadro-aac = { path = "../kadro-aac" }
 libc = "0.2"
 log = "0.4"
 gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
 gst = { package = "gstreamer", version = "0.25", features = ["v1_24"] }
 gst-app = { package = "gstreamer-app", version = "0.25", features = ["v1_24"] }
+gst-audio = { package = "gstreamer-audio", version = "0.25" }
 gst-gl = { package = "gstreamer-gl", version = "0.25" }
 gst-pbutils = { package = "gstreamer-pbutils", version = "0.25" }
 gst-video = { package = "gstreamer-video", version = "0.25", features = ["v1_24"] }

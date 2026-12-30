@@ -75,6 +75,11 @@ fn with_rig(rate: f64, body: impl FnOnce(&Rig)) {
 
 /// The same with another clip.
 pub(super) fn with_clip(clip: &Path, rate: f64, body: impl FnOnce(&Rig)) {
+    with_speakers(1, clip, rate, body);
+}
+
+/// The same, heard by so many speakers.
+pub(super) fn with_speakers(count: i32, clip: &Path, rate: f64, body: impl FnOnce(&Rig)) {
     let context = glib::MainContext::new();
     let inner = context.clone();
     context
@@ -83,7 +88,7 @@ pub(super) fn with_clip(clip: &Path, rate: f64, body: impl FnOnce(&Rig)) {
             let sound = Arc::new(Mutex::new(Vec::new()));
             let events = Rc::new(RefCell::new(Vec::new()));
             let video = gst::ElementFactory::make("fakesink").property("sync", true).build().unwrap();
-            let audio = recorder(sound.clone());
+            let audio = recorder(sound.clone(), count);
             let heard = events.clone();
             let engine = Engine::open(&uri, &video, Some(audio.upcast_ref()), rate, move |event| {
                 heard.borrow_mut().push(format!("{event:?}"));
@@ -97,10 +102,10 @@ pub(super) fn with_clip(clip: &Path, rate: f64, body: impl FnOnce(&Rig)) {
 }
 
 /// A sink that plays in real time, as a sound card does, and keeps the sound.
-fn recorder(sound: Arc<Mutex<Vec<f32>>>) -> gst_app::AppSink {
+fn recorder(sound: Arc<Mutex<Vec<f32>>>, channels: i32) -> gst_app::AppSink {
     let caps = gst::Caps::builder("audio/x-raw")
         .field("format", "F32LE")
-        .field("channels", 1)
+        .field("channels", channels)
         .field("rate", SAMPLE_RATE as i32)
         .build();
     let sink = gst_app::AppSink::builder().caps(&caps).sync(true).build();
@@ -140,15 +145,20 @@ impl Rig {
         self.until("the seek", || self.engine.seeking.get().is_none());
     }
 
+    /// What comes out of the speakers from now on, for a while.
+    pub(super) fn hear(&self, time: Duration) -> Vec<f32> {
+        self.sound.lock().unwrap().clear();
+        self.run_for(time);
+        self.sound.lock().unwrap().clone()
+    }
+
     /// Plays on for a while: the speed playback had, the pitch heard, and how
     /// much sound came out per second.
     pub(super) fn listen(&self) -> Heard {
         self.run_for(Duration::from_millis(300));
-        self.sound.lock().unwrap().clear();
         let (from, start) = (self.engine.position(), Instant::now());
-        self.run_for(Duration::from_millis(1500));
+        let sound = self.hear(Duration::from_millis(1500));
         let (to, wall) = (self.engine.position(), start.elapsed().as_secs_f64());
-        let sound = self.sound.lock().unwrap().clone();
         Heard {
             speed: (to.nseconds() as f64 - from.nseconds() as f64) / 1e9 / wall,
             pitch: pitch(&sound),

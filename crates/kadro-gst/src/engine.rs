@@ -15,6 +15,7 @@ use crate::{
     decoders::{self, Software},
     facts::{self, Facts},
     rests::{self, Rests},
+    speakers,
     streams::{self, Choice, Lacking, Sound},
 };
 
@@ -129,6 +130,7 @@ impl Engine {
         set_up_source(&playbin);
         let choice = Choice::default();
         streams::pick(&playbin, Some(&choice));
+        speakers::find(&playbin);
         rests::make_room(&playbin);
         let decoder = Arc::new(glib::WeakRef::new());
         let rests = Rests::default();
@@ -646,6 +648,8 @@ fn is_loopback(uri: &str) -> bool {
 mod cards;
 #[cfg(test)]
 mod missing;
+#[cfg(test)]
+mod places;
 #[cfg(test)]
 mod smooth;
 #[cfg(test)]

@@ -2265,6 +2265,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "kadro-aac"
+version = "0.1.0"
+
+[[package]]
 name = "kadro-files"
 version = "0.1.0"
 dependencies = [
@@ -2280,10 +2284,12 @@ dependencies = [
  "gst-plugin-gtk4",
  "gstreamer",
  "gstreamer-app",
+ "gstreamer-audio",
  "gstreamer-gl",
  "gstreamer-pbutils",
  "gstreamer-video",
  "gtk4",
+ "kadro-aac",
  "kadro-origin",
  "kadro-viewer",
  "libc",
@@ -2310,6 +2316,7 @@ dependencies = [
 name = "kadro-mf"
 version = "0.1.0"
 dependencies = [
+ "kadro-aac",
  "kadro-sound",
  "kadro-viewer",
  "log",
@@ -2361,6 +2368,7 @@ name = "kadro-sound"
 version = "0.1.0"
 dependencies = [
  "claxon",
+ "kadro-aac",
  "lewton",
  "log",
  "oxideav-aac",
@@ -2383,6 +2391,7 @@ dependencies = [
  "httpdate",
  "hyper",
  "hyper-util",
+ "kadro-aac",
  "kadro-origin",
  "log",
  "md-5",

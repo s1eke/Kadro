@@ -11,7 +11,7 @@ use crate::{
     decoders::{self, Software},
     engine,
     rests::Rests,
-    streams,
+    speakers, streams,
     tone::Tone,
 };
 
@@ -134,6 +134,7 @@ impl Stills {
         playbin.set_property_from_str("flags", "video+deinterlace");
         engine::set_up_source(&playbin);
         streams::pick(&playbin, None);
+        speakers::find(&playbin);
         let rests = Rests::default();
         let watching = rests.clone();
         decoders::watch(&playbin, move |decoder| watching.watch(decoder, bin.upcast_ref()));
@@ -346,7 +347,7 @@ fn give_back() {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::{path::Path, time::Duration};
 
     use kadro_origin::{Conditions, Files, Origin};
 
@@ -410,6 +411,19 @@ mod tests {
         assert_ne!(first, second);
         let whole = Stills::open(&uri, None).unwrap();
         assert_eq!(size_of(&whole.at(2.0, true).unwrap()), (640, 360));
+    }
+
+    /// GStreamer would find nothing in these films: it gives up on their sounds.
+    #[test]
+    fn speakers_nobody_knows_are_in_nobodys_way() {
+        gst::init().unwrap();
+        let films = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kadro-aac/tests/films");
+        for name in ["sides.ts", "languages.ts"] {
+            let film = films.join(name).canonicalize().unwrap();
+            let uri = gst::glib::filename_to_uri(film, None).unwrap();
+            let stills = Stills::open(&uri, Some(80)).unwrap();
+            assert_eq!(size_of(&stills.at(3.0, true).unwrap()), (80, 45), "{name}");
+        }
     }
 
     #[test]

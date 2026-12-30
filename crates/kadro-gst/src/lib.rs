@@ -33,6 +33,7 @@ mod facts;
 mod graphics;
 mod media_file;
 mod rests;
+mod speakers;
 mod still;
 mod streams;
 mod tone;
