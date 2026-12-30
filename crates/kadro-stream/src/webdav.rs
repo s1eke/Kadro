@@ -12,7 +12,7 @@ use quick_xml::{
 use reqwest::{Method, header};
 use url::Url;
 
-use crate::{Access, Error, Http, HttpFile, Result, http::split_login, parse_address};
+use crate::{Access, Entry, Error, Http, HttpFile, Result, http::split_login, parse_address};
 
 /// What to ask about each file.
 const PROPERTIES: &str = r#"<?xml version="1.0" encoding="utf-8"?>
@@ -27,18 +27,6 @@ pub struct Dav {
     http: Http,
     root: Url,
     access: Access,
-}
-
-/// A file or folder.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Entry {
-    pub name: String,
-    /// Where it is on the server, for [`Dav::list`] and [`Dav::file`].
-    pub path: String,
-    pub folder: bool,
-    pub size: Option<u64>,
-    /// Milliseconds since 1970.
-    pub modified: Option<u64>,
 }
 
 impl Dav {
@@ -72,11 +60,6 @@ impl Dav {
     /// What opens it.
     pub fn access(&self) -> &Access {
         &self.access
-    }
-
-    /// Where the listing starts.
-    pub fn root(&self) -> &str {
-        self.root.path()
     }
 
     /// What is in the folder at `path`, as the server orders it.

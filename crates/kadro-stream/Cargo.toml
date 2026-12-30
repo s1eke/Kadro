@@ -33,6 +33,7 @@ reqwest = { version = "0.13", default-features = false, features = [
 # `ring` builds for every target Kadro has with nothing but a C compiler.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 sha2 = "0.11"
+smb2 = { version = "0.46.1", default-features = false, features = ["tokio"] }
 socket2 = "0.6"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 url = "2.5"
@@ -47,4 +48,9 @@ webpki-roots = "1"
 
 [dev-dependencies]
 kadro-origin = { path = "../kadro-origin" }
+nfs3_server = { version = "0.12.1", features = ["memfs"] }
 tempfile = "3"
+
+[[test]]
+name = "shares"
+path = "tests/shares/main.rs"

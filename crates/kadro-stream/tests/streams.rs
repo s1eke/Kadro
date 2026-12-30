@@ -72,7 +72,7 @@ async fn browses_and_plays_from_a_webdav_server() {
 
         let access = Access::with_login(USER, PASSWORD);
         let dav = Dav::new(http, &address, access).unwrap();
-        let mut top = dav.list(dav.root()).await.unwrap();
+        let mut top = dav.list(dav.address().path()).await.unwrap();
         top.sort_by_key(|entry| !entry.folder);
         assert_eq!(top.len(), 2, "{top:?}");
         assert_eq!((top[0].name.as_str(), top[0].folder), ("电影", true));

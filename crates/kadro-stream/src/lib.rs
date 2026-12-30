@@ -21,7 +21,10 @@
 //! - [`index`]: what the video is made of, and which byte a moment of it is at.
 //! - [`remux`]: a film in a wrapping a player does not get along with, as one it
 //!   does.
-//! - [`webdav`]: browsing a WebDAV server.
+//! - [`drive`]: a server with folders to look into, whatever it speaks:
+//!   [`webdav`], [`smb`] or [`nfs`].
+//! - `pieces`: a file read over one connection that takes several questions at
+//!   once.
 //! - [`streams`]: all of it together, as the app uses it.
 
 mod auth;
@@ -29,14 +32,18 @@ mod bits;
 mod client;
 pub mod descriptor;
 mod disk;
+pub mod drive;
 mod error;
 mod http;
 pub mod index;
 mod line;
+pub mod nfs;
+mod pieces;
 pub mod plan;
 pub mod remux;
 pub mod server;
 pub mod session;
+pub mod smb;
 pub mod source;
 pub mod streams;
 pub mod webdav;
@@ -44,12 +51,16 @@ pub mod webdav;
 pub use auth::Login;
 pub use descriptor::{Appetite, Descriptor};
 pub use disk::Disk;
+pub use drive::{Drive, Entry};
 pub use error::{Error, Result};
 pub use http::{Access, Http, HttpFile, parse_address};
 pub use index::{Contents, Index};
+pub use nfs::Nfs;
 pub use session::{Config, Goal, Opening, Pace, Role, Session, Status};
+pub use smb::Smb;
+pub use source::RemoteFile;
 pub use streams::{Playing, Progress, Ready, StreamFile, Streams};
-pub use webdav::{Dav, Entry};
+pub use webdav::Dav;
 
 /// Random bytes from the system, for tokens and nonces.
 pub(crate) fn random<const N: usize>() -> [u8; N] {

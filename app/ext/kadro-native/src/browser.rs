@@ -255,7 +255,7 @@ async fn list_server(source: i64, path: String) -> Result<Listing, Failure> {
         let core = core.clone();
         joined(blocking(move || core.dav(source)).await)?
     };
-    let root = dav.root().to_owned();
+    let root = dav.address().path().to_owned();
     let path = if path == "/" { root.clone() } else { path };
     let listed = {
         let path = path.clone();

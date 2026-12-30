@@ -32,7 +32,7 @@ jobs:
             build-essential clang pkg-config dpkg-dev \
             libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libdav1d-dev \
             gstreamer1.0-plugins-{base,good,bad,ugly} gstreamer1.0-libav gstreamer1.0-gl \
-            xvfb xauth dbus-x11 fonts-noto-cjk
+            xvfb xauth dbus-x11 fonts-noto-cjk samba
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt

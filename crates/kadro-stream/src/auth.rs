@@ -54,6 +54,16 @@ impl Login {
         Login { user: user.into(), password: password.into(), scheme: Mutex::default() }
     }
 
+    /// The user's name.
+    pub fn user(&self) -> &str {
+        &self.user
+    }
+
+    /// The password, for protocols that never send it.
+    pub(crate) fn password(&self) -> &str {
+        &self.password
+    }
+
     /// The `Authorization` header for a request, when one can be made.
     ///
     /// Before the server has asked, the password goes along only where nobody

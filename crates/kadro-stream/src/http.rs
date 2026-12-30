@@ -313,6 +313,10 @@ impl RemoteFile for HttpFile {
         let port = self.url.port_or_known_default().unwrap_or_default();
         format!("http:{host}:{port}{}", self.url.path())
     }
+
+    fn address(&self) -> Option<String> {
+        Some(self.url.to_string())
+    }
 }
 
 /// `bytes 0-1023/4096` as where it starts and the whole size.

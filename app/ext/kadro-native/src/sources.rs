@@ -96,7 +96,7 @@ impl Sources {
             };
             dav = joined(blocking(move || core.dav_like(id, &new)).await)?;
         }
-        let root = dav.root().to_owned();
+        let root = dav.address().path().to_owned();
         let address = dav.address().clone();
         let listed = core.runtime.spawn(async move { dav.list(&root).await.map(drop) });
         let listed = listed.await.map_err(|error| Failure::new("closed", error))?;

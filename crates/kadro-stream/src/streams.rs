@@ -21,7 +21,7 @@ use tokio::{
 };
 
 use crate::{
-    Config, Contents, Descriptor, Disk, Error, Goal, HttpFile, Index, Opening, Pace, Result, Role, Session,
+    Config, Contents, Descriptor, Disk, Error, Goal, Index, Opening, Pace, Result, Role, Session,
     descriptor::{BEYOND, start},
     index::{
         Source, is_matroska,
@@ -194,8 +194,7 @@ impl Streams {
     }
 
     /// Opens a file for playing.
-    pub async fn open(&self, file: HttpFile, name: Option<String>, config: Config) -> Result<Ready> {
-        let direct = file.url().to_string();
+    pub async fn open(&self, file: impl RemoteFile, name: Option<String>, config: Config) -> Result<Ready> {
         let file: Arc<dyn RemoteFile> = Arc::new(file);
         let opening = Session::open(file.clone(), self.disk.clone(), config).await?;
         let info = match &opening {
@@ -211,7 +210,8 @@ impl Streams {
         let ready = |id, url, cached| Ready { id, url, name, size: info.size, cached };
         if is_playlist(&shown, kind) {
             // Its segments have addresses of their own.
-            return Ok(ready(self.add(Stream::new(None, None)), direct, false));
+            let address = file.address().ok_or(Error::NotMedia)?;
+            return Ok(ready(self.add(Stream::new(None, None)), address, false));
         }
         Ok(match opening {
             Opening::Seekable(session) => {
@@ -737,7 +737,7 @@ mod tests {
     use tempfile::tempdir;
 
     use super::*;
-    use crate::{Access, Http, index::texts::tests::film};
+    use crate::{Access, Http, HttpFile, index::texts::tests::film};
 
     #[tokio::test(flavor = "multi_thread")]
     async fn gives_the_subtitles_inside_a_stream() {

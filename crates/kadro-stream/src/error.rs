@@ -26,8 +26,16 @@ pub enum Error {
     Busy,
     /// Any other HTTP status.
     Status(u16),
+    /// The server gives this device nothing of what it exports, or only to
+    /// programs with special rights.
+    Export,
+    /// The server does not tell which folders it shares: the address has to.
+    Unlisted,
     /// The server's answer makes no sense.
     Protocol(String),
+    /// The server does not speak the protocol, or only a version of it that is
+    /// given up everywhere.
+    Dialect,
     /// The server stopped answering.
     Timeout,
     /// What the server sent is no video: a web page, most of the time.
@@ -46,6 +54,9 @@ impl Error {
             Error::Protocol(_) => true,
             Error::Status(status) => *status >= 500,
             Error::Address(_)
+            | Error::Dialect
+            | Error::Export
+            | Error::Unlisted
             | Error::Certificate(_)
             | Error::Unauthorized
             | Error::Forbidden
@@ -68,6 +79,9 @@ impl Error {
             Error::Busy => "busy",
             Error::Status(_) => "server",
             Error::Protocol(_) => "protocol",
+            Error::Dialect => "dialect",
+            Error::Export => "export",
+            Error::Unlisted => "unlisted",
             Error::Timeout => "timeout",
             Error::NotMedia => "notMedia",
             Error::Changed => "changed",
@@ -99,6 +113,9 @@ impl fmt::Display for Error {
             Error::Busy => f.write_str("the server is busy"),
             Error::Status(status) => write!(f, "the server answered with status {status}"),
             Error::Protocol(why) => write!(f, "the server's answer makes no sense: {why}"),
+            Error::Export => f.write_str("the server does not export this to this device"),
+            Error::Unlisted => f.write_str("the server does not tell what it shares"),
+            Error::Dialect => f.write_str("the server does not speak the protocol, or only an old version"),
             Error::Timeout => f.write_str("the server stopped answering"),
             Error::NotMedia => f.write_str("the server sent something else than a video"),
             Error::Changed => f.write_str("the file changed on the server"),

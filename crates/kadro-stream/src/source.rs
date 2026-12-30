@@ -1,9 +1,9 @@
 //! What the streaming core needs of a place files are in.
 //!
-//! A new kind of source (SMB, SFTP, a drive's own API) implements
-//! [`RemoteFile`]; caching, read-ahead and the loopback server come with it.
+//! A new kind of source (SFTP, a drive's own API) implements [`RemoteFile`];
+//! caching, read-ahead and the loopback server come with it.
 
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 use bytes::Bytes;
 use futures_util::{future::BoxFuture, stream::BoxStream};
@@ -41,4 +41,24 @@ pub trait RemoteFile: Send + Sync + 'static {
     /// same file gives the same key from one day to the next, and it holds no
     /// secret.
     fn key(&self) -> String;
+
+    /// Where a player that comes from elsewhere gets it, without a login, if
+    /// there is such an address.
+    fn address(&self) -> Option<String> {
+        None
+    }
+}
+
+impl<T: RemoteFile + ?Sized> RemoteFile for Arc<T> {
+    fn open(&self, range: Range<u64>) -> BoxFuture<'_, Result<Opened>> {
+        (**self).open(range)
+    }
+
+    fn key(&self) -> String {
+        (**self).key()
+    }
+
+    fn address(&self) -> Option<String> {
+        (**self).address()
+    }
 }
