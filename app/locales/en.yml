@@ -344,6 +344,7 @@ command:
   usualSpeed: Back to 1×
 
 player:
+  allOfIt: "This server can only send the file from its beginning, so all of it is downloaded while it plays."
   brokeOff: Playback stopped
   captured: Frame saved
   chooseFile: Choose a file…
@@ -351,10 +352,12 @@ player:
   earlier: "%{seconds} s earlier"
   fill: Fill the screen
   forced: Signs and foreign speech only
+  fromStart: "This server can only send the file from its beginning. About %{time} to go."
   inTime: In sync
   inside: In the video
   later: "%{seconds} s later"
   light: "Brightness %{percent}%"
+  live: This source can only be played from its beginning on.
   loop: Loop a part
   loopFrom: "Loop from %{time}"
   looping: "Looping %{start} – %{end}"
@@ -363,6 +366,8 @@ player:
   noSubtitles: None
   noText: There is no text in this file.
   notSubtitles: This is not a subtitle file.
+  notThere: "This server can only send the file from its beginning. That part will be here in about %{time}."
+  notYet: "This server can only send the file from its beginning. Speed and audio can be changed in about %{time}."
   pause: Pause
   pin: Keep on top
   pinByHand: "This desktop does not let apps do that. Right-click the title bar, and choose it in the window’s menu."

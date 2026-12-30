@@ -344,6 +344,7 @@ command:
   usualSpeed: "1× に戻す"
 
 player:
+  allOfIt: このサーバーはファイルを先頭からしか送れないため、再生中に全体をダウンロードします。
   brokeOff: 再生が中断されました
   captured: コマを保存しました
   chooseFile: ファイルを選択…
@@ -351,10 +352,12 @@ player:
   earlier: "%{seconds} 秒早く"
   fill: 画面いっぱいに表示
   forced: 画面の文字と外国語のセリフのみ
+  fromStart: "このサーバーはファイルを先頭からしか送れません。あと約 %{time}かかります。"
   inTime: ずれなし
   inside: 動画内
   later: "%{seconds} 秒遅く"
   light: "明るさ %{percent}%"
+  live: このソースは先頭から順にしか再生できません。
   loop: 区間リピート
   loopFrom: "%{time} からリピート"
   looping: "%{start} – %{end} をリピート中"
@@ -363,6 +366,8 @@ player:
   noSubtitles: なし
   noText: この字幕には文字がありません。
   notSubtitles: 字幕ファイルではありません。
+  notThere: "このサーバーはファイルを先頭からしか送れません。その位置へは約 %{time}後に移動できます。"
+  notYet: "このサーバーはファイルを先頭からしか送れません。速度と音声は約 %{time}後に変更できます。"
   pause: 一時停止
   pin: 手前に固定
   pinByHand: このデスクトップでは、アプリからは固定できません。タイトルバーを右クリックして、ウィンドウメニューから選んでください。

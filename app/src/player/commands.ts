@@ -31,7 +31,7 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
   const { tell } = stage;
 
   const move = (seconds: number) => () => {
-    session.seekBy(seconds);
+    if (!session.seekBy(seconds)) return;
     tell(clock(session.time(), session.duration()), seconds < 0 ? "rewind" : "fast-forward");
   };
   const louder = (by: number) => () => {
@@ -51,8 +51,7 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
     if (jump(at() + by)) stage.wake();
   };
   const setRate = (rate: number) => {
-    session.setRate(rate);
-    tell(speed(session.rate()), "gauge");
+    if (session.setRate(rate)) tell(speed(session.rate()), "gauge");
   };
   const faster = (by: number) => () => setRate(Math.round((session.rate() + by) * 10) / 10);
   const later = (by: number) => () => {
@@ -66,10 +65,7 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
       session.toggle();
       if (session.playing()) stage.wake();
     },
-    restart: () => {
-      session.seek(0);
-      session.play();
-    },
+    restart: session.restart,
     previous: go(-1),
     next: go(1),
     back: () => move(-settings.skip())(),

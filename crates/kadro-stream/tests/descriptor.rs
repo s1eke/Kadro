@@ -331,6 +331,60 @@ async fn a_player_sent_elsewhere_waits_for_what_it_needs() {
     assert!(!held.has_changed().unwrap());
 }
 
+/// Android's answers nobody while it waits for what it reads where it was sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_player_stays_until_the_rest_comes_in_a_moment() {
+    let (origin, session) = open(1000 * MIB, line(2 * MIB)).await;
+    session.set_pace(pace(MIB));
+    let mut file = Descriptor::new(session.clone(), Role::Player);
+    read(&mut file, 0, 4 * MIB).await;
+    let mut held = session.held();
+    // It would wait by itself.
+    let go = |range: Range<u64>| {
+        session.go(range.clone(), pausing(range).map(|goal| Goal { pause: false, ..goal }))
+    };
+    let soon = Duration::from_secs(5);
+
+    // Half a second is no trouble.
+    go(300 * MIB..301 * MIB);
+    assert!(session.awaits() && !session.is_far() && !*held.borrow_and_update());
+    timeout(soon, session.arrives()).await.unwrap();
+    assert!(!session.awaits() && !held.has_changed().unwrap());
+
+    // Three seconds are. It is sent there for the last of them, and goes on after that.
+    let begun = Instant::now();
+    go(500 * MIB..506 * MIB);
+    assert!(session.is_far() && *held.borrow_and_update());
+    timeout(soon, session.nears()).await.unwrap();
+    let nears = begun.elapsed();
+    assert!(session.awaits() && !session.is_far() && *held.borrow());
+    timeout(soon, session.arrives()).await.unwrap();
+    let last = begun.elapsed() - nears;
+    assert!(nears > soon / 5 && last > soon / 10 && last < soon * 2 / 5, "{nears:?}, then {last:?}");
+    assert!(!session.awaits() && !*held.borrow_and_update());
+
+    // The server falls silent.
+    origin.change(|now| now.asleep = true);
+    go(700 * MIB..701 * MIB);
+    assert!(!session.is_far() && !*held.borrow());
+    timeout(soon, held.changed()).await.unwrap().unwrap();
+    assert!(!session.is_far() && *held.borrow_and_update());
+    origin.change(|now| now.asleep = false);
+    timeout(4 * soon, session.arrives()).await.unwrap();
+    assert!(!*held.borrow());
+    // Nobody waits for a file that is closed.
+    origin.change(|now| now.asleep = true);
+    go(100 * MIB..120 * MIB);
+    let waits = tokio::spawn({
+        let session = session.clone();
+        async move { tokio::join!(session.nears(), session.arrives()) }
+    });
+    sleep(Duration::from_millis(50)).await;
+    assert!(!waits.is_finished());
+    session.close();
+    timeout(soon, waits).await.unwrap().unwrap();
+}
+
 /// What a player sent elsewhere is still reading comes in one piece, however
 /// little of it there is at a time.
 #[tokio::test(flavor = "multi_thread")]

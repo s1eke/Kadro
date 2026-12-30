@@ -147,7 +147,7 @@ impl Player {
         let file = streams.descriptor(id, Role::Player).expect("it is open");
         Player {
             file: Pages::of(file),
-            held: streams.held(id).expect("it is open"),
+            held: streams.session(id).expect("it is open").held(),
             app: App::Streams(streams.clone(), id),
             film,
             reading: None,

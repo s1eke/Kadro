@@ -8,7 +8,7 @@
 
 use std::{collections::HashMap, ops::Range};
 
-use super::{BLOCK, BLOCK_GROUP, CLUSTER, Head, SIMPLE_BLOCK, TIMESTAMP, blocks::split, element, number};
+use super::{BLOCK, BLOCK_GROUP, CLUSTER, Head, SIMPLE_BLOCK, TIMESTAMP, blocks::split, head_at, number};
 use crate::{
     Result,
     index::{Point, Source},
@@ -57,14 +57,14 @@ impl Keys {
 
     /// Where the block with the keyframe is.
     async fn find(&self, source: &Source, point: Point) -> Result<Option<Range<u64>>> {
-        let cluster = element(source, point.pos).await?.filter(|head| head.id == CLUSTER);
+        let cluster = head_at(source, point.pos).await?.filter(|head| head.id == CLUSTER);
         let Some(cluster) = cluster else {
             return Ok(None);
         };
         let begins = point.pos + cluster.header;
         if let Some(within) = self.within.get(&point.pos)
             && let pos = begins.saturating_add(*within)
-            && let Some(head) = element(source, pos).await?
+            && let Some(head) = head_at(source, pos).await?
             && let Some((block, _)) = self.picture(source, pos, &head).await?
         {
             return Ok(Some(block));
@@ -74,7 +74,7 @@ impl Keys {
         let ends = cluster.len.map_or(source.size(), |len| begins.saturating_add(len));
         let (mut pos, mut time) = (begins, 0);
         for _ in 0..MOST {
-            let Some(head) = element(source, pos).await?.filter(|_| pos < ends) else {
+            let Some(head) = head_at(source, pos).await?.filter(|_| pos < ends) else {
                 break;
             };
             if head.id == TIMESTAMP {
@@ -99,7 +99,7 @@ impl Keys {
         match head.id {
             SIMPLE_BLOCK => {}
             BLOCK_GROUP => loop {
-                let Some(part) = element(source, data).await? else {
+                let Some(part) = head_at(source, data).await? else {
                     return Ok(None);
                 };
                 data += part.header;

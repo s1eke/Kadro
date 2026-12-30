@@ -106,11 +106,12 @@ pub fn is_finished(position: f64, duration: f64) -> bool {
 }
 
 /// Where to go on with a video left at `position`; `None` starts it over. The
-/// first seconds are not worth going back to.
+/// first seconds are not worth going back to. One without a length is a broadcast:
+/// there is no way back in that.
 pub fn resume_at(position: f64, duration: Option<f64>) -> Option<f64> {
-    let watched = position >= 10.0 || duration.is_some_and(|d| d > 0.0 && position > d * 0.1);
-    let over = duration.is_some_and(|duration| is_finished(position, duration));
-    (watched && !over && position > 2.0).then_some(position)
+    let duration = duration.filter(|duration| *duration > 0.0)?;
+    let watched = position >= 10.0 || position > duration * 0.1;
+    (watched && position > 2.0 && !is_finished(position, duration)).then_some(position)
 }
 
 const COLUMNS: &str = "media.id, media.kind, media.source, media.path, media.title, \
@@ -378,7 +379,7 @@ mod tests {
         assert_eq!(resume_at(6900.0, two_hours), Some(6900.0));
         assert_eq!(resume_at(5.0, Some(20.0)), Some(5.0), "a short clip");
         assert_eq!(resume_at(1.0, Some(5.0)), None);
-        assert_eq!(resume_at(600.0, None), Some(600.0));
+        assert_eq!(resume_at(600.0, None), None, "a broadcast");
         assert!(is_finished(20.0, 20.0));
         assert!(!is_finished(20.0, 0.0), "a live stream");
     }
@@ -443,6 +444,10 @@ mod tests {
             wait_a_moment();
         }
         file(&library, "/never played.mkv");
+        let live = library.media_at(&Place::Url("http://a/live".into()), &Details::default()).unwrap();
+        library.save_position(live.id, 500.0, 0.0).unwrap();
+        assert_eq!(titles(library.unfinished(10).unwrap()), ["a"]);
+        assert_eq!(library.forget(live.id).unwrap(), None);
         assert_eq!(titles(library.history("", 10).unwrap()), ["c_100%", "b", "a"]);
         assert_eq!(titles(library.history("", 2).unwrap()), ["c_100%", "b"]);
         assert_eq!(titles(library.history("0%", 10).unwrap()), ["c_100%"]);

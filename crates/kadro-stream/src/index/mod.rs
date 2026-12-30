@@ -27,6 +27,7 @@ use std::{
     pin::pin,
     sync::Arc,
     task::{Context, Poll, Waker},
+    time::Duration,
 };
 
 use self::{mkv::keys::Keys, ts::packets::Layout};
@@ -89,6 +90,8 @@ pub(crate) struct Found {
 
 /// Moments so many seconds apart tell where one between them is.
 const CLOSE: f64 = 2.0;
+/// What takes longer to come than this is not waited for if there is another way.
+const SOON: Duration = Duration::from_secs(1);
 /// An index larger than this is not worth reading ahead of the player.
 const LARGEST: u64 = 64 * 1024 * 1024;
 
@@ -111,6 +114,17 @@ impl Contents {
         Contents::from(&Source::Stream(session.clone(), Role::Index)).await
     }
 
+    /// What it says at its beginning, for one that has its index elsewhere: a
+    /// Matroska.
+    pub(crate) async fn before_index(session: &Session) -> Result<Option<Self>> {
+        let source = Source::Stream(session.clone(), Role::Index);
+        let found = match Container::of(&source).await? {
+            Some(Container::Mkv) => mkv::before_index(&source).await?,
+            _ => None,
+        };
+        Ok(found.map(|found| Contents::new(found, source.size())))
+    }
+
     /// The same of a file on this device.
     pub fn of_file(path: &Path) -> io::Result<Self> {
         at_once(Contents::from(&Source::file(path)?)).map_err(io::Error::other)
@@ -123,13 +137,16 @@ impl Contents {
             Some(Container::Ts) => ts::read(source).await?,
             _ => None,
         };
-        let found = found.unwrap_or_default();
-        Ok(Contents {
-            index: Index::new(found.duration, found.points, source.size()).map(Arc::new),
+        Ok(Contents::new(found.unwrap_or_default(), source.size()))
+    }
+
+    fn new(found: Found, size: u64) -> Self {
+        Contents {
+            index: Index::new(found.duration, found.points, size).map(Arc::new),
             frame_rate: found.frame_rate.filter(|rate| (1.0..1000.0).contains(rate)),
             tracks: found.tracks,
             keys: found.keys.map(Arc::new),
-        })
+        }
     }
 
     /// The index of a film out of which [`keyframe`](Self::keyframe) can cut. That is
@@ -142,11 +159,19 @@ impl Contents {
     /// The keyframe a player starts from to show `time`, out of the film that
     /// `source` reads, as a film of nothing else.
     pub(crate) async fn keyframe(&self, source: &Source, time: f64) -> Result<Option<Vec<u8>>> {
-        let Some((keys, index)) = self.keys.as_ref().zip(self.index.as_ref()) else {
+        let Some(index) = &self.index else {
             return Ok(None);
         };
         let after = index.points.partition_point(|point| point.time <= time);
-        keys.cut(source, index.points[after.saturating_sub(1)]).await
+        self.cut(source, index.points[after.saturating_sub(1)]).await
+    }
+
+    /// The one that is at a point.
+    pub(crate) async fn cut(&self, source: &Source, point: Point) -> Result<Option<Vec<u8>>> {
+        match &self.keys {
+            Some(keys) => keys.cut(source, point).await,
+            None => Ok(None),
+        }
     }
 }
 
@@ -420,6 +445,19 @@ impl Source {
 }
 
 impl Source {
+    /// Whether what is at `pos` can be read right away. Where the server gives the file
+    /// from its beginning only, everything before that has to come first. What a file that
+    /// was cut short has lost never comes.
+    pub fn comes_soon(&self, pos: u64) -> bool {
+        pos < self.size()
+            && match self {
+                Source::Stream(session, _) => {
+                    !session.comes_in_order() || session.may_take(pos..pos + 1) < SOON
+                }
+                Source::File(..) => true,
+            }
+    }
+
     /// Has a stretch fetched that is going to be read bit by bit, for as long as
     /// what this gives is kept.
     pub fn ahead(&self, stretch: Range<u64>) -> Option<Reader> {

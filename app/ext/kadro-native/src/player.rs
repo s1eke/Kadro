@@ -15,7 +15,7 @@ use std::{
 use kadro_library::title_of;
 #[cfg(any(target_os = "linux", windows))]
 use kadro_stream::index::tracks;
-use kadro_stream::{Config, Contents, HttpFile, Playing, Ready, RemoteFile, parse_address};
+use kadro_stream::{Config, Contents, HttpFile, Playing, Ready, RemoteFile, Session, parse_address};
 use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
 use tokio::time::timeout;
@@ -92,6 +92,9 @@ pub struct Opened {
     /// Kadro fetches it, ahead of the player. When not, a remote video is up
     /// to the player: a live stream, for one.
     pub cached: bool,
+    /// The player can be sent to any place in it. When not, it plays from its
+    /// beginning on, and that is all.
+    pub jumps: bool,
     /// Pictures can be taken out of it.
     pub stills: bool,
 }
@@ -115,6 +118,10 @@ pub struct Progress {
     pub fastest: Option<f64>,
     /// Playback stands still for want of data.
     pub waiting: bool,
+    /// The seconds until it goes on, when that is because the server gives the
+    /// video from its beginning only (`Player.comes`).
+    #[prop(nullable)]
+    pub wait: Option<f64>,
     /// The connection broke and is being mended: the code of why.
     #[prop(nullable)]
     pub trouble: Option<String>,
@@ -184,6 +191,27 @@ pub async fn contents_of(id: u32, patience: Duration) -> Option<Contents> {
     blocking(move || open.contents().cloned()).await.ok()?
 }
 
+/// The file of a video from the network, for what it knows of its player.
+fn session_of(id: u32) -> Option<Session> {
+    let (core, stream) = stream_of(id)?;
+    core.streams.session(stream)
+}
+
+/// Whether what the player of a video needs to go on is still to come. Android's may answer
+/// nobody until then.
+#[cfg(target_os = "android")]
+pub(crate) fn awaits(id: u32) -> bool {
+    session_of(id).is_some_and(|session| session.awaits())
+}
+
+/// Waits until that is here.
+#[cfg(target_os = "android")]
+pub(crate) async fn arrived(id: u32) {
+    if let Some(session) = session_of(id) {
+        session.arrives().await;
+    }
+}
+
 /// The sounds of a video, and where each is among those the system tells of.
 /// `src` is what its `Video` has. There are none where there is no choice.
 async fn sounds_of(id: u32, src: String) -> Vec<(SoundTrack, Option<usize>)> {
@@ -213,10 +241,12 @@ async fn sounds_of(id: u32, src: String) -> Vec<(SoundTrack, Option<usize>)> {
     #[cfg(target_os = "android")]
     let told: Vec<Told> = match open.along() {
         Some(along) => {
-            let sounds = sounds::wrapped(&contents, &along, crate::android::sounds::playing(src).await);
+            arrived(id).await;
+            let on = crate::android::sounds::playing(id, src).await;
+            let sounds = sounds::wrapped(&contents, &along, on);
             return if sounds.len() > 1 { sounds } else { Vec::new() };
         }
-        None => crate::android::sounds::of(open.look.first().cloned(), src, &open.sounds).await,
+        None => crate::android::sounds::of(id, open.look.first().cloned(), src, &open.sounds).await,
     };
     #[cfg(windows)]
     let told: Vec<Told> = {
@@ -245,7 +275,8 @@ async fn sounds_of(id: u32, src: String) -> Vec<(SoundTrack, Option<usize>)> {
 #[module]
 impl Player {
     /// Opens a video, and remembers it. Close what it gives when it is done
-    /// with, also when it came too late to be played.
+    /// with, also when it came too late to be played. Its player gets it once
+    /// `prepare` is done.
     pub async fn open(video: Known) -> Result<Opened, JsError> {
         let core = core()?;
         let place = video.place.clone();
@@ -276,7 +307,7 @@ impl Player {
                 Found::Direct(uri, true) => Wrapped::of(uri, false),
                 _ => None,
             };
-            let (src, stream, look, cached) = match found {
+            let (src, stream, look, cached, jumps) = match found {
                 Found::Direct(uri, local) => {
                     #[cfg(target_os = "android")]
                     let better = wrapped.as_ref().map(|film| (film.film.clone(), film.look.clone()));
@@ -284,11 +315,11 @@ impl Player {
                     let better: Option<(String, Option<String>)> = None;
                     let (film, pictures) = better.unzip();
                     let look = pictures.flatten().into_iter().chain(local.then(|| uri.clone()));
-                    (film.into_iter().chain([uri.clone()]).collect(), None, look.collect(), false)
+                    (film.into_iter().chain([uri.clone()]).collect(), None, look.collect(), false, true)
                 }
                 Found::Stream(ready) => {
                     let (src, look) = addresses_of(&core, &ready);
-                    (src, Some(ready.id), look, ready.cached)
+                    (src, Some(ready.id), look, ready.cached, ready.jumps)
                 }
             };
             let src: Vec<String> = src;
@@ -327,18 +358,45 @@ impl Player {
                 media: media.into(),
                 remote,
                 cached,
+                jumps,
                 stills,
             })
         });
         let ready = joined(ready.await)?;
         #[cfg(target_os = "android")]
-        if let Some((core, stream)) = stream_of(id)
-            && let Some(held) = core.streams.held(stream)
-        {
+        if let Some(held) = session_of(id).map(|session| session.held()) {
             // Signals are for this thread only. It ends with the stream.
             Owner::detached().run(|| drop(spawn(watch(id, held))));
         }
         Ok(ready)
+    }
+
+    /// Waits until a video from the network is what its player needs. Where the
+    /// system's own does not get along with the film as it is, that takes the
+    /// film's index, which may be the last to come from a server that gives it from
+    /// its beginning only: `progress` tells how long that is, and closing the video
+    /// ends it. Whether the player can be sent to any place in it: if not, it may be
+    /// when the video is opened again once all of it is here.
+    pub async fn prepare(id: u32) -> bool {
+        #[cfg(target_os = "android")]
+        if let Some((core, stream)) = stream_of(id) {
+            let wrapping = core.runtime.spawn({
+                let core = core.clone();
+                async move { films::wrap(&core, stream, false).await }
+            });
+            let _ = wrapping.await;
+        }
+        #[cfg(target_os = "linux")]
+        if let Some((core, stream)) = stream_of(id) {
+            let listing = core.runtime.spawn({
+                let core = core.clone();
+                async move { core.streams.list(stream).await }
+            });
+            return listing.await.unwrap_or(true);
+        }
+        #[cfg(not(any(target_os = "android", target_os = "linux")))]
+        let _ = id;
+        true
     }
 
     /// Tells where the player is and how fast it plays, once it has opened the
@@ -391,9 +449,9 @@ impl Player {
             // That is about the first sound: another may be the one that plays, or it is
             // decoded for the player, who takes it for something else.
             if let Some(along) = open.along() {
-                let on = crate::android::sounds::playing(src).await;
+                let on = crate::android::sounds::playing(id, src).await;
                 told.sound = contents.as_ref().and_then(|contents| sounds::heard(contents, &along, on));
-            } else if let Some(sound) = crate::android::sounds::heard(src, &open.sounds).await {
+            } else if let Some(sound) = crate::android::sounds::heard(id, src, &open.sounds).await {
                 told.sound = Some(sound.into());
             }
             told
@@ -408,6 +466,22 @@ impl Player {
         }
         told.size = open.size.map(|size| size as f64);
         Some(told)
+    }
+
+    /// Whether a video on this device can be read, when its player failed: it may be
+    /// gone by now, or not meant for Kadro. `true` for others.
+    pub async fn is_there(id: u32) -> bool {
+        let Some(open) = opened(id) else {
+            return true;
+        };
+        let there = blocking(move || match &open.file {
+            Some(file) => fs::File::open(file).is_ok(),
+            #[cfg(target_os = "android")]
+            None => open.src.last().is_none_or(|address| films::is_there(address)),
+            #[cfg(not(target_os = "android"))]
+            None => true,
+        });
+        there.await.unwrap_or(true)
     }
 
     /// The formats in a video that this device cannot play, when it has
@@ -519,6 +593,14 @@ impl Player {
         }
     }
 
+    /// The seconds until a player that is sent to `time` can go on there, when the
+    /// server gives the video from its beginning only: all before that has to
+    /// come first. `null` for others.
+    pub fn comes(id: u32, time: f64) -> Option<f64> {
+        let (core, stream) = stream_of(id)?;
+        core.streams.comes(stream, time)
+    }
+
     /// Where to go when the user drags to `time`, if up to `slack` seconds
     /// earlier is as good: to the keyframe there, when all from there on
     /// would take long to come.
@@ -542,13 +624,25 @@ impl Player {
         asked.await.unwrap_or(time)
     }
 
-    /// The player is sent to `time`, to play at the speed `rate` from there:
-    /// what it needs for that comes first, and no more of where it was.
-    /// `duration` is that of the video, as far as is known.
-    pub fn go(id: u32, time: f64, rate: f64, duration: f64) {
-        if let Some((core, stream)) = stream_of(id) {
-            core.streams.lasts(stream, duration);
-            core.streams.go(stream, time, rate);
+    /// The player is about to be sent to `time`, to play at the speed `rate` from
+    /// there: what it needs for that comes first, and no more of where it was.
+    /// `duration` is that of the video, as far as is known. Whether it is to be
+    /// sent there only once the place `nears`.
+    pub fn go(id: u32, time: f64, rate: f64, duration: f64) -> bool {
+        let Some((core, stream)) = stream_of(id) else {
+            return false;
+        };
+        core.streams.lasts(stream, duration);
+        core.streams.go(stream, time, rate);
+        // While Android's player waits for what it reads where it was sent, it answers
+        // nobody, and whoever asks it something waits as well: the whole app.
+        cfg!(target_os = "android") && session_of(id).is_some_and(|session| session.is_far())
+    }
+
+    /// Waits until what the player needs where `go` said comes in a moment.
+    pub async fn nears(id: u32) {
+        if let Some(session) = session_of(id) {
+            session.nears().await;
         }
     }
 
@@ -569,6 +663,7 @@ impl Player {
             speed: progress.speed,
             fastest: progress.fastest,
             waiting: progress.waiting,
+            wait: progress.wait,
             trouble: progress.trouble.map(|(error, _)| error.code().to_owned()),
             failed: progress.failed.map(|error| error.code().to_owned()),
         })
@@ -922,8 +1017,13 @@ async fn open_stream(
     let opening = runtime.spawn(async move {
         let ready = core.streams.open(file, name, config).await?;
         #[cfg(target_os = "android")]
-        if ready.cached {
-            films::wrap(&core, ready.id, looks).await;
+        if ready.cached && looks {
+            films::wrap(&core, ready.id, true).await;
+        } else if !ready.jumps && ready.size.is_some() && !looks {
+            // There is no room for it here. The system's player takes some of it, asks for
+            // the rest later, and believes the film to end where it does not get that.
+            core.streams.close(ready.id);
+            return Err(kadro_stream::Error::Storage);
         }
         #[cfg(not(target_os = "android"))]
         let _ = looks;

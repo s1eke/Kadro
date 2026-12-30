@@ -14,14 +14,15 @@ export function createSounds(session: Session) {
   effect(() => {
     const now = session.opened();
     const ready = session.loaded();
+    const free = !session.tied();
     queueMicrotask(() => {
-      tracks.set([]);
-      if (now && ready) void begin(now).finally(() => session.opened() === now && session.tuned());
+      if (!now || !ready) tracks.set([]);
+      else void begin(now, free).finally(() => session.opened() === now && session.tuned());
     });
   });
 
-  /** Reads which there are, and plays the one the user wants, if they chose for this video or one before it. */
-  async function begin(now: Opened) {
+  /** Reads which there are, and once it is `free` to, plays the one the user wants, if they chose for this video or one before it. */
+  async function begin(now: Opened, free: boolean) {
     const found = await Player.sounds(now.id, now.src).catch(() => []);
     if (session.opened() !== now) return;
     tracks.set(found);
@@ -31,7 +32,7 @@ export function createSounds(session: Session) {
       (session.sound() === null && taste.sound ? like(able, taste.sound, ({ number, title }) => `${number} ${title}`, ({ title }) => title) : null) ??
       // The system may take the first, whether it can play it or not.
       (found.some((track) => track.on && !track.playable) ? able[0] : null);
-    if (chosen && !chosen.on) await play(chosen.number);
+    if (free && chosen && !chosen.on) await play(chosen.number);
   }
 
   async function play(number: number): Promise<boolean> {
@@ -47,7 +48,7 @@ export function createSounds(session: Session) {
   /** Plays the one with this number, and those like it in the videos that follow. */
   async function choose(number: number): Promise<boolean> {
     const track = tracks().find((track) => track.number === number);
-    if (!track?.playable || !(await play(number))) return false;
+    if (!track?.playable || !session.changes() || !(await play(number))) return false;
     taste.sound = track;
     session.setSound(number);
     return true;

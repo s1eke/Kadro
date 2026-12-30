@@ -344,6 +344,7 @@ command:
   usualSpeed: 恢复 1×
 
 player:
+  allOfIt: 服务器只能从头传这个文件，播放时会把它整个下载下来。
   brokeOff: 播放中断了
   captured: 画面已保存
   chooseFile: 选择文件…
@@ -351,10 +352,12 @@ player:
   earlier: "提前 %{seconds} 秒"
   fill: 铺满画面
   forced: 只有画面文字和外语对白
+  fromStart: "服务器只能从头传这个文件，还要等约 %{time}。"
   inTime: 原时间
   inside: 影片自带
   later: "推后 %{seconds} 秒"
   light: "亮度 %{percent}%"
+  live: 这个来源只能从头往后播。
   loop: 循环一段
   loopFrom: "从 %{time} 开始循环"
   looping: "循环 %{start} – %{end}"
@@ -363,6 +366,8 @@ player:
   noSubtitles: 不显示
   noText: 这份字幕里没有文字。
   notSubtitles: 这不是字幕文件。
+  notThere: "服务器只能从头传这个文件，约 %{time}后才能跳到那里。"
+  notYet: "服务器只能从头传这个文件，约 %{time}后才能变速和换音轨。"
   pause: 暂停
   pin: 窗口置顶
   pinByHand: 这个桌面不让应用自己置顶。右键点标题栏，在窗口菜单里选。

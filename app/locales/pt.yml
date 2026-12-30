@@ -344,6 +344,7 @@ command:
   usualSpeed: Voltar a 1×
 
 player:
+  allOfIt: "Este servidor só envia o arquivo desde o início: ele é baixado por inteiro durante a reprodução."
   brokeOff: Reprodução interrompida
   captured: Quadro salvo
   chooseFile: Escolher um arquivo…
@@ -351,10 +352,12 @@ player:
   earlier: "%{seconds} s antes"
   fill: Preencher a tela
   forced: Só letreiros e falas em outro idioma
+  fromStart: "Este servidor só envia o arquivo desde o início. Tempo restante aproximado: %{time}."
   inTime: No tempo certo
   inside: No vídeo
   later: "%{seconds} s depois"
   light: "Brilho %{percent}%"
+  live: Esta fonte só pode ser reproduzida desde o início.
   loop: Repetir um trecho
   loopFrom: "Repetir a partir de %{time}"
   looping: "Repetindo %{start} – %{end}"
@@ -363,6 +366,8 @@ player:
   noSubtitles: Nenhuma
   noText: Não há texto neste arquivo.
   notSubtitles: Isto não é um arquivo de legenda.
+  notThere: "Este servidor só envia o arquivo desde o início. Esse trecho chega em aproximadamente %{time}."
+  notYet: "Este servidor só envia o arquivo desde o início. A velocidade e o áudio poderão ser alterados em aproximadamente %{time}."
   pause: Pausar
   pin: Manter no topo
   pinByHand: Este ambiente não permite isso aos apps. Clique com o botão direito na barra de título e escolha no menu da janela.

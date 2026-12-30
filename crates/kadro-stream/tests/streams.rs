@@ -156,15 +156,108 @@ async fn leaves_playlists_to_the_player_and_refuses_pages() {
     assert_eq!(live.url, origin.url("/live.m3u8"));
     let page = streams.open(url_file(&origin, "/page.html"), None, Config::default());
     assert_eq!(page.await, Err(Error::NotMedia));
+}
 
-    // Without ranges, the player gets the file from the start on.
-    origin.change(|conditions| conditions.no_ranges = true);
-    let plain = streams.open(url_file(&origin, "/a.mp4"), None, Config::default());
-    let plain = plain.await.unwrap();
-    assert!(!plain.cached);
-    assert!(plain.url.starts_with("http://127.0.0.1:"));
-    let (_, data) = get(&plain.url, 0, 5000).await;
-    assert_eq!(data.len(), 5000);
+#[tokio::test(flavor = "multi_thread")]
+async fn hands_on_what_never_ends() {
+    let plain = Conditions { no_ranges: true, ..Conditions::default() };
+    let origin = Origin::start(Files::one("/live.ts", 2 << 40), plain).await;
+    let streams = Streams::start(None, 0).await.unwrap();
+    let live = streams.open(url_file(&origin, "/live.ts"), None, Config::default()).await.unwrap();
+    assert!(!live.cached && !live.jumps);
+    assert_eq!(streams.comes(live.id, 0.0), None);
+    let mut line = TcpStream::connect(&live.url["http://".len()..][.."127.0.0.1:00000".len()]).await.unwrap();
+    let path = &live.url["http://127.0.0.1:00000".len()..];
+    line.write_all(format!("GET {path} HTTP/1.1\r\nHost: a\r\n\r\n").as_bytes()).await.unwrap();
+    let mut answer = vec![0; MIB as usize];
+    line.read_exact(&mut answer).await.unwrap();
+    let head = answer.windows(4).position(|end| end == b"\r\n\r\n").unwrap() + 4;
+    assert!(answer[head..] == made(0..MIB - head as u64));
+}
+
+/// A film from a server without ranges, with its index in front.
+#[tokio::test(flavor = "multi_thread")]
+async fn tells_when_a_place_comes() {
+    let folder = tempdir().unwrap();
+    // 200 KB a second for two minutes, which takes six seconds.
+    let all = film(120, 10, 20_000);
+    write(&folder, "a.mp4", &all);
+    let line = Conditions { no_ranges: true, total: Some(4_000_000), ..Conditions::default() };
+    let origin = Origin::start(Files::Folder(folder.path().to_owned()), line).await;
+    let streams = Streams::start(None, 0).await.unwrap();
+    let ready = streams.open(url_file(&origin, "/a.mp4"), None, Config::default()).await.unwrap();
+    assert!(ready.cached && ready.jumps);
+    let id = ready.id;
+    sleep(Duration::from_secs(2)).await;
+    let comes = |time: f64| streams.comes(id, time).unwrap();
+    assert_eq!(comes(10.0), 0.0);
+    // Two of five and a bit have gone by.
+    assert!((2.0..4.2).contains(&comes(100.0)), "{}", comes(100.0));
+    assert_eq!(streams.progress(id, 10.0).unwrap().wait, None);
+    streams.go(id, 100.0, 1.0);
+    let begun = Instant::now();
+    // The player is told to stay where it is, and to go there for the last second.
+    let session = streams.session(id).unwrap();
+    assert!(session.is_far() && *session.held().borrow());
+    let (_, nears, wait) = tokio::join!(
+        session.arrives(),
+        async {
+            session.nears().await;
+            begun.elapsed().as_secs_f64()
+        },
+        async {
+            sleep(Duration::from_millis(500)).await;
+            streams.progress(id, 100.0).unwrap().wait.unwrap()
+        }
+    );
+    let took = begun.elapsed().as_secs_f64();
+    assert!(took < 5.0 && (took - 0.5 - wait).abs() < 1.0, "{wait} s were told, after {took} s it was there");
+    assert!((0.3..1.7).contains(&(took - nears)), "it is to go there after {nears} s of {took}");
+    assert!(!*session.held().borrow());
+    let mut file = streams.descriptor(id, Role::Player).unwrap();
+    assert_eq!(file.read(20_000_000, &mut [0; 1000]).await, Ok(1000));
+    assert!(begun.elapsed().as_secs_f64() < took + 0.1);
+    assert_eq!(comes(95.0), 0.0);
+    assert_eq!(origin.served().len(), 1);
+    streams.close(id);
+    assert_eq!(streams.comes(id, 10.0), None);
+}
+
+/// Asked again, such a server begins anew.
+#[tokio::test(flavor = "multi_thread")]
+async fn goes_on_with_what_comes_for_who_opens_it_again() {
+    let line = Conditions { no_ranges: true, total: Some(8_000_000), ..Conditions::default() };
+    let origin = Origin::start(Files::one("/a", 40 * MIB), line).await;
+    let streams = Streams::start(None, 0).await.unwrap();
+    let open = |path: &str| streams.open(url_file(&origin, path), None, Config::default());
+    let first = open("/a?1").await.unwrap();
+    let mut far = streams.descriptor(first.id, Role::Player).unwrap();
+    let waits = tokio::spawn(async move { far.read(30 * MIB, &mut [0; 100]).await });
+    sleep(Duration::from_millis(500)).await;
+    assert!(!waits.is_finished());
+    streams.let_go(first.id);
+    assert_eq!(waits.await.unwrap(), Err(Error::Closed));
+    streams.close(first.id);
+
+    let second = open("/a?1").await.unwrap();
+    assert!(second.cached && second.jumps && second.id != first.id);
+    assert_eq!(get(&first.url, 0, 10).await.0, 404);
+    assert_eq!(origin.served().len(), 1);
+    let begun = Instant::now();
+    // It outlasts the moment that the first one stays for.
+    assert!(get(&second.url, 24 * MIB, 1000).await == (206, made(24 * MIB..24 * MIB + 1000)));
+    assert!((2.1..3.2).contains(&begun.elapsed().as_secs_f64()), "{:?}", begun.elapsed());
+    assert_eq!(origin.served().len(), 1);
+
+    // Another address may be another film.
+    streams.close(second.id);
+    let other = open("/a?2").await.unwrap();
+    assert_eq!(origin.served().len(), 2);
+    streams.close(other.id);
+    sleep(Duration::from_millis(2500)).await;
+    let sent = origin.sent();
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!(origin.sent(), sent, "nobody has it open");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -293,7 +386,7 @@ async fn brings_the_beginning_then_the_place_and_nothing_else() {
     let place = streams.resume(id, 78.0).await;
     assert!((place - 70.0).abs() < 0.01, "{place}");
     streams.go(id, place, 1.0);
-    let mut held = streams.held(id).unwrap();
+    let mut held = streams.session(id).unwrap().held();
     let mut file = streams.descriptor(id, Role::Player).unwrap();
     file.read(0, &mut vec![0; 2_900_000]).await.unwrap();
     // It had the line to itself, and what is needed there comes after it.
@@ -328,7 +421,7 @@ async fn pauses_nobody_on_the_way_to_where_they_are_sent() {
     // Its index is read before it is sent anywhere, and then the player opens it.
     streams.resume(id, 70.0).await;
     streams.go(id, 70.0, 1.0);
-    let mut held = streams.held(id).unwrap();
+    let mut held = streams.session(id).unwrap().held();
     let mut file = streams.descriptor(id, Role::Player).unwrap();
     file.read(0, &mut vec![0; 2_900_000]).await.unwrap();
     held.wait_for(|held| !held).await.unwrap();
@@ -446,7 +539,8 @@ async fn goes_to_the_keyframe_where_the_rest_would_take_long() {
 
     // At a keyframe the player begins as soon as it has what it reads. The
     // line is there for that alone.
-    let mut held = streams.held(id).unwrap();
+    streams.playing(id, Playing { time: 5.0, rate: 1.0, duration: 0.0 });
+    let mut held = streams.session(id).unwrap().held();
     let second = |n: u64| n * 200_000 + 5_000;
     let mut film = vec![0; 1_000_000];
     let begun = Instant::now();

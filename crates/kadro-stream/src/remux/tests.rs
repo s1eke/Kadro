@@ -9,10 +9,11 @@ use std::{
 
 use kadro_origin::{Conditions, Files, Origin};
 use tempfile::{TempDir, tempdir};
+use tokio::time::{sleep, timeout};
 
 use super::*;
 use crate::{
-    Access, Config, Http, HttpFile, StreamFile, Streams,
+    Access, Config, Http, HttpFile, Playing, StreamFile, Streams,
     index::ts::{
         packets::{
             Packets, Unit,
@@ -509,9 +510,9 @@ fn heard(found: &[Block], early: i64, what: &str) -> Vec<(i64, i64, i64)> {
 }
 
 /// The keyframe a player should begin with to get to a moment.
-fn keyframe(made: &Made, moment: i64, every: i64) -> i64 {
+fn keyframe(pictures: &[Block], moment: i64, every: i64) -> i64 {
     let mut keys: Vec<_> =
-        made.pictures.iter().filter(|(_, _, flags, _)| *flags == KEY).map(|(_, time, ..)| *time).collect();
+        pictures.iter().filter(|(_, _, flags, _)| *flags == KEY).map(|(_, time, ..)| *time).collect();
     keys.sort_unstable();
     let soon = keys.iter().find(|time| (moment..moment + every).contains(*time));
     *soon.unwrap_or_else(|| keys.iter().rfind(|time| **time < moment).unwrap())
@@ -522,10 +523,10 @@ async fn check(recipe: Recipe, what: &str) {
     let film = made.open().await;
     let mut player = player(&film, Role::Player);
     let cues = cues(&mut player).await;
-    assert_eq!(cues.len() as u64, recipe.seconds * 1000 / ts(&film).every as u64);
+    assert_eq!(cues.len() as u64, recipe.seconds * 1000 / ts(&film).moments.every as u64);
     let step = (cues.len() / 13).max(1);
     for (moment, pos) in cues.iter().rev().step_by(step).chain([&cues[0]]) {
-        let from = keyframe(&made, *moment, ts(&film).every);
+        let from = keyframe(&made.pictures, *moment, ts(&film).moments.every);
         let found = blocks(&mut player, *pos).await;
         compare(&found, made.from(from), &format!("{what}, from {moment}"));
     }
@@ -571,7 +572,7 @@ async fn decodes_what_the_player_does_not_know() {
     let cues = cues(&mut player).await;
     for way in [0, 30, 77, 110] {
         let (moment, pos) = cues[way];
-        let from = keyframe(&made, moment, ts(&film).every);
+        let from = keyframe(&made.pictures, moment, ts(&film).moments.every);
         let (decoded, others): (Vec<_>, Vec<_>) =
             blocks(&mut player, pos).await.into_iter().partition(|block| block.0 == 3);
         compare(&others, made.from(from), &format!("beside it, from {moment}"));
@@ -610,7 +611,7 @@ async fn shows_little_of_the_beginning_to_one_who_looks() {
     }
     // All other moments are as they are for a player.
     for moment in [1, 41, 119] {
-        let from = keyframe(&made, cues[moment].0, ts(&film).every);
+        let from = keyframe(&made.pictures, cues[moment].0, ts(&film).moments.every);
         let found = blocks(&mut player, cues[moment].1).await;
         compare(&found, made.from(from), &format!("a look at {moment}"));
     }
@@ -638,7 +639,7 @@ async fn shows_what_is_near_over_the_seek_bar() {
         };
         assert!((from - moment).abs() <= 3200, "{from} for {moment}");
         assert!(found[0] == made.from(from).0[0]);
-        exact += usize::from(from == keyframe(&made, moment, ts(&film).every));
+        exact += usize::from(from == keyframe(&made.pictures, moment, ts(&film).moments.every));
 
         // It stays the same once somebody knows better.
         film.find(moment as f64 / 1000.0, Role::Index).await.unwrap();
@@ -891,6 +892,34 @@ fn usual(seconds: u64) -> Made {
         ..Recipe::default()
     };
     recipe.make()
+}
+
+/// Only then it is known what the player needs there.
+#[tokio::test(flavor = "multi_thread")]
+async fn keeps_the_player_until_the_place_is_found() {
+    let made = usual(120);
+    let line =
+        Conditions { delay: Duration::from_millis(50), total: Some(1_500_000), ..Conditions::default() };
+    let origin = Origin::start(Files::Folder(made.dir.path().to_owned()), line).await;
+    let streams = Streams::start(None, 0).await.unwrap();
+    let url = origin.url("/film.ts").parse().unwrap();
+    let file = HttpFile::new(Http::new().unwrap(), url, Access::default()).unwrap();
+    let id = streams.open(file, None, Config::default()).await.unwrap().id;
+    assert!(streams.remux(id, CAN).await);
+    streams.go(id, 0.0, 1.0);
+    let session = streams.session(id).unwrap();
+    session.arrives().await;
+    streams.playing(id, Playing { time: 0.0, rate: 1.0, duration: 120.0 });
+    // What it needs there comes in half a second.
+    streams.go(id, 81.3, 1.0);
+    assert!(session.awaits() && session.is_far() && *session.held().borrow());
+    timeout(Duration::from_secs(5), session.nears()).await.unwrap();
+    assert!(session.awaits() && *session.held().borrow());
+    timeout(Duration::from_secs(5), session.arrives()).await.unwrap();
+    assert!(!session.awaits() && !*session.held().borrow());
+    // The next time all is known and here.
+    streams.go(id, 81.1, 1.0);
+    assert!(!session.awaits() && !session.is_far() && !*session.held().borrow());
 }
 
 #[tokio::test(flavor = "multi_thread")]

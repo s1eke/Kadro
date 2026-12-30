@@ -1,6 +1,8 @@
 //! Sessions against a server with a bad connection: every byte right, none
 //! fetched for nothing, and no fault of the server the player gets to see.
 
+mod whole;
+
 use std::{
     ops::Range,
     sync::Arc,
@@ -676,10 +678,6 @@ async fn says_what_is_wrong() {
     // Behind a proxy it is the proxy that says so.
     let nowhere = open("http://no-such-host.invalid/a.mkv".into()).await;
     assert!(nowhere.is_transient(), "{nowhere:?}");
-
-    origin.change(|now| now.no_ranges = true);
-    let opening = Session::open(file(&origin, Access::default()), None, Config::default());
-    assert!(matches!(opening.await, Ok(Opening::Sequential(info)) if info.size == Some(MIB)));
 }
 
 #[tokio::test(flavor = "multi_thread")]

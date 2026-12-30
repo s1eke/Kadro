@@ -7,6 +7,7 @@ use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
     sync::Arc,
+    time::{Duration, Instant},
 };
 
 use gst::{glib, prelude::*};
@@ -29,6 +30,10 @@ pub const MAX_RATE: f64 = 4.0;
 /// reads ahead: GStreamer's usual five seconds on top of that are a wait for
 /// nothing.
 const LOOPBACK_BUFFER: gst::ClockTime = gst::ClockTime::from_mseconds(800);
+
+/// How long a seek in a stream from the network has the pipeline to itself. One
+/// that takes longer waits for its data, and the next one does not wait for it.
+const OVERTAKEN: Duration = Duration::from_millis(300);
 
 pub(crate) fn clamp_rate(rate: f64) -> f64 {
     if rate.is_finite() { rate.clamp(MIN_RATE, MAX_RATE) } else { 1.0 }
@@ -60,7 +65,10 @@ struct Seek {
 }
 
 pub(crate) struct Engine {
+    this: Weak<Engine>,
     playbin: gst::Element,
+    /// The stream comes over a network.
+    remote: bool,
     listener: Box<dyn Fn(Event)>,
     /// Whether the app wants it to play.
     playing: Cell<bool>,
@@ -88,6 +96,8 @@ pub(crate) struct Engine {
     /// The seek under way, and the one to do after it.
     seeking: Cell<Option<Seek>>,
     next: Cell<Option<Seek>>,
+    /// When the last seek began.
+    began: Cell<Instant>,
     /// Where playback was when last asked.
     last: Cell<gst::ClockTime>,
     /// The video decoder in use, from the moment it is made.
@@ -145,8 +155,10 @@ impl Engine {
         });
         keep_fields_in_memory(video_sink, &decoder);
 
-        let engine = Rc::new(Engine {
+        let engine = Rc::new_cyclic(|this| Engine {
+            this: this.clone(),
             playbin,
+            remote: uri.starts_with("http"),
             listener: Box::new(listener),
             playing: Cell::new(false),
             rate: Cell::new(rate),
@@ -163,6 +175,7 @@ impl Engine {
             buffering: Cell::new(false),
             seeking: Cell::new(None),
             next: Cell::new(None),
+            began: Cell::new(Instant::now()),
             last: Cell::new(gst::ClockTime::ZERO),
             decoder,
             rests,
@@ -171,7 +184,7 @@ impl Engine {
             watch: RefCell::new(None),
         });
         let bus = engine.playbin.bus().expect("a playbin has a bus");
-        let weak: Weak<Engine> = Rc::downgrade(&engine);
+        let weak = engine.this.clone();
         let watch = bus.add_watch_local(move |_, message| match weak.upgrade() {
             Some(engine) => {
                 engine.on_message(message);
@@ -207,11 +220,34 @@ impl Engine {
     pub(crate) fn seek(&self, to: gst::ClockTime) {
         self.ended.set(false);
         let seek = self.to(to);
-        if !self.prepared.get() || self.seeking.get().is_some() {
+        if !self.prepared.get() {
             self.next.set(Some(seek));
+        } else if self.seeking.get().is_some() {
+            self.next.set(Some(seek));
+            self.overtake();
         } else {
             self.start(seek);
         }
+    }
+
+    /// Has the next seek take the place of the one under way, if that one waits
+    /// for its data.
+    fn overtake(&self) {
+        if !self.remote {
+            return;
+        }
+        let this = self.this.clone();
+        let left = OVERTAKEN.saturating_sub(self.began.get().elapsed());
+        glib::MainContext::ref_thread_default().spawn_local(async move {
+            glib::timeout_future(left).await;
+            let Some(this) = this.upgrade() else { return };
+            if this.seeking.get().is_some()
+                && this.began.get().elapsed() >= OVERTAKEN
+                && let Some(next) = this.next.take()
+            {
+                this.start(next);
+            }
+        });
     }
 
     /// Plays at `rate` from now on.
@@ -413,6 +449,7 @@ impl Engine {
         if started.is_ok() {
             self.applied.set(seek.rate);
             self.seeking.set(Some(seek));
+            self.began.set(Instant::now());
         } else {
             // A live or unseekable stream: it plays on from where it is.
             (self.listener)(Event::Seeked);
@@ -619,7 +656,7 @@ fn without_card_memory(caps: &gst::Caps) -> gst::Caps {
 pub(crate) fn set_up_source(playbin: &gst::Element) {
     playbin.connect("source-setup", false, |args| {
         if let Some(source) = args.get(1).and_then(|v| v.get::<gst::Element>().ok()) {
-            bypass_proxy_on_loopback(&source);
+            get_along_with_kadro(&source);
         }
         None
     });
@@ -627,8 +664,9 @@ pub(crate) fn set_up_source(playbin: &gst::Element) {
 
 /// Kadro streams remote files from a server of its own on the loopback
 /// interface. A system-wide proxy cannot reach that, and `souphttpsrc` takes
-/// `http_proxy` from the environment without its exceptions.
-fn bypass_proxy_on_loopback(source: &gst::Element) {
+/// `http_proxy` from the environment without its exceptions. And it gives up after
+/// some seconds without an answer, though Kadro knows better how long to wait.
+fn get_along_with_kadro(source: &gst::Element) {
     if !source.has_property_with_type("proxy", glib::Type::STRING)
         || !source.has_property_with_type("location", glib::Type::STRING)
     {
@@ -637,6 +675,9 @@ fn bypass_proxy_on_loopback(source: &gst::Element) {
     let location = source.property::<Option<String>>("location");
     if location.as_deref().is_some_and(is_loopback) {
         source.set_property("proxy", "");
+        if source.has_property_with_type("timeout", glib::Type::U32) {
+            source.set_property("timeout", 0u32);
+        }
     }
 }
 
@@ -646,6 +687,8 @@ fn is_loopback(uri: &str) -> bool {
 
 #[cfg(test)]
 mod cards;
+#[cfg(test)]
+mod listed;
 #[cfg(test)]
 mod missing;
 #[cfg(test)]

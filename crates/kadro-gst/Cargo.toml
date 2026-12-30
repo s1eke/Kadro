@@ -42,6 +42,7 @@ gstdav1d = { package = "gst-plugin-dav1d", version = "0.15", default-features = 
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 kadro-origin = { path = "../kadro-origin" }
+kadro-stream = { path = "../kadro-stream" }
 kadro-viewer = { path = "../kadro-viewer" }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread"] }

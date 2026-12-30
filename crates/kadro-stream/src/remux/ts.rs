@@ -3,23 +3,20 @@
 //! There is no index in them. Where a moment is shows when somebody goes there: the
 //! keyframe it begins with is looked for, a step or two on the way, and kept in mind.
 
-use std::{
-    collections::{BTreeMap, HashMap},
-    ops::Range,
-    sync::{Arc, Mutex, MutexGuard},
-};
+use std::ops::Range;
 
 use kadro_aac::latm;
 use kadro_sound::Format;
 
 use super::{
-    APART, Can, Cluster, ENTRIES, FIELD, Mark, PIECE, Start, matroska,
+    Can, Cluster, FIELD, Mark, PIECE, Start, matroska,
+    moments::{BEHIND, Known, Moments},
     sounds::{Voice, Way},
 };
 use crate::{
-    Index, Result,
+    Result,
     index::{
-        Keyframes, Point, Source,
+        Source,
         ts::{
             self as stream, SECOND,
             packets::{Packet, Packets, Unit, ticks},
@@ -52,58 +49,14 @@ const SLACK: Range<i64> = NEAR..10_000;
 /// So many steps towards a moment go by how far it is. Where that does not help,
 /// the others halve the way.
 const STEPS: usize = 5;
-/// How far apart the places are that are kept in mind, in milliseconds.
-const MARKS: i64 = 400;
-/// The sound of a moment is not further behind its picture, in milliseconds.
-const BEHIND: i64 = 3000;
 
 pub struct Film {
     pub stream: stream::Film,
     /// Its sounds, by the numbers they have in a cluster.
     voices: Vec<stream::Voice>,
-    /// How far the moments of the index are apart, in milliseconds, and how many there
-    /// are.
-    pub every: i64,
-    ways: u64,
+    pub moments: Moments,
     /// Bytes of the film as it is.
     size: u64,
-    known: Mutex<Known>,
-}
-
-/// What is known of where the moments of a film are.
-struct Known {
-    /// Some of its pictures: when they are shown, and where they begin. The last
-    /// mark is the end of the film.
-    marks: BTreeMap<i64, u64>,
-    /// The keyframe each way begins with, as far as somebody asked.
-    starts: HashMap<u64, Start>,
-    /// The same for who wants a picture for the seek bar.
-    glimpses: HashMap<u64, Start>,
-    /// How far keyframes are apart, in milliseconds.
-    apart: i64,
-    /// How far the sound of a moment lies behind its picture, in milliseconds of
-    /// film.
-    behind: i64,
-    index: Option<Arc<Index>>,
-}
-
-impl Known {
-    /// The marks before and after a moment. Outside of the film, they are the
-    /// same.
-    fn around(&self, time: i64) -> (Start, Start) {
-        let start = |(time, pos): (&i64, &u64)| Start { time: *time, pos: *pos };
-        let before = self.marks.range(..=time).next_back().map(start);
-        let after = self.marks.range(time + 1..).next().map(start);
-        let one = before.or(after).expect("a film has a beginning");
-        (before.unwrap_or(one), after.unwrap_or(one))
-    }
-
-    /// About where a moment is.
-    fn place(&self, time: i64) -> u64 {
-        let (before, after) = self.around(time);
-        let share = (time - before.time) as f64 / (after.time - before.time).max(1) as f64;
-        before.pos + ((after.pos - before.pos) as f64 * share.clamp(0.0, 1.0)) as u64
-    }
 }
 
 /// How a sound comes along. Android's player knows no AC-3 and no DTS in Matroska. Nor
@@ -144,26 +97,12 @@ impl Film {
             language: voice.language.clone(),
         });
         let voices = voices.collect();
-        let length = ((stream.duration * 1000.0) as u64).max(1);
-        let every = APART.max(length.div_ceil(ENTRIES));
         let ms = |seconds: f64| (seconds * 1000.0) as i64;
-        let marks = stream.marks.iter().map(|point| (ms(point.time), point.pos));
-        let known = Known {
-            marks: marks.chain([(ms(stream.duration), source.size())]).collect(),
-            starts: HashMap::from([(0, Start { time: 0, pos: stream.marks[0].pos })]),
-            glimpses: HashMap::new(),
-            apart: ms(stream.apart),
-            behind: ms(stream.behind).min(BEHIND),
-            index: None,
-        };
-        let film = Film {
-            voices: stream.sounds.clone(),
-            every: every as i64,
-            ways: length.div_ceil(every),
-            size: source.size(),
-            known: Mutex::new(known),
-            stream,
-        };
+        let marks = stream.marks.iter().copied();
+        let (first, apart) = (stream.marks[0].pos, ms(stream.apart));
+        let moments = Moments::new(stream.duration, source.size(), first, marks, apart);
+        moments.lags(ms(stream.behind).min(BEHIND));
+        let film = Film { voices: stream.sounds.clone(), moments, size: source.size(), stream };
         Ok(Some((film, voices)))
     }
 
@@ -171,11 +110,6 @@ impl Film {
     pub fn keep(&mut self, mut comes: impl FnMut(usize) -> bool) {
         let voices = std::mem::take(&mut self.voices).into_iter().enumerate();
         self.voices = voices.filter(|(at, _)| comes(*at)).map(|(_, voice)| voice).collect();
-    }
-
-    /// The moments of the index, in milliseconds.
-    pub fn moments(&self) -> Vec<u64> {
-        (0..self.ways).map(|way| way * self.every as u64).collect()
     }
 
     /// The entry of its picture in the list of tracks.
@@ -226,88 +160,35 @@ impl Film {
         matroska::track(id, matroska::SOUND, codec, setup, &more)
     }
 
-    fn lock(&self) -> MutexGuard<'_, Known> {
-        self.known.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     /// Milliseconds from the beginning to a time in the stream.
     pub fn time_of(&self, time: u64) -> i64 {
         (self.stream.seconds(time) * 1000.0).round() as i64
     }
 
-    /// The way a player takes to a moment, in milliseconds.
-    fn way_at(&self, time: i64) -> u64 {
-        ((time / self.every).max(0) as u64).min(self.ways - 1)
-    }
-
     /// Finds the place a player begins at to show `time`, in seconds.
     pub async fn find(&self, source: &Source, time: f64) -> Result<()> {
-        self.start(source, self.way_at((time * 1000.0) as i64)).await.map(drop)
+        self.start(source, self.moments.way_at((time * 1000.0) as i64)).await.map(drop)
     }
 
     /// Finds out about where that is, which takes less. It is what
     /// [`find`](Self::find) begins with.
     pub async fn approach(&self, source: &Source, time: f64) -> Result<()> {
-        let moment = self.way_at((time * 1000.0) as i64) as i64 * self.every;
+        let moment = self.moments.way_at((time * 1000.0) as i64) as i64 * self.moments.every;
         self.before(source, self.looks_from(moment)).await.map(drop)
     }
 
     /// From where on the keyframe for a moment is looked for, in milliseconds.
     /// It may be anywhere between the one before it and the moment.
     fn looks_from(&self, moment: i64) -> i64 {
-        moment - self.lock().apart / 2
-    }
-
-    /// Where the moments of the film are, as far as that is known by now.
-    pub fn index(&self) -> Arc<Index> {
-        let mut known = self.lock();
-        if let Some(index) = &known.index {
-            return index.clone();
-        }
-        let point = |(time, pos): (&i64, &u64)| Point { time: *time as f64 / 1000.0, pos: *pos };
-        let starts = known.starts.iter().map(|(way, start)| (*way, point((&start.time, &start.pos))));
-        let keyframes = Keyframes::Found {
-            every: self.every as f64 / 1000.0,
-            count: self.ways,
-            starts: starts.collect(),
-            apart: known.apart as f64 / 1000.0,
-        };
-        let points = known.marks.iter().map(point).collect();
-        let index =
-            Index::found(self.stream.duration, self.size, points, keyframes, known.behind as f64 / 1000.0);
-        known.index.insert(Arc::new(index)).clone()
-    }
-
-    /// Takes note of a picture.
-    fn met(&self, picture: Start) {
-        let Start { time, pos } = picture;
-        let mut known = self.lock();
-        let before = known.marks.range(..=time).next_back().map(|(time, pos)| (*time, *pos));
-        let after = known.marks.range(time..).next().map(|(time, pos)| (*time, *pos));
-        // Not when it is close to another one, or time ran backwards.
-        let new = before.is_none_or(|(at, before)| time - at >= MARKS && before < pos)
-            && after.is_none_or(|(at, after)| at - time >= MARKS && pos < after);
-        if new {
-            known.marks.insert(time, pos);
-            known.index = None;
-        }
-    }
-
-    /// Takes note of how far some sound lies behind its picture.
-    fn lags(&self, behind: i64) {
-        let mut known = self.lock();
-        if behind > known.behind && behind <= BEHIND {
-            known.behind = behind;
-            known.index = None;
-        }
+        moment - self.moments.lock().apart / 2
     }
 
     /// The keyframe a way begins with: the first one from its moment on, if that
     /// comes before the next moment. Else the last one before it.
     pub async fn start(&self, source: &Source, way: u64) -> Result<Start> {
-        let moment = way as i64 * self.every;
+        let moment = way as i64 * self.moments.every;
         let first = {
-            let known = self.lock();
+            let known = self.moments.lock();
             if let Some(start) = known.starts.get(&way) {
                 return Ok(*start);
             }
@@ -319,12 +200,12 @@ impl Film {
         let mut from = self.before(source, self.looks_from(moment)).await?.pos;
         let mut until = self.size;
         let mut usual = {
-            let known = self.lock();
+            let known = self.moments.lock();
             Some(known.place(moment - known.apart - ABOUT))
         };
         let start = loop {
-            let moments = moment..moment + self.every;
-            let about = self.lock().place(moments.end);
+            let moments = moment..moment + self.moments.every;
+            let about = self.moments.lock().place(moments.end);
             let (found, end) = self.key(source, from..until, about, moments).await?;
             if let Some(start) = found {
                 break start;
@@ -337,13 +218,7 @@ impl Film {
             let usual = usual.take().filter(|usual| (back..from.saturating_sub(PIECE)).contains(usual));
             from = self.stream.layout.align(usual.unwrap_or(back)).max(first.pos);
         };
-        let mut known = self.lock();
-        known.apart = known.apart.max(moment - start.time);
-        // It is the one for all moments in between as well, and for its own.
-        for way in self.way_at(start.time)..=way {
-            known.starts.entry(way).or_insert(start);
-        }
-        known.index = None;
+        self.moments.begins(way, start);
         Ok(start)
     }
 
@@ -351,9 +226,9 @@ impl Film {
     /// bar: the first one from about there on. The one a player begins with
     /// takes twice as much to find, as a rule.
     pub async fn glimpse(&self, source: &Source, way: u64) -> Result<Start> {
-        let moment = way as i64 * self.every;
+        let moment = way as i64 * self.moments.every;
         let known = |known: &Known| known.glimpses.get(&way).or_else(|| known.starts.get(&way)).copied();
-        let found = known(&self.lock());
+        let found = known(&self.moments.lock());
         let start = match found {
             Some(start) => start,
             None => {
@@ -361,7 +236,7 @@ impl Film {
                 let slack = (self.stream.duration as i64 * 1000 / PARTS).clamp(SLACK.start, SLACK.end);
                 self.near(source, from, |low, high| (from - low.time).min(high.time - from) <= slack).await?;
                 let (from, about) = {
-                    let known = self.lock();
+                    let known = self.moments.lock();
                     (self.stream.layout.align(known.place(from)), known.place(from + known.apart))
                 };
                 match self.key(source, from..self.size, about, i64::MIN..i64::MAX).await?.0 {
@@ -372,7 +247,7 @@ impl Film {
             }
         };
         // What was read of the way has to stay what it is.
-        Ok(*self.lock().glimpses.entry(way).or_insert(start))
+        Ok(*self.moments.lock().glimpses.entry(way).or_insert(start))
     }
 
     /// A picture shortly before `wanted`.
@@ -388,7 +263,7 @@ impl Film {
         wanted: i64,
         enough: impl Fn(Start, Start) -> bool,
     ) -> Result<Start> {
-        let (mut low, mut high) = self.lock().around(wanted);
+        let (mut low, mut high) = self.moments.lock().around(wanted);
         let mut step = 0;
         while !enough(low, high) && high.pos.saturating_sub(low.pos) > 2 * PIECE {
             let share = (wanted - AIMED - low.time) as f64 / (high.time - low.time).max(1) as f64;
@@ -400,7 +275,7 @@ impl Film {
             let guess = Some(guess / BLOCK * BLOCK).filter(|begins| *begins > low.pos).unwrap_or(guess);
             match self.shown(source, guess..high.pos).await? {
                 Some(found) if found.pos > low.pos => {
-                    self.met(found);
+                    self.moments.met(found);
                     if found.time <= wanted {
                         low = found;
                     } else {
@@ -485,7 +360,7 @@ impl Film {
                             // Every keyframe from here on is shown later still.
                             return Ok((found, unit.pos));
                         }
-                        self.met(Start { time: *time, pos: unit.pos });
+                        self.moments.met(Start { time: *time, pos: unit.pos });
                     }
                 } else if let Some((unit, _)) = &mut coming {
                     unit.take(&packet);
@@ -497,7 +372,7 @@ impl Film {
                 if sort == Some(true) {
                     let start = Start { time, pos: unit.pos };
                     if let Some(before) = found.replace(start) {
-                        self.lock().apart = (time - before.time).max(100);
+                        self.moments.lock().apart = (time - before.time).max(100);
                     }
                     if time >= moments.start {
                         return Ok((found, unit.pos));
@@ -653,7 +528,7 @@ impl Units {
         if time < cluster.from {
             return;
         }
-        film.met(Start { time, pos: unit.pos });
+        film.moments.met(Start { time, pos: unit.pos });
         let (coding, data) = (film.stream.coding, unit.data());
         cluster.show(time, is_key(coding, data) == Some(true), data.len() * 2, |made| {
             repack(coding, data, made)
@@ -672,7 +547,7 @@ impl Units {
         let begins = data.len();
         data.extend_from_slice(unit.data());
         if let Some((shown, heard)) = self.latest.zip(unit.time()) {
-            film.lags(shown - film.time_of(heard));
+            film.moments.lags(shown - film.time_of(heard));
         }
         // The time of a unit is that of the first frame that begins in it.
         let mut told = unit.time().map(|time| ticks(film.stream.zero, time) as f64);

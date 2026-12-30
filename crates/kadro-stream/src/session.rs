@@ -6,8 +6,10 @@
 //! ones [`plan`](crate::plan) finds most pressing. There is no scheduler task
 //! to wake up: a seek has its requests on the way before the call returns.
 
+mod whole;
+
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     ops::Range,
     pin::pin,
     sync::{Arc, Mutex, MutexGuard},
@@ -26,7 +28,7 @@ use crate::{
     Error, Result,
     bits::Bits,
     descriptor::{Appetite, BEYOND},
-    disk::{Disk, FileKey},
+    disk::{Disk, FileKey, Hold},
     line::{Line, SPEED_OVER},
     plan::{self, BLOCK, Link, Need, Stock, Window},
     source::{FileInfo, Opened, RemoteFile},
@@ -52,6 +54,9 @@ const IDLE: Duration = Duration::from_secs(10);
 /// How long it may be on its way: one that opens a file reads the beginning
 /// first.
 const BOUND_FOR: Duration = Duration::from_secs(10);
+/// How many seconds a player that is sent somewhere can be left alone with waiting for
+/// what it needs there.
+const MOMENT: f64 = 1.0;
 /// The seconds of film right in front of a player that come before the rest,
 /// until it is known how much it takes in at a time.
 const SOON: f64 = 3.0;
@@ -116,22 +121,25 @@ impl Config {
 
 /// What came of opening a file.
 pub enum Opening {
-    /// It can be read in parts: seeking, caching and read-ahead work.
+    /// It can be read in any order: seeking, caching and read-ahead work.
     Seekable(Session),
-    /// The server gives it from the start only, or does not say how long it
-    /// is: a live stream, or a server without ranges.
+    /// It has to be taken as it comes. The server does not say how long it is, as for a
+    /// live stream, or gives it from its beginning only and there is no room for it here.
     Sequential(FileInfo),
 }
 
-/// A remote file open for playing. Clones are the same session.
+/// A remote file open for playing. Clones are the same session. The number tells who
+/// has it open, see [`Session::again`].
 #[derive(Clone)]
-pub struct Session(Arc<Inner>);
+pub struct Session(Arc<Inner>, u64);
 
 struct Inner {
     file: Arc<dyn RemoteFile>,
     info: FileInfo,
     size: u64,
     disk: Option<(Arc<Disk>, FileKey)>,
+    /// The server gives it from its beginning only: see [`whole`].
+    in_order: bool,
     config: Config,
     runtime: Handle,
     state: Mutex<State>,
@@ -154,6 +162,14 @@ struct State {
     loading: HashSet<u32>,
     /// The disk took nothing the last time: what memory lets go of is gone.
     unkept: bool,
+    /// Nothing of the file may go from the disk while this is there.
+    hold: Option<Hold>,
+    /// Of a file that comes in order: how many new bytes the request under way has
+    /// brought, and how many before it brought hardly any, one after the other.
+    fresh: u64,
+    vain: u32,
+    /// Why the rest of it never comes. What is here can be played.
+    over: Option<Error>,
     readers: BTreeMap<u64, Cursor>,
     left: Vec<(u64, Instant)>,
     aim: Option<Aim>,
@@ -174,9 +190,16 @@ struct State {
     /// goal was reached.
     goal: Option<Goal>,
     reached: Option<Instant>,
-    /// Nobody watches any more: players get nothing, nor does what looks for
-    /// something on their behalf.
-    let_go: bool,
+    /// Since when it is wanted, and how long that takes.
+    since: Instant,
+    wait: Wait,
+    /// Where the player goes is being looked for.
+    finding: bool,
+    /// Who has it open. There may be somebody who takes over from another one.
+    open: BTreeSet<u64>,
+    /// Those of them nobody watches any more: their players get nothing, nor does
+    /// what looks for something on their behalf.
+    let_go: HashSet<u64>,
     jobs: Vec<Job>,
     next_id: u64,
     /// Requests allowed at once, at best. A server that refuses some gets
@@ -187,6 +210,17 @@ struct State {
     line: Line,
     trouble: Option<Trouble>,
     closed: Option<Error>,
+}
+
+/// How long the player waits for what it needs where it was sent.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Wait {
+    /// It goes there at once, and the rest comes in a moment.
+    Short,
+    /// It is on its way there, and had better pause until all of it is here.
+    Long,
+    /// It had better stay where it is until the rest comes in a moment.
+    Far,
 }
 
 /// Where the player goes next.
@@ -206,6 +240,8 @@ enum Block {
 
 /// Where a reader is.
 struct Cursor {
+    /// Who of those that have the file open.
+    of: u64,
     pos: u64,
     /// Where it stops, if it does not hang up before.
     end: u64,
@@ -366,6 +402,9 @@ pub struct Status {
     pub capacity: Option<f64>,
     /// A player has been standing still.
     pub waiting: bool,
+    /// How long it is until it goes on, when the file [comes in
+    /// order](Session::comes_in_order).
+    pub wait: Option<Duration>,
     /// The connection is broken and being mended: why, and for how many
     /// attempts.
     pub trouble: Option<(Error, u32)>,
@@ -382,7 +421,8 @@ impl Session {
         // It had a connection to make as well.
         let delay = asked.elapsed() / 2;
         let info = opened.info.clone();
-        let Some(size) = info.size.filter(|_| info.ranges) else {
+        let in_order = !info.ranges;
+        let Some(size) = info.size.filter(|size| !in_order || *size < whole::ENDLESS) else {
             return Ok(Opening::Sequential(info));
         };
         if size == 0 {
@@ -396,10 +436,19 @@ impl Session {
             .map_err(|_| Error::Protocol(format!("a size of {size} bytes")))?;
         let mut have = Bits::new(count);
         let mut stored = Bits::new(count.div_ceil(PART));
-        let disk = disk.map(|disk| {
+        let mut disk = disk.map(|disk| {
             let key = FileKey::new(&file.key(), size, info.tag.as_deref());
             (disk, key)
         });
+        let mut hold = None;
+        if in_order {
+            hold = disk.as_ref().and_then(|(disk, key)| disk.hold(*key, size));
+            // Without the disk, all of it has to be in memory.
+            disk = disk.filter(|_| hold.is_some());
+            if disk.is_none() && size > config.memory {
+                return Ok(Opening::Sequential(info));
+            }
+        }
         if let Some((disk, key)) = &disk {
             for part in disk.parts(*key) {
                 if part < stored.len() {
@@ -408,8 +457,9 @@ impl Session {
                 }
             }
         }
-        let connections = config.connections.max(1);
-        let begun = have.contains(0);
+        let connections = if in_order { 1 } else { config.connections.max(1) };
+        // Nothing is asked for in between when it comes in order.
+        let delay = if in_order { Duration::ZERO } else { delay };
         let state = State {
             blocks: HashMap::new(),
             busy: Bits::new(count),
@@ -418,6 +468,10 @@ impl Session {
             storing: HashSet::new(),
             loading: HashSet::new(),
             unkept: false,
+            hold,
+            fresh: 0,
+            vain: 0,
+            over: None,
             readers: BTreeMap::new(),
             left: Vec::new(),
             // Every player begins there.
@@ -430,7 +484,11 @@ impl Session {
             unsure: false,
             goal: None,
             reached: None,
-            let_go: false,
+            since: asked,
+            wait: Wait::Short,
+            finding: false,
+            open: BTreeSet::from([0]),
+            let_go: HashSet::new(),
             jobs: Vec::new(),
             next_id: 0,
             most_connections: connections,
@@ -444,18 +502,23 @@ impl Session {
             info,
             size,
             disk,
+            in_order,
             config,
             runtime: Handle::current(),
             state: Mutex::new(state),
             changed: Notify::new(),
             held: watch::Sender::new(false),
         });
-        if !begun {
+        {
             let mut state = inner.lock();
-            let end = FIRST.min(size);
-            state.busy.insert_range(0..blocks_to(end));
             let body = opened.body;
-            inner.spawn(&mut state, 0..end, move |inner, id| async move { inner.drain(id, body).await });
+            if in_order {
+                inner.begin_whole(&mut state, body);
+            } else if !state.have.contains(0) {
+                let end = FIRST.min(size);
+                state.busy.insert_range(0..blocks_to(end));
+                inner.spawn(&mut state, 0..end, move |inner, id| async move { inner.drain(id, body).await });
+            }
         }
         // Notices what no event tells: a request gone quiet, a wait over.
         let weak = Arc::downgrade(&inner);
@@ -468,10 +531,30 @@ impl Session {
                     break;
                 }
                 state.line.measure(Instant::now());
+                inner.judge(&mut state);
                 inner.pump(&mut state);
             }
         });
-        Ok(Opening::Seekable(Session(inner)))
+        Ok(Opening::Seekable(Session(inner, 0)))
+    }
+
+    /// The same for somebody else who opens the file: what comes, comes for both.
+    /// Everybody [closes](Self::close) their own. `None` when it is over.
+    pub fn again(&self) -> Option<Session> {
+        let mut state = self.0.lock();
+        if state.closed.is_some() || state.over.is_some() {
+            return None;
+        }
+        let number = state.id();
+        state.open.insert(number);
+        Some(Session(self.0.clone(), number))
+    }
+
+    /// Whether this is what a file is opened for. By its address alone: nothing else is
+    /// known of that before it is asked for.
+    pub(crate) fn is_for(&self, file: &dyn RemoteFile, config: &Config) -> bool {
+        let address = file.address();
+        address.is_some() && address == self.0.file.address() && *config == self.0.config
     }
 
     pub fn info(&self) -> &FileInfo {
@@ -480,6 +563,12 @@ impl Session {
 
     pub fn size(&self) -> u64 {
         self.0.size
+    }
+
+    /// Whether the server gives the file from its beginning only: then what is further
+    /// on [takes a while](Self::takes), and cannot be asked for before the rest.
+    pub fn comes_in_order(&self) -> bool {
+        self.0.in_order
     }
 
     /// Reads the bytes in `range` (cut at the file's end), in order.
@@ -499,6 +588,7 @@ impl Session {
         log::trace!("a reader at {pos}, {role:?}");
         let id = state.id();
         let cursor = Cursor {
+            of: self.1,
             pos,
             end,
             begun: pos,
@@ -636,6 +726,9 @@ impl Session {
         state.unsure = goal.is_none();
         // Whatever it needed before, it was at the place it leaves.
         state.goal = goal;
+        state.since = now;
+        let far = state.finding || self.0.away(&state) > MOMENT;
+        state.wait = if far { Wait::Far } else { Wait::Short };
         self.0.judge(&mut state);
         self.0.pump(&mut state);
     }
@@ -652,16 +745,51 @@ impl Session {
         }
     }
 
+    /// Where exactly the player was sent is being looked for, or no longer. What it needs
+    /// there is known only then: until that is so, it had better pause as well.
+    pub fn finds(&self, finding: bool) {
+        let mut state = self.0.lock();
+        state.finding = finding;
+        if finding {
+            state.wait = Wait::Far;
+        }
+        self.0.judge(&mut state);
+        self.0.changed.notify_waiters();
+    }
+
     /// Whether the player had better pause, as it changes. It is for players
     /// that would play on in fits and starts.
     pub fn held(&self) -> watch::Receiver<bool> {
         self.0.held.subscribe()
     }
 
+    /// Whether what the player needs where it is sent takes more than a moment to come.
+    /// Android's answers nobody while it waits for that by itself: it had better go there
+    /// only once the place [`nears`](Self::nears).
+    pub fn is_far(&self) -> bool {
+        self.0.lock().wait == Wait::Far
+    }
+
+    /// Waits until what is missing there comes in a moment.
+    pub async fn nears(&self) {
+        self.until(|state| state.wait != Wait::Far).await;
+    }
+
+    /// Waits until the player has all it needs to go on.
+    pub async fn arrives(&self) {
+        self.until(|state| !state.awaits()).await;
+    }
+
+    /// The part of who looks around in the file for its player. Where nothing can be asked
+    /// for before the rest, it is the player who waits.
+    pub(crate) fn guide(&self) -> Role {
+        if self.comes_in_order() { Role::Player } else { Role::Index }
+    }
+
     /// The player is about to end. What it still waits for would only hold it
     /// up, so its reads fail from now on. Looks go on.
     pub fn let_go(&self) {
-        self.0.lock().let_go = true;
+        self.0.lock().let_go.insert(self.1);
         self.0.changed.notify_waiters();
     }
 
@@ -679,23 +807,28 @@ impl Session {
 
     /// Waits until [`room`](Self::room) is known, or the session is closed.
     pub async fn known(&self) {
-        let known = || {
+        self.until(|state| state.closed.is_some() || state.line.room().is_some()).await;
+    }
+
+    /// Waits until something is `so`, or whoever has the file open closes it.
+    async fn until(&self, so: impl Fn(&State) -> bool) {
+        let is_over = || {
             let state = self.0.lock();
-            state.closed.is_some() || state.line.room().is_some()
+            state.closed == Some(Error::Closed) || !state.open.contains(&self.1) || so(&state)
         };
         loop {
             let mut changed = pin!(self.0.changed.notified());
             changed.as_mut().enable();
-            if known() {
+            if is_over() {
                 return;
             }
             changed.await;
         }
     }
 
-    /// Whether what the player needs to go on is still on its way.
+    /// Whether what the player needs to go on is still on its way, or looked for.
     pub fn awaits(&self) -> bool {
-        self.0.lock().goal.is_some()
+        self.0.lock().awaits()
     }
 
     /// How long what is missing in `range` takes to come, at the speed the
@@ -712,14 +845,11 @@ impl Session {
     }
 
     fn takes_at(&self, speed: f64, range: Range<u64>) -> Duration {
-        let state = self.0.lock();
-        let blocks = block_of(range.start)..blocks_to(range.end.min(self.0.size));
-        let missing = blocks.filter(|block| !state.have.contains(*block)).count();
+        let missing = self.0.missing(&self.0.lock(), range);
         if missing == 0 {
             return Duration::ZERO;
         }
-        let bytes = missing as f64 * BLOCK as f64;
-        Duration::try_from_secs_f64(bytes / speed).unwrap_or(Duration::MAX)
+        Duration::try_from_secs_f64(missing as f64 / speed).unwrap_or(Duration::MAX)
     }
 
     pub fn status(&self) -> Status {
@@ -739,6 +869,7 @@ impl Session {
                 cursor.role == Role::Player
                     && cursor.waiting.is_some_and(|since| now - since > Duration::from_millis(200))
             }),
+            wait: self.0.wait(&state),
             trouble: state
                 .trouble
                 .as_ref()
@@ -754,10 +885,16 @@ impl Session {
         self.0.lock().line.link
     }
 
-    /// Stops everything. Readers fail with [`Error::Closed`].
+    /// Stops everything, unless somebody else has it open. The readers of this one fail
+    /// with [`Error::Closed`].
     pub fn close(&self) {
         let mut state = self.0.lock();
-        self.0.close(&mut state, Error::Closed);
+        state.open.remove(&self.1);
+        if state.open.is_empty() {
+            self.0.close(&mut state, Error::Closed);
+        } else {
+            self.0.changed.notify_waiters();
+        }
     }
 }
 
@@ -822,7 +959,7 @@ impl Reader {
     /// if it would not wait by itself.
     pub fn begins(&self, film: f64, pause: bool) {
         let mut state = self.inner.lock();
-        if std::mem::take(&mut state.unsure) {
+        if !state.finding && std::mem::take(&mut state.unsure) {
             self.inner.aspire(&mut state, self.id, film, pause);
         }
     }
@@ -877,6 +1014,7 @@ impl Reader {
         let inner = &self.inner;
         let mut state = inner.lock();
         state.refuses(self.id, inner.config.patience)?;
+        inner.puts_off(&state, self.id)?;
         let block = block_of(self.pos);
         let offset = (self.pos - start_of(block)) as usize;
         let most = (self.end - self.pos).min(BLOCK) as usize;
@@ -892,6 +1030,13 @@ impl Reader {
         let stored = data.is_none() && state.have.contains(block);
         if stored {
             inner.load(&mut state, block / PART);
+        } else if data.is_none()
+            && let Some(error) = state.over.clone()
+        {
+            if state.readers.get(&self.id).is_some_and(|cursor| cursor.role == Role::Player) {
+                inner.close(&mut state, error.clone());
+            }
+            return Err(error);
         }
         let cursor = state.readers.get_mut(&self.id).expect("a reader has a cursor until it is dropped");
         let Some(data) = data else {
@@ -980,11 +1125,16 @@ impl State {
         if let Some(error) = &self.closed {
             return Err(error.clone());
         }
-        match (self.readers.get(&reader).map(|cursor| cursor.role), &self.trouble) {
-            (Some(Role::Player | Role::Index), _) if self.let_go => Err(Error::Closed),
-            (Some(Role::Player), _) => Ok(()),
+        let Some(Cursor { of, role, .. }) = self.readers.get(&reader) else {
+            return Ok(());
+        };
+        if !self.open.contains(of) || self.let_go.contains(of) && !role.looks() {
+            return Err(Error::Closed);
+        }
+        match (*role, &self.trouble) {
+            (Role::Player, _) => Ok(()),
             // A picture is not worth waiting for as long as the film.
-            (Some(role), Some(trouble)) if self.is_cut_off(role, patience) => Err(trouble.error.clone()),
+            (role, Some(trouble)) if self.is_cut_off(role, patience) => Err(trouble.error.clone()),
             _ => Ok(()),
         }
     }
@@ -1006,6 +1156,16 @@ impl State {
         place.unwrap_or(pos)
     }
 
+    /// The disk does not have a part any more.
+    fn lose(&mut self, part: u32) {
+        self.stored.remove(part);
+        for block in part * PART..((part + 1) * PART).min(self.have.len()) {
+            if !matches!(self.blocks.get(&block), Some(Block::Full(_))) {
+                self.have.remove(block);
+            }
+        }
+    }
+
     /// What to fetch next.
     fn next(&self, windows: &[Window]) -> Option<Window> {
         let coming: Vec<_> = self.jobs.iter().map(|job| job.next..job.end).collect();
@@ -1016,6 +1176,17 @@ impl State {
     /// Bytes a second the player uses up.
     fn demand(&self) -> f64 {
         self.pace.map_or(USUAL_DEMAND, |pace| pace.demand())
+    }
+
+    /// Bytes a second to count on. As long as nothing is known, the line may have
+    /// room for one request.
+    fn speed(&self) -> f64 {
+        self.line.room().unwrap_or(self.line.link.alone)
+    }
+
+    /// Whether the player still waits for something it needs to go on.
+    fn awaits(&self) -> bool {
+        self.finding || self.goal.is_some()
     }
 
     /// Has a request end at `end`, and leaves the blocks after it to others.
@@ -1238,9 +1409,7 @@ impl Inner {
                 (self.block_len(block) - begun) as u64
             })
             .sum();
-        // As long as nothing is known, it may have room for one request.
-        let speed = state.line.room().unwrap_or(state.line.link.alone);
-        missing as f64 <= speed * state.line.link.delay.as_secs_f64()
+        missing as f64 <= state.speed() * state.line.link.delay.as_secs_f64()
     }
 
     /// Bytes to have in hand in front of a player.
@@ -1250,26 +1419,42 @@ impl Inner {
         wanted.clamp(bounds.start, bounds.end).min(self.room(state))
     }
 
+    /// How many bytes have to come until all of `range` is here.
+    fn missing(&self, state: &State, range: Range<u64>) -> u64 {
+        let blocks = block_of(range.start)..blocks_to(range.end.min(self.size));
+        let mut missing = blocks.filter(|block| !state.have.contains(*block));
+        match self.in_order {
+            true => missing.next_back().map_or(0, |last| self.up_to(state, last)),
+            false => missing.count() as u64 * BLOCK,
+        }
+    }
+
     /// The most bytes there may be in front of a player. More than half of what
     /// can be kept would push out what is about to be played.
     fn room(&self, state: &State) -> u64 {
+        if self.in_order {
+            // All of it is kept.
+            return self.size;
+        }
         let disk = match &self.disk {
-            Some((disk, _)) if !state.unkept => disk.budget(),
+            Some((disk, _)) if !state.unkept => disk.limit(),
             _ => 0,
         };
         (disk.max(self.config.memory) / 2).max(BLOCK)
     }
 
     /// Has a player get so many seconds of `film` before anything else, and
-    /// `pause` until then. Not when there is a goal it has not reached yet.
+    /// `pause` until then. Not when there is a goal it has not reached yet, or one
+    /// that is looked for: it was not sent there so far.
     fn aspire(self: &Arc<Self>, state: &mut State, reader: u64, film: f64, pause: bool) {
-        let Some(pace) = state.pace.filter(|_| state.goal.is_none()) else {
+        let Some(pace) = state.pace.filter(|_| state.goal.is_none() && !state.finding) else {
             return;
         };
         let cursor = &state.readers[&reader];
         let bytes = pace.bitrate * film * state.share(cursor, Instant::now());
         let range = cursor.pos..cursor.pos + bytes as u64 + BEYOND;
         state.goal = Some(Goal { place: range.start, ranges: vec![range], pause });
+        (state.since, state.wait) = (Instant::now(), Wait::Short);
         self.judge(state);
         self.pump(state);
     }
@@ -1277,12 +1462,30 @@ impl Inner {
     /// Tells the player to pause, or to go on, when that has changed.
     fn judge(&self, state: &mut State) {
         let mut awaited = self.awaited(state).into_iter();
-        if state.goal.is_some() && awaited.all(|blocks| state.have.contains_range(blocks)) {
+        let reached = state.goal.is_some() && awaited.all(|blocks| state.have.contains_range(blocks));
+        if reached {
             state.goal = None;
             state.reached = Some(Instant::now());
         }
-        let held = state.goal.as_ref().is_some_and(|goal| goal.pause);
+        let wait = match state.wait {
+            Wait::Far if state.finding || self.away(state) > MOMENT => Wait::Far,
+            Wait::Short if state.since.elapsed().as_secs_f64() <= MOMENT => Wait::Short,
+            _ => Wait::Long,
+        };
+        if std::mem::replace(&mut state.wait, wait) != wait || reached {
+            self.changed.notify_waiters();
+        }
+        let pauses = |goal: &Goal| goal.pause || wait != Wait::Short;
+        let held = state.finding || state.goal.as_ref().is_some_and(pauses);
         self.held.send_if_modified(|was| std::mem::replace(was, held) != held);
+    }
+
+    /// How many seconds it takes until all is here that the player needs to go on.
+    fn away(&self, state: &State) -> f64 {
+        let goals = self.awaited(state).into_iter();
+        let missing = goals.map(|blocks| self.missing(state, start_of(blocks.start)..start_of(blocks.end)));
+        let missing = if self.in_order { missing.max().unwrap_or_default() } else { missing.sum() };
+        missing as f64 / state.speed()
     }
 
     // --- Requests ---------------------------------------------------------
@@ -1295,6 +1498,11 @@ impl Inner {
         let now = Instant::now();
         state.line.link.demand = state.demand();
         let windows = self.windows(state, now);
+        if self.in_order {
+            self.go_on(state, now);
+            state.line.is_full(!state.jobs.is_empty(), now);
+            return;
+        }
         self.drop_unwanted(state, &windows);
         self.help_waiting(state, now);
         if state.closed.is_some() {
@@ -1613,6 +1821,9 @@ impl Inner {
             if !self.receive(id, &data?) {
                 break;
             }
+            if self.in_order {
+                self.rest().await;
+            }
         }
         Ok(())
     }
@@ -1644,15 +1855,26 @@ impl Inner {
         while !data.is_empty() {
             let block = block_of(pos);
             let full = self.block_len(block);
+            let begins = (pos - start_of(block)) as usize;
+            let (now, rest) = data.split_at(data.len().min(full - begins));
+            pos += now.len() as u64;
+            data = rest;
+            if self.in_order && state.have.contains(block) {
+                // It came once already.
+                continue;
+            }
             let held = state.blocks.entry(block).or_insert_with(|| Block::Partial(Vec::with_capacity(full)));
             let Block::Partial(bytes) = held else {
                 unreachable!("a request brings blocks that are missing");
             };
-            debug_assert_eq!(start_of(block) + bytes.len() as u64, pos);
-            let (now, rest) = data.split_at(data.len().min(full - bytes.len()));
-            bytes.extend_from_slice(now);
-            pos += now.len() as u64;
-            data = rest;
+            debug_assert!(self.in_order || begins == bytes.len());
+            // As much of it as did not come before either.
+            let new = bytes.len().checked_sub(begins).and_then(|known| now.get(known..));
+            let Some(new) = new.filter(|new| !new.is_empty()) else {
+                continue;
+            };
+            bytes.extend_from_slice(new);
+            state.fresh += new.len() as u64;
             if bytes.len() == full {
                 *held = Block::Full(Bytes::from(std::mem::take(bytes)));
                 state.have.insert(block);
@@ -1691,13 +1913,19 @@ impl Inner {
         state.stop(index);
         match result {
             Ok(()) if complete => {
+                state.vain = 0;
                 let most = state.most_connections;
                 let link = &mut state.line.link;
                 link.connections = (link.connections + 1).min(most);
             }
             result => {
                 let error = result.err().unwrap_or(Error::Protocol("cut short".into()));
-                self.failed(&mut state, asked, now - alive, error, now);
+                if self.in_order && got > 0 && state.gets_nowhere() {
+                    log::debug!("the rest of the file does not come: {error}");
+                    state.over = Some(error);
+                } else {
+                    self.failed(&mut state, asked, now - alive, error, now);
+                }
             }
         }
         self.pump(&mut state);
@@ -1775,7 +2003,12 @@ impl Inner {
         }
         state.blocks.clear();
         state.goal = None;
+        if let Some(hold) = state.hold.take() {
+            // The disk may have thousands of parts to drop.
+            self.runtime.spawn_blocking(move || drop(hold));
+        }
         if error == Error::Closed {
+            state.finding = false;
             self.judge(state);
         }
         // Otherwise a player that pauses until there is enough stays as it is:
@@ -1812,9 +2045,15 @@ impl Inner {
             state.unkept = written.is_err();
             match written {
                 Ok(()) => state.stored.insert(part),
+                Err(error) if inner.in_order => {
+                    log::warn!("a film that has to be kept was not: {error}");
+                    inner.close(&mut state, Error::Storage);
+                }
                 Err(error) => log::debug!("a part was not kept: {error}"),
             }
             inner.trim(&mut state);
+            drop(state);
+            inner.changed.notify_waiters();
         });
     }
 
@@ -1833,6 +2072,13 @@ impl Inner {
         let inner = self.clone();
         self.runtime.spawn_blocking(move || {
             let read = disk.read(key, part, len).map(Bytes::from);
+            let gone = read.as_ref().err().map(|error| {
+                // The system cleaned up: it has to come over the network.
+                log::debug!("a part is gone from the cache: {error}");
+                let mut stored = inner.lock().stored.clone();
+                disk.check(key).into_iter().for_each(|part| stored.remove(part));
+                stored
+            });
             let mut state = inner.lock();
             state.loading.remove(&part);
             if state.closed.is_some() {
@@ -1847,14 +2093,9 @@ impl Inner {
                     }
                     inner.trim(&mut state);
                 }
-                Err(error) => {
-                    // The system cleaned up: it has to come over the network.
-                    log::debug!("a part is gone from the cache: {error}");
-                    state.stored.remove(part);
-                    for block in blocks {
-                        if !matches!(state.blocks.get(&block), Some(Block::Full(_))) {
-                            state.have.remove(block);
-                        }
+                Err(_) => {
+                    for part in gone.iter().flat_map(Bits::runs).flatten() {
+                        state.lose(part);
                     }
                     inner.pump(&mut state);
                 }
@@ -1906,6 +2147,8 @@ impl Inner {
             .filter(|block| !state.busy.contains(**block))
             // On its way to the disk, letting go of it would free nothing.
             .filter(|block| !state.storing.contains(&part(block)))
+            // What comes in order does not come again so soon.
+            .filter(|block| !self.in_order || state.stored.contains(part(block)))
             .map(|block| {
                 let distance = distance(*block);
                 // Within the next part it would only be read back at once.

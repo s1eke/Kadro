@@ -19,8 +19,10 @@
 //! in Matroska, in no version. That is what most films have. But it plays samples there:
 //! so the sounds are decoded on their way into the file ([`sounds`]).
 
+pub mod front;
 pub(crate) mod matroska;
 mod mkv;
+mod moments;
 mod mp4;
 mod sounds;
 #[cfg(test)]
@@ -70,6 +72,21 @@ pub enum Place {
 }
 
 impl Place {
+    fn size(&self) -> u64 {
+        match self {
+            Place::Stream(session) => session.size(),
+            Place::File(file) => file.metadata().map_or(0, |about| about.len()),
+        }
+    }
+
+    /// The part of who looks around in it for a player.
+    fn guide(&self) -> Role {
+        match self {
+            Place::Stream(session) => session.guide(),
+            Place::File(_) => Role::Index,
+        }
+    }
+
     /// For looking around in it.
     pub(crate) fn source(&self, role: Role) -> Result<Source> {
         match self {
@@ -90,11 +107,16 @@ pub struct Can {
     pub decodes: fn(&str) -> bool,
     /// It finds VP9 in an MP4.
     pub vp9_in_mp4: bool,
+    /// It plays a film as it is, if only it has an index. What is shown before the moment it
+    /// is sent to, it passes over.
+    pub as_it_is: bool,
 }
 
 impl Can {
     /// For who takes pictures, and does not listen.
-    pub const SEE: Can = Can { samples: false, decodes: |_| false, vp9_in_mp4: true };
+    pub const SEE: Can = Can { samples: false, decodes: |_| false, vp9_in_mp4: true, as_it_is: false };
+    /// For who gets it with an index in [front](front::Front), if it has none.
+    pub const PLAY: Can = Can { as_it_is: true, ..Can::SEE };
 }
 
 /// A film that is given another wrapping.
@@ -149,8 +171,8 @@ impl Film {
             Some(Container::Ts) => {
                 ts::Film::open(source, can).await?.map(|(film, voices)| (Film::Ts(Box::new(film)), voices))
             }
-            Some(Container::Mkv) if can.samples => {
-                mkv::Film::open(source).await?.map(|(film, voices)| (Film::Mkv(Box::new(film)), voices))
+            Some(Container::Mkv) => {
+                mkv::Film::open(source, can).await?.map(|(film, voices)| (Film::Mkv(Box::new(film)), voices))
             }
             Some(Container::Mp4) => {
                 mp4::Film::open(source, can).await?.map(|(film, voices)| (Film::Mp4(Box::new(film)), voices))
@@ -163,7 +185,7 @@ impl Film {
     fn plays(&self) -> bool {
         match self {
             Film::Ts(_) => false,
-            Film::Mkv(_) => true,
+            Film::Mkv(film) => !film.is_sought(),
             Film::Mp4(film) => film.shows,
         }
     }
@@ -189,7 +211,7 @@ impl Film {
     /// The moments of the index, in milliseconds.
     fn moments(&self) -> Vec<u64> {
         match self {
-            Film::Ts(film) => film.moments(),
+            Film::Ts(film) => film.moments.all(),
             Film::Mkv(film) => film.moments(),
             Film::Mp4(film) => film.moments(),
         }
@@ -218,7 +240,7 @@ impl Film {
         match self {
             Film::Ts(film) if role == Role::Glimpse => film.glimpse(source, way).await,
             Film::Ts(film) => film.start(source, way).await,
-            Film::Mkv(film) => Ok(film.start(way)),
+            Film::Mkv(film) => film.start(source, way).await,
             Film::Mp4(film) => Ok(film.start(way)),
         }
     }
@@ -239,24 +261,24 @@ impl Remux {
     /// player that `can` do so much, and gets one. `None` if not, or if less would be heard
     /// of it then.
     pub async fn open(place: Place, can: Can) -> Result<Option<Self>> {
-        let source = place.source(Role::Index)?;
+        let source = place.source(place.guide())?;
         let Some((mut film, voices)) = Film::open(&source, can).await? else {
             return Ok(None);
         };
         let mut plans = tried(&film, &voices, &source).await?;
         let comes = |at: usize| voices[at].way == Along::Plain || plans[at].is_some();
-        if film.plays() {
-            // It is worth it for something that is not heard otherwise.
-            if !(0..voices.len()).any(|at| voices[at].lost && comes(at)) {
-                return Ok(None);
-            }
-        } else {
-            let heard = |along: bool| {
-                (0..voices.len()).any(|at| comes(at) == along && (along || (can.decodes)(&voices[at].format)))
-            };
-            if !heard(true) && heard(false) {
-                return Ok(None);
-            }
+        let heard = |along: bool| {
+            (0..voices.len()).any(|at| comes(at) == along && (along || (can.decodes)(&voices[at].format)))
+        };
+        let worth = match &film {
+            // It is for something that is not heard otherwise.
+            film if film.plays() => (0..voices.len()).any(|at| voices[at].lost && comes(at)),
+            // What does not come along is not heard out of a Matroska in any case.
+            Film::Mkv(_) => true,
+            _ => heard(true) || !heard(false),
+        };
+        if !worth {
+            return Ok(None);
         }
         film.keep(comes);
         let along: Vec<_> = (0..voices.len()).filter(|at| comes(*at)).collect();
@@ -312,10 +334,16 @@ impl Remux {
         self.header.len() as u64 + self.ways * self.clusters * ROOM
     }
 
+    /// Whether it is a Matroska whose index is not there, or not yet. Where its moments are
+    /// is looked for then.
+    pub(crate) fn is_sought(&self) -> bool {
+        matches!(&self.film, Film::Mkv(film) if film.is_sought())
+    }
+
     /// Opens that file.
     pub fn read(self: &Arc<Self>, role: Role) -> Result<Reader> {
         // A player that is sent somewhere waits for the place to be found.
-        let looks = if role == Role::Player { Role::Index } else { role };
+        let looks = if role == Role::Player { self.place.guide() } else { role };
         let file = match &self.place {
             Place::Stream(session) => Some(Descriptor::new(session.clone(), role)),
             Place::File(_) => None,
@@ -332,7 +360,8 @@ impl Remux {
     pub async fn find(&self, time: f64, role: Role) -> Result<()> {
         match &self.film {
             Film::Ts(film) => film.find(&self.place.source(role)?, time).await,
-            _ => Ok(()),
+            Film::Mkv(film) => film.find(&self.place.source(role)?, time).await,
+            Film::Mp4(_) => Ok(()),
         }
     }
 
@@ -341,15 +370,16 @@ impl Remux {
     pub async fn approach(&self, time: f64, role: Role) -> Result<()> {
         match &self.film {
             Film::Ts(film) => film.approach(&self.place.source(role)?, time).await,
-            _ => Ok(()),
+            Film::Mkv(film) => film.approach(&self.place.source(role)?, time).await,
+            Film::Mp4(_) => Ok(()),
         }
     }
 
     /// Where the moments of the film are, as far as that is known by now.
     pub fn index(&self) -> Arc<Index> {
         match &self.film {
-            Film::Ts(film) => film.index(),
-            Film::Mkv(film) => film.index.clone(),
+            Film::Ts(film) => film.moments.index(),
+            Film::Mkv(film) => film.index(),
             Film::Mp4(film) => film.index.clone(),
         }
     }

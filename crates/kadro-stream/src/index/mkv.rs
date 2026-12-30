@@ -106,11 +106,18 @@ pub async fn read(source: &Source) -> Result<Option<Found>> {
     })
 }
 
+/// What it says before its pictures, if its index comes after them.
+pub async fn before_index(source: &Source) -> Result<Option<Found>> {
+    let beginning = Beginning::read(source).await?;
+    Ok(beginning.filter(|beginning| beginning.cues.is_none()).map(Beginning::told))
+}
+
 /// What a file says before its pictures.
 pub(crate) struct Beginning {
     info: Info,
-    /// The entries of its tracks.
-    tracks: Vec<u8>,
+    /// What it says of the film, and the entries of its tracks, as they are.
+    pub about: Vec<u8>,
+    pub tracks: Vec<u8>,
     /// Its cues, if they are there, or where they are.
     cues: Option<Vec<u8>>,
     cues_at: Option<u64>,
@@ -120,7 +127,8 @@ pub(crate) struct Beginning {
     pub first: u64,
 }
 
-async fn element(source: &Source, pos: u64) -> Result<Option<Head>> {
+/// The head of the element at a place in a file.
+pub(crate) async fn head_at(source: &Source, pos: u64) -> Result<Option<Head>> {
     if pos >= source.size() {
         return Ok(None);
     }
@@ -129,23 +137,31 @@ async fn element(source: &Source, pos: u64) -> Result<Option<Head>> {
 
 impl Beginning {
     pub async fn read(source: &Source) -> Result<Option<Self>> {
-        let Some(ebml) = element(source, 0).await? else {
+        Beginning::read_until(source, |_| false).await
+    }
+
+    /// The same, or less of it: up to where that is `enough`.
+    pub async fn read_until(source: &Source, enough: impl Fn(&Self) -> bool) -> Result<Option<Self>> {
+        let Some(ebml) = head_at(source, 0).await? else {
             return Ok(None);
         };
         let start = ebml.header + ebml.len.unwrap_or_default();
-        let Some(segment) = element(source, start).await?.filter(|head| head.id == SEGMENT) else {
+        let Some(segment) = head_at(source, start).await?.filter(|head| head.id == SEGMENT) else {
             return Ok(None);
         };
         let base = start + segment.header;
         let mut this = Beginning {
             info: Info::default(),
+            about: Vec::new(),
             tracks: Vec::new(),
             cues: None,
             cues_at: None,
             base,
             first: base,
         };
-        while let Some(head) = element(source, this.first).await? {
+        while !enough(&this)
+            && let Some(head) = head_at(source, this.first).await?
+        {
             let Some(len) = head.len.filter(|_| head.id != CLUSTER) else {
                 break;
             };
@@ -155,7 +171,10 @@ impl Beginning {
                     let list = source.bytes(data, len).await?;
                     this.cues_at = this.cues_at.or(find_cues(&list));
                 }
-                INFO if len <= LARGEST => this.info.read_info(&source.bytes(data, len).await?),
+                INFO if len <= LARGEST => {
+                    this.about = source.bytes(data, len).await?;
+                    this.info.read_info(&this.about);
+                }
                 TRACKS if len <= LARGEST => {
                     this.tracks = source.bytes(data, len).await?;
                     this.info.read_tracks(&this.tracks);
@@ -178,27 +197,50 @@ impl Beginning {
         elements(&self.tracks).filter(|(id, _)| *id == TRACK).map(|(_, entry)| entry)
     }
 
+    /// Whether it has an index, or says where that is.
+    pub fn has_index(&self) -> bool {
+        self.cues.is_some() || self.cues_at.is_some()
+    }
+
+    /// Whether its index can be read right away. It may have none, or one that comes after
+    /// all the rest.
+    pub fn is_listed(&self, source: &Source) -> bool {
+        let soon = |at| source.comes_soon(self.base.saturating_add(at));
+        self.cues.is_some() || self.cues_at.is_some_and(soon)
+    }
+
+    /// How many seconds it says that it plays.
+    pub fn duration(&self) -> Option<f64> {
+        self.info.seconds()
+    }
+
     /// All it says, with its index.
     pub async fn found(mut self, source: &Source) -> Result<Found> {
         if self.cues.is_none()
             && let Some(at) = self.cues_at
-            && let Some(head) = element(source, self.base.saturating_add(at)).await?
+            && let Some(head) = head_at(source, self.base.saturating_add(at)).await?
             && head.id == CUES
             && let Some(len) = head.len.filter(|len| *len <= LARGEST)
         {
             self.cues = Some(source.bytes(self.base + at + head.header, len).await?);
         }
+        Ok(self.told())
+    }
+
+    /// What is known by now.
+    pub fn told(self) -> Found {
         let Beginning { mut info, cues, base, first, .. } = self;
         // Going through the file begins at the first cluster.
-        info.place_texts(cues.as_deref().unwrap_or_default(), base, first);
-        let points = cues.map_or_else(Vec::new, |cues| info.points(&cues, base));
-        Ok(Found {
-            duration: info.duration.map(|length| length * info.tick()),
+        let cues = cues.unwrap_or_default();
+        info.place_texts(&cues, base, first);
+        let points = info.points(&cues, base);
+        Found {
+            duration: info.seconds(),
             frame_rate: info.frame_rate,
             points,
             tracks: info.tracks,
             keys: info.keys,
-        })
+        }
     }
 }
 
@@ -216,7 +258,7 @@ pub async fn length(source: &Source) -> Result<Option<f64>> {
             (INFO, Some(len)) if len <= LARGEST => {
                 let mut info = Info::default();
                 info.read_info(&source.bytes(data, len).await?);
-                return Ok(info.duration.map(|length| length * info.tick()));
+                return Ok(info.seconds());
             }
             (CLUSTER, _) | (_, None) => break,
             (_, Some(len)) => pos = data.saturating_add(len),
@@ -287,11 +329,17 @@ impl Info {
         self.scale.unwrap_or(1_000_000) as f64 / 1e9
     }
 
+    /// How long the film is.
+    fn seconds(&self) -> Option<f64> {
+        self.duration.map(|ticks| ticks * self.tick())
+    }
+
     fn read_info(&mut self, data: &[u8]) {
         for (id, data) in elements(data) {
             match id {
                 TIMESTAMP_SCALE => self.scale = Some(number(data)).filter(|scale| *scale > 0),
-                DURATION => self.duration = float(data),
+                // It is zero where nobody came back to say it.
+                DURATION => self.duration = float(data).filter(|ticks| ticks.is_finite() && *ticks > 0.0),
                 _ => {}
             }
         }

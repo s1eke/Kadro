@@ -30,6 +30,9 @@ export function span(seconds: number): string {
   return minutes % 60 === 0 ? t("span.hours", { hours }) : t("span.both", { hours, minutes: minutes % 60 });
 }
 
+/** The same for what nobody knows to the second: a wait. */
+export const roughly = (seconds: number) => span(seconds < 60 ? Math.ceil(seconds / 10) * 10 : seconds);
+
 /** `640 kB`, `1.4 GB`, in the language's own words: `1,4 Go`. */
 export function bytes(size: number | null | undefined): string {
   if (size == null) return "";

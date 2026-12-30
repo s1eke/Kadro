@@ -111,7 +111,7 @@ fn can(looks: bool) -> Can {
     let vp9_in_mp4 = version >= 31;
     match looks {
         true => Can { vp9_in_mp4, ..Can::SEE },
-        false => Can { samples: version >= 29, decodes: facts::hears, vp9_in_mp4 },
+        false => Can { samples: version >= 29, decodes: facts::hears, vp9_in_mp4, ..Can::SEE },
     }
 }
 
@@ -204,6 +204,11 @@ impl Drop for Cut {
             core.streams.close(self.stream);
         }
     }
+}
+
+/// Whether what is at an address can be read. `true` where that is for others to know.
+pub fn is_there(address: &str) -> bool {
+    !address.starts_with("content:") || address.starts_with(FILMS) || open_file(address).is_some()
 }
 
 /// Opens what is at an address on this device for reading. The films from here are

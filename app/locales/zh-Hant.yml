@@ -344,6 +344,7 @@ command:
   usualSpeed: 恢復 1×
 
 player:
+  allOfIt: 伺服器只能從頭傳送這個檔案，播放時會把它整個下載下來。
   brokeOff: 播放中斷了
   captured: 畫面已儲存
   chooseFile: 選擇檔案…
@@ -351,10 +352,12 @@ player:
   earlier: "提前 %{seconds} 秒"
   fill: 填滿畫面
   forced: 只有畫面文字和外語對白
+  fromStart: "伺服器只能從頭傳送這個檔案，還要等約 %{time}。"
   inTime: 原時間
   inside: 影片內附
   later: "延後 %{seconds} 秒"
   light: "亮度 %{percent}%"
+  live: 這個來源只能從頭往後播放。
   loop: 循環一段
   loopFrom: "從 %{time} 開始循環"
   looping: "循環 %{start} – %{end}"
@@ -363,6 +366,8 @@ player:
   noSubtitles: 不顯示
   noText: 這份字幕裡沒有文字。
   notSubtitles: 這不是字幕檔。
+  notThere: "伺服器只能從頭傳送這個檔案，約 %{time}後才能跳到那裡。"
+  notYet: "伺服器只能從頭傳送這個檔案，約 %{time}後才能變速和更換音軌。"
   pause: 暫停
   pin: 視窗置頂
   pinByHand: 這個桌面不讓應用程式自己置頂。在標題列上按右鍵，從視窗選單裡選。

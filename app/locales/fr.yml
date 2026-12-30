@@ -344,6 +344,7 @@ command:
   usualSpeed: Revenir à 1×
 
 player:
+  allOfIt: "Ce serveur n’envoie le fichier que depuis le début : il est téléchargé en entier pendant la lecture."
   brokeOff: Lecture interrompue
   captured: Image enregistrée
   chooseFile: Choisir un fichier…
@@ -351,10 +352,12 @@ player:
   earlier: "%{seconds} s plus tôt"
   fill: Remplir l’écran
   forced: Textes à l’image et dialogues étrangers seulement
+  fromStart: "Ce serveur n’envoie le fichier que depuis le début. Encore %{time} environ."
   inTime: Synchronisés
   inside: Dans la vidéo
   later: "%{seconds} s plus tard"
   light: "Luminosité %{percent} %"
+  live: Cette source ne peut être lue que depuis le début.
   loop: Répéter un passage
   loopFrom: "Boucle à partir de %{time}"
   looping: "Boucle %{start} – %{end}"
@@ -363,6 +366,8 @@ player:
   noSubtitles: Aucun
   noText: Ce fichier ne contient pas de texte.
   notSubtitles: Ce n’est pas un fichier de sous-titres.
+  notThere: "Ce serveur n’envoie le fichier que depuis le début. Ce passage arrive dans %{time} environ."
+  notYet: "Ce serveur n’envoie le fichier que depuis le début. La vitesse et l’audio pourront être changés dans %{time} environ."
   pause: Pause
   pin: Garder au premier plan
   pinByHand: Ce bureau ne le permet pas aux applications. Faites un clic droit sur la barre de titre et choisissez-le dans le menu de la fenêtre.

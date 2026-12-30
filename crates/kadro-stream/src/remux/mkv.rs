@@ -1,12 +1,18 @@
 //! Matroska. Android's player reads it well, but plays few of the sounds in it.
+//!
+//! It also wants its index before it begins. Some films have none, and most have it behind
+//! all the rest: from a server that sends a file in order, that is the last to come. There
+//! the player gets one all the same, and the keyframe that a moment of it leads to is looked
+//! for when somebody goes there.
 
 use std::{ops::Range, sync::Arc};
 
 use kadro_sound::{Format, Pcm};
 
 use super::{
-    APART, Cluster, ENTRIES, FIELD, MS, Mark, PIECE, Start,
-    matroska::{self, KEY, LACED},
+    APART, Can, Cluster, ENTRIES, FIELD, MS, Mark, PIECE, Start,
+    matroska::{self, Entry, KEY, LACED},
+    moments::Moments,
     sounds::{Voice, Way},
 };
 use crate::{
@@ -17,10 +23,11 @@ use crate::{
             AUDIO, BLOCK, BLOCK_GROUP, Beginning, CLUSTER, CODEC_ID, CODEC_PRIVATE, ENCODINGS, Head,
             LANGUAGE, SEGMENT, SIMPLE_BLOCK, TIMESTAMP, TRACK, TRACK_NUMBER, TRACK_TYPE,
             blocks::{Packing, begin},
-            elements, find, number, packing_of, text, track,
+            elements, find, head_at, number, packing_of, text, track,
         },
         tracks::{Kind, Sound},
     },
+    session::Reader,
 };
 
 const EBML: u32 = 0x1a45_dfa3;
@@ -49,6 +56,22 @@ const HEAD: usize = 12;
 /// No block is larger.
 const LARGEST: u64 = 32 * 1024 * 1024;
 
+/// Keyframes are so far apart until some were seen, in milliseconds.
+const USUAL: i64 = 2000;
+/// A cluster so long before a moment, in milliseconds, or so many bytes, is close enough to
+/// go from one to the next.
+const NEAR: i64 = 10_000;
+const CLOSE: u64 = 1024 * 1024;
+/// From further away it goes to a guess first, which aims at a place so far before the
+/// moment: few clusters are longer.
+const AIMED: i64 = 5000;
+/// So many guesses go by how far it is. Where that does not help, the others halve the way.
+const STEPS: usize = 5;
+/// Read at once where a cluster is looked for.
+const STRETCH: u64 = 512 * 1024;
+/// The time of a cluster is among so many elements at its beginning.
+const FEW: usize = 8;
+
 pub struct Film {
     /// Nanoseconds in a tick.
     scale: i64,
@@ -57,9 +80,15 @@ pub struct Film {
     picture: Track,
     /// Its sounds, by the numbers they have in a cluster.
     sounds: Vec<Track>,
-    /// The keyframes a player can go to, the first one from the beginning.
-    starts: Vec<Start>,
-    pub index: Arc<Index>,
+    places: Places,
+}
+
+/// Where a player can go to in it.
+enum Places {
+    /// The keyframes its index lists, the first one from the beginning.
+    Listed(Vec<Start>, Arc<Index>),
+    /// It has none, or that is a while off.
+    Sought(Moments),
 }
 
 /// One of its tracks.
@@ -231,8 +260,11 @@ pub(super) fn laced(packets: &[Vec<u8>]) -> Vec<u8> {
 }
 
 impl Film {
-    pub async fn open(source: &Source) -> Result<Option<(Self, Vec<Voice>)>> {
-        let Some(beginning) = Beginning::read(source).await? else {
+    pub async fn open(source: &Source, can: Can) -> Result<Option<(Self, Vec<Voice>)>> {
+        // Who plays it as it is lacks nothing but the index.
+        let enough = |beginning: &Beginning| can.as_it_is && beginning.is_listed(source);
+        let beginning = Beginning::read_until(source, enough).await?;
+        let Some(beginning) = beginning.filter(|beginning| !enough(beginning)) else {
             return Ok(None);
         };
         let kind = |entry: &[u8]| find(entry, TRACK_TYPE).map(number);
@@ -251,7 +283,7 @@ impl Film {
             voices.push(Voice {
                 format: told.format,
                 lost: way != Way::Plain,
-                way,
+                way: if way == Way::Plain || can.samples { way } else { Way::Not },
                 rate: sound.sample_rate,
                 channels: sound.channels,
                 language: find(entry, LANGUAGE).and_then(text),
@@ -260,31 +292,44 @@ impl Film {
         }
         // Its index is read only if that is worth it.
         let decoded = voices.iter().any(|voice| matches!(voice.way, Way::Decoded(_)));
-        let Some(picture) = picture.filter(|picture| decoded && picture.packing != Packing::Unknown) else {
+        let listed = beginning.is_listed(source);
+        let worth = |picture: &Track| (decoded || !listed) && picture.packing != Packing::Unknown;
+        let Some(picture) = picture.filter(worth) else {
             return Ok(None);
         };
-        let (scale, first) = (beginning.scale() as i64, beginning.first);
-        let (found, size) = (beginning.found(source).await?, source.size());
-        let Some(index) = Index::new(found.duration, found.points.clone(), size) else {
-            return Ok(None);
-        };
-        let duration = index.duration;
-        let apart = APART.max(((duration * 1000.0) as u64).div_ceil(ENTRIES)) as i64;
-        // What comes before the first cue belongs to the film as well.
-        let mut starts = vec![Start { time: 0, pos: first.min(index.points()[0].pos) }];
-        for point in found.points {
-            let (time, last) = ((point.time * 1000.0).round() as i64, starts[starts.len() - 1]);
-            // Several may be in one cluster.
-            if time - last.time >= apart && point.time <= duration && (last.pos..size).contains(&point.pos) {
-                starts.push(Start { time, pos: point.pos });
+        let (scale, first, size) = (beginning.scale() as i64, beginning.first, source.size());
+        let sought = |duration: f64| {
+            let marks = [Point { time: 0.0, pos: first }];
+            let mut moments = Moments::new(duration, size, first, marks, USUAL);
+            if can.as_it_is {
+                // The pictures up to the moment are passed over, and the sounds with them.
+                moments.within = 1;
             }
-        }
-        let point = |start: &Start| Point { time: start.time as f64 / 1000.0, pos: start.pos };
-        let index = Index::new(Some(duration), starts.iter().map(point).collect(), size);
-        let Some(index) = index.map(Arc::new) else {
+            Places::Sought(moments)
+        };
+        let duration = beginning.duration();
+        let points = if listed { beginning.found(source).await? } else { beginning.told() }.points;
+        let mut film = Film { scale, duration: 0.0, picture, sounds, places: sought(1.0) };
+        let duration = match duration {
+            Some(duration) => Some(duration),
+            // Who plays it as it is can begin without, and stay on its way.
+            None if can.as_it_is && !source.comes_soon(size.saturating_sub(1)) => None,
+            None => film.ends(source, first).await?,
+        };
+        let Some(duration) = duration else {
             return Ok(None);
         };
-        Ok(Some((Film { scale, duration, picture, sounds, starts, index }, voices)))
+        film.duration = duration;
+        film.places = Places::listed(duration, points, first, size).unwrap_or_else(|| sought(duration));
+        if film.is_sought() && film.cluster(source, first).await?.is_none() {
+            return Ok(None);
+        }
+        Ok(Some((film, voices)))
+    }
+
+    /// Whether where its moments are has to be looked for.
+    pub fn is_sought(&self) -> bool {
+        matches!(self.places, Places::Sought(_))
     }
 
     /// Leaves out the sounds that do not come along.
@@ -295,21 +340,400 @@ impl Film {
 
     /// The moments of the index, in milliseconds.
     pub fn moments(&self) -> Vec<u64> {
-        self.starts.iter().map(|start| start.time as u64).collect()
+        match &self.places {
+            Places::Listed(starts, _) => starts.iter().map(|start| start.time as u64).collect(),
+            Places::Sought(moments) => moments.all(),
+        }
+    }
+
+    /// Where they are, as far as that is known by now.
+    pub fn index(&self) -> Arc<Index> {
+        match &self.places {
+            Places::Listed(_, index) => index.clone(),
+            Places::Sought(moments) => moments.index(),
+        }
     }
 
     pub fn picture(&self) -> Vec<u8> {
         self.picture.entry(1)
     }
 
+    /// What the film says before its first cluster, with an index that has each of its
+    /// moments `step` bytes behind the one before. `None` if it has one of its own.
+    pub async fn front(&self, source: &Source, step: u64) -> Result<Option<Vec<u8>>> {
+        let beginning = Beginning::read(source).await?;
+        let Some((beginning, moments)) = beginning.filter(|_| self.is_sought()).zip(Some(self.moments()))
+        else {
+            return Ok(None);
+        };
+        let ticks = |ms: u64| (ms * 1_000_000).div_ceil(self.scale.max(1) as u64);
+        let entries = moments.into_iter().zip(0..);
+        let entries: Vec<_> =
+            entries.map(|(time, way)| Entry { time: ticks(time), pos: way * step }).collect();
+        let mut about = beginning.about.clone();
+        if beginning.duration().is_none() {
+            about.extend(matroska::duration(self.duration * 1e9 / self.scale.max(1) as f64));
+        }
+        Ok(Some(matroska::front(&about, &beginning.tracks, self.picture.number, &entries)))
+    }
+
     pub fn sound(&self, number: usize, id: u8) -> Vec<u8> {
         self.sounds[number].entry(id)
     }
 
-    /// Where a way begins. Times are counted in whole ticks, and a cue may be off by one.
-    pub fn start(&self, way: u64) -> Start {
-        let Start { time, pos } = self.starts[way as usize];
-        Start { time: (time - 1).max(0), pos }
+    /// Where a way begins.
+    pub async fn start(&self, source: &Source, way: u64) -> Result<Start> {
+        let Start { time, pos } = match &self.places {
+            Places::Listed(starts, _) => starts[way as usize],
+            Places::Sought(moments) => self.look(source, moments, way).await?,
+        };
+        // Times are counted in whole ticks, and a cue may be off by one.
+        Ok(Start { time: (time - 1).max(0), pos })
+    }
+
+    /// Finds the place a player begins at to show `time`, in seconds.
+    pub async fn find(&self, source: &Source, time: f64) -> Result<()> {
+        if let Places::Sought(moments) = &self.places {
+            self.look(source, moments, moments.way_at((time * 1000.0) as i64)).await?;
+        }
+        Ok(())
+    }
+
+    /// Finds out about where that is, which takes less. It is what
+    /// [`find`](Self::find) begins with.
+    pub async fn approach(&self, source: &Source, time: f64) -> Result<()> {
+        if let Places::Sought(moments) = &self.places {
+            let moment = moments.way_at((time * 1000.0) as i64) as i64 * moments.every;
+            self.cluster_at(source, moments, moment).await?;
+        }
+        Ok(())
+    }
+
+    /// When something is shown, in milliseconds, given its ticks.
+    fn shown(&self, ticks: i64) -> i64 {
+        (ticks.saturating_mul(self.scale) / 100).saturating_add(MS / 2).div_euclid(MS)
+    }
+}
+
+impl Places {
+    /// Where the keyframes are that the index of the film lists, if it lists some.
+    fn listed(duration: f64, points: Vec<Point>, first: u64, size: u64) -> Option<Self> {
+        let begins = Index::new(Some(duration), points.clone(), size)?.points()[0].pos;
+        let apart = APART.max(((duration * 1000.0) as u64).div_ceil(ENTRIES)) as i64;
+        // What comes before the first cue belongs to the film as well.
+        let mut starts = vec![Start { time: 0, pos: first.min(begins) }];
+        for point in points {
+            let (time, last) = ((point.time * 1000.0).round() as i64, starts[starts.len() - 1]);
+            // Several may be in one cluster.
+            if time - last.time >= apart && point.time <= duration && (last.pos..size).contains(&point.pos) {
+                starts.push(Start { time, pos: point.pos });
+            }
+        }
+        let point = |start: &Start| Point { time: start.time as f64 / 1000.0, pos: start.pos };
+        let index = Index::new(Some(duration), starts.iter().map(point).collect(), size)?;
+        Some(Places::Listed(starts, Arc::new(index)))
+    }
+}
+
+/// Looking for a moment, where no index tells.
+impl Film {
+    /// The keyframe a way begins with: the first one from its moment on, if that
+    /// comes [soon enough](Moments::within). Else the last one before it.
+    async fn look(&self, source: &Source, moments: &Moments, way: u64) -> Result<Start> {
+        let moment = way as i64 * moments.every;
+        let (first, mut back) = {
+            let known = moments.lock();
+            if let Some(start) = known.starts.get(&way) {
+                return Ok(*start);
+            }
+            (known.starts[&0], known.apart)
+        };
+        let mut from = self.cluster_at(source, moments, moment).await?;
+        let mut until = source.size();
+        let start = loop {
+            let wanted = moment..moment + moments.within;
+            if let Some(start) = self.key(source, from.pos..until, wanted).await? {
+                break start;
+            }
+            until = from.pos;
+            from = self.cluster_at(source, moments, from.time.min(moment - back) - 1).await?;
+            if from.pos >= until {
+                break first;
+            }
+            back *= 2;
+        };
+        moments.begins(way, start);
+        Ok(start)
+    }
+
+    /// The last cluster that begins at `wanted` or before that.
+    async fn cluster_at(&self, source: &Source, moments: &Moments, wanted: i64) -> Result<Start> {
+        let (mut low, mut high) = moments.lock().around(wanted);
+        let mut step = 0;
+        while wanted - low.time > NEAR && high.pos.saturating_sub(low.pos) > CLOSE {
+            let share = (wanted - AIMED - low.time) as f64 / (high.time - low.time).max(1) as f64;
+            let share = if step < STEPS { share } else { 0.5 };
+            step += 1;
+            let guess = low.pos + ((high.pos - low.pos) as f64 * share) as u64;
+            let guess = guess.clamp(low.pos + PIECE, high.pos - PIECE);
+            match self.first(source, guess..high.pos).await? {
+                Some(found) => {
+                    moments.met(found);
+                    match found.time <= wanted {
+                        true => low = found,
+                        false => high = Start { time: found.time, pos: guess },
+                    }
+                }
+                // None begins from there on.
+                None => high.pos = guess,
+            }
+        }
+        while let Some(next) = self.behind(source, low.pos).await?.filter(|next| next.time <= wanted) {
+            moments.met(next);
+            low = next;
+        }
+        Ok(low)
+    }
+
+    /// The first keyframe in a stretch that is one of those `moments`, or else the
+    /// last one before them. The stretch begins with a cluster.
+    async fn key(&self, source: &Source, stretch: Range<u64>, moments: Range<i64>) -> Result<Option<Start>> {
+        let (mut blocks, mut found) = (Blocks::new(stretch), None);
+        while let Some(block) = blocks.next(self, source).await? {
+            // All that follow are shown later still.
+            if self.shown(blocks.base) >= moments.end {
+                break;
+            }
+            if !block.key || block.track != self.picture.number {
+                continue;
+            }
+            if block.time >= moments.end {
+                break;
+            }
+            found = Some(Start { time: block.time, pos: blocks.cluster });
+            if block.time >= moments.start {
+                break;
+            }
+        }
+        Ok(found)
+    }
+
+    /// When it is over, in seconds, for a film that does not say so: whoever recorded it did
+    /// not get to that. It begins at `first`.
+    async fn ends(&self, source: &Source, first: u64) -> Result<Option<f64>> {
+        let size = source.size();
+        let mut back = STRETCH;
+        let mut last = loop {
+            let from = size.saturating_sub(back).max(first);
+            if let Some(found) = self.first(source, from..size).await? {
+                break found;
+            }
+            if from == first || back > LARGEST {
+                return Ok(None);
+            }
+            back *= 2;
+        };
+        while let Some(next) = self.behind(source, last.pos).await? {
+            last = next;
+        }
+        let mut blocks = Blocks::new(last.pos..size);
+        // The last two pictures, as they are shown.
+        let (mut end, mut pictures) = (last.time, [last.time; 2]);
+        while let Some(block) = blocks.next(self, source).await? {
+            end = end.max(block.time);
+            if block.track == self.picture.number {
+                let [before, latest] = pictures;
+                pictures = [before.max(block.time.min(latest)), latest.max(block.time)];
+            }
+        }
+        // The last one stays as long as the one before it.
+        let [before, latest] = pictures;
+        let end = end.max(latest + (latest - before).min(USUAL));
+        Ok((end > 0).then_some(end as f64 / 1000.0))
+    }
+
+    /// What a block says of itself. It may be in a group, and what is in that begins at `data`.
+    async fn block(&self, source: &Source, head: &Head, data: u64) -> Result<Option<(u64, i16, bool)>> {
+        let (mut block, mut key) = ((head.id == SIMPLE_BLOCK).then_some(data), None);
+        if head.id == BLOCK_GROUP {
+            let (mut pos, end) = (data, data.saturating_add(head.len.unwrap_or_default()));
+            key = Some(true);
+            while pos < end
+                && let Some(part) = head_at(source, pos).await?
+            {
+                pos += part.header;
+                match part.id {
+                    BLOCK => block = Some(pos),
+                    REFERENCE_BLOCK => key = Some(false),
+                    _ => {}
+                }
+                pos = pos.saturating_add(part.len.unwrap_or(end));
+            }
+        }
+        let Some(block) = block else {
+            return Ok(None);
+        };
+        let block = source.bytes(block, HEAD as u64).await?;
+        Ok(begin(&block).map(|(track, ticks, flags, _)| (track, ticks, key.unwrap_or(flags & KEY != 0))))
+    }
+
+    /// The first cluster that begins in a stretch, wherever that is.
+    async fn first(&self, source: &Source, stretch: Range<u64>) -> Result<Option<Start>> {
+        let mark = CLUSTER.to_be_bytes();
+        let mut pos = stretch.start;
+        while pos < stretch.end {
+            let data = source.bytes(pos, STRETCH).await?;
+            for (at, _) in data.windows(mark.len()).enumerate().filter(|(_, bytes)| *bytes == mark) {
+                let begins = pos + at as u64;
+                if begins >= stretch.end {
+                    return Ok(None);
+                }
+                // Something else may look like one.
+                if let Some(start) = self.cluster(source, begins).await? {
+                    return Ok(Some(start));
+                }
+            }
+            if (data.len() as u64) < STRETCH {
+                break;
+            }
+            // One may begin with its last bytes.
+            pos += STRETCH - (mark.len() as u64 - 1);
+        }
+        Ok(None)
+    }
+
+    /// The cluster behind the one at `pos`.
+    async fn behind(&self, source: &Source, pos: u64) -> Result<Option<Start>> {
+        let (mut next, mut ahead) = (pos, None);
+        while let Some((begins, head)) = self.element(source, next).await? {
+            let data = begins + head.header;
+            next = match (head.id, head.len) {
+                (CLUSTER, _) if begins != pos => return self.cluster(source, begins).await,
+                // It does not say how long it is, and is read bit by bit.
+                (CLUSTER, None) => {
+                    ahead = Some(Ahead::default());
+                    data
+                }
+                (EBML | SEGMENT, _) | (_, None) => break,
+                (_, Some(len)) => data.saturating_add(len),
+            };
+            if let Some(ahead) = &mut ahead {
+                ahead.at(source, next);
+            }
+        }
+        Ok(None)
+    }
+
+    /// The element at `pos`, or the first cluster behind that if something is damaged there:
+    /// where it is, and its head.
+    async fn element(&self, source: &Source, pos: u64) -> Result<Option<(u64, Head)>> {
+        const KNOWN: [u32; 6] = [CLUSTER, TIMESTAMP, SIMPLE_BLOCK, BLOCK_GROUP, EBML, SEGMENT];
+        let head = head_at(source, pos).await?;
+        if let Some(head) = head.filter(|head| KNOWN.contains(&head.id) || OTHERS.contains(&head.id)) {
+            return Ok(Some((pos, head)));
+        }
+        let Some(next) = self.first(source, pos.saturating_add(1)..source.size()).await? else {
+            return Ok(None);
+        };
+        Ok(head_at(source, next.pos).await?.map(|head| (next.pos, head)))
+    }
+
+    /// The cluster at `pos`, if there is one: when it begins, and where.
+    async fn cluster(&self, source: &Source, pos: u64) -> Result<Option<Start>> {
+        let Some(head) = head_at(source, pos).await?.filter(|head| head.id == CLUSTER) else {
+            return Ok(None);
+        };
+        let mut next = pos + head.header;
+        for _ in 0..FEW {
+            let Some(part) = head_at(source, next).await? else {
+                break;
+            };
+            let data = next + part.header;
+            match (part.id, part.len) {
+                (TIMESTAMP, Some(len)) if len <= 8 => {
+                    let ticks = number(&source.bytes(data, len).await?);
+                    let time = self.shown(i64::try_from(ticks).unwrap_or(i64::MAX));
+                    return Ok(Some(Start { time, pos }));
+                }
+                (other, Some(len)) if OTHERS.contains(&other) => next = data.saturating_add(len),
+                _ => break,
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// Has fetched what is read bit by bit.
+#[derive(Default)]
+struct Ahead {
+    until: u64,
+    reader: Option<Reader>,
+}
+
+impl Ahead {
+    fn at(&mut self, source: &Source, pos: u64) {
+        if pos >= self.until {
+            self.until = pos.saturating_add(STRETCH);
+            self.reader = source.ahead(pos..self.until);
+        }
+    }
+}
+
+/// Goes through a stretch of the file from block to block, without what is in them.
+struct Blocks {
+    pos: u64,
+    end: u64,
+    /// The cluster it is in, and the time that those in it count from, in ticks.
+    cluster: u64,
+    base: i64,
+    ahead: Ahead,
+}
+
+/// What a block says of itself: whose it is, when that is shown, in milliseconds, and
+/// whether others are needed for it.
+struct Told {
+    track: u64,
+    time: i64,
+    key: bool,
+}
+
+impl Blocks {
+    /// The stretch begins with a cluster.
+    fn new(stretch: Range<u64>) -> Self {
+        let Range { start, end } = stretch;
+        Blocks { pos: start, end, cluster: start, base: 0, ahead: Ahead::default() }
+    }
+
+    async fn next(&mut self, film: &Film, source: &Source) -> Result<Option<Told>> {
+        while self.pos < self.end {
+            self.ahead.at(source, self.pos);
+            let Some((begins, head)) = film.element(source, self.pos).await? else {
+                break;
+            };
+            let data = begins + head.header;
+            self.pos = match (head.id, head.len) {
+                (CLUSTER, _) => {
+                    self.cluster = begins;
+                    data
+                }
+                (EBML | SEGMENT, _) | (_, None) => break,
+                (_, Some(len)) => data.saturating_add(len),
+            };
+            match (head.id, head.len) {
+                (TIMESTAMP, Some(len)) if len <= 8 => {
+                    self.base = number(&source.bytes(data, len).await?) as i64;
+                }
+                (SIMPLE_BLOCK | BLOCK_GROUP, _) => {
+                    if let Some((track, ticks, key)) = film.block(source, &head, data).await? {
+                        let time = film.shown(self.base.saturating_add(i64::from(ticks)));
+                        return Ok(Some(Told { track, time, key }));
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.pos = self.end;
+        Ok(None)
     }
 }
 

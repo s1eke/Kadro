@@ -3,7 +3,7 @@ import { setLocale } from "nsh/i18n";
 import { afterEach, describe, expect, test } from "nsh/test";
 import { titleOf } from "../src/player/queue";
 import { isAddress, nameAt, plainAddress, serverAt, splitLogin, tidyAddress } from "../src/store/address";
-import { bytes, clock, labelOf, pace, span, speed, timecode } from "../src/store/format";
+import { bytes, clock, labelOf, pace, roughly, span, speed, timecode } from "../src/store/format";
 import { markOf } from "../src/store/library";
 import { folderName, pathsOf } from "../src/store/open";
 import { codeOf, ofGuest, ofServer } from "../src/store/words";
@@ -174,6 +174,7 @@ describe("lengths and labels", () => {
     expect([0, 52, 60, 1380, 3600, 4320].map(span)).toEqual(["1 s", "52 s", "1 min", "23 min", "1 h", "1 h 12 min"]);
     // As the clock beside it counts.
     expect([32.7, 59.9].map((length) => [span(length), clock(length)])).toEqual([["32 s", "0:32"], ["59 s", "0:59"]]);
+    expect([3.2, 41, 52, 90].map(roughly)).toEqual(["10 s", "50 s", "1 min", "2 min"]);
     expect(labelOf("Sintel", "14 min")).toBe("Sintel, 14 min");
     expect(labelOf("Sintel", null)).toBe("Sintel");
   });

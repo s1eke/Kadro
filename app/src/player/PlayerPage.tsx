@@ -4,6 +4,7 @@ import {
   cleanup,
   computed,
   effect,
+  type JSX,
   keymap,
   MediaSession,
   openUrl,
@@ -19,7 +20,7 @@ import { NavPage } from "nsh/base";
 import { t } from "nsh/i18n";
 import { AppSettings } from "nsh/mobile";
 import { root, roomy, touch } from "../nav";
-import { clock, pace, speed } from "../store/format";
+import { clock, pace, roughly, speed } from "../store/format";
 import { serverAsk } from "../store/asks";
 import { readAddress, serverAt } from "../store/address";
 import { keyOf, markOf, serverOf, stillOf } from "../store/library";
@@ -34,7 +35,7 @@ import { Leader, Still } from "../ui/film";
 import { Icon } from "../ui/icon";
 import { ContextMenu } from "../ui/menu";
 import { Failed } from "../ui/state";
-import { say } from "../ui/toast";
+import { overControls, say } from "../ui/toast";
 import { BOTTOM, fade, LowerBand, type PlayerParts, ThumbControls, TOP, UpperBand } from "./Controls";
 import { CueLayer } from "./Cues";
 import { createCommands, inPlayer } from "./commands";
@@ -71,10 +72,10 @@ export function PlayerPage() {
   });
   useMediaKeys(session);
 
-  // Where it goes on, and the way back to the start: as long as it is this film.
+  // Where it goes on, and the way back to the start: once it does, and as long as it is this film.
   effect(() => {
     const from = session.resumed();
-    if (from === null) return;
+    if (from === null || !session.rolling()) return;
     let takeBack: (() => void) | undefined;
     queueMicrotask(() => {
       takeBack = say(t("player.resumed", { time: clock(from, session.duration()) }), {
@@ -94,13 +95,18 @@ export function PlayerPage() {
   const title = () => session.opened()?.media.title ?? session.item()?.title ?? "";
   const picture = computed(() => fitted(session.size() ?? { width: 16, height: 9 }, windowSize(), stage.filling()));
   const room = () => ({ left: 0, top: 0, ...windowSize() });
-  /** How high the card is that says why there is no picture. */
+  /** How high the card over the controls is, while there is one. */
   const card = signal(0);
+  effect(() => {
+    // Without one it is the time that is pointed at on the seek bar.
+    const high = card() > 0 ? 24 + card() + 8 : touch ? 16 : 40;
+    queueMicrotask(() => overControls.set(BOTTOM + high));
+  });
   /** What of the edges the controls cover, or that card above them. */
   const covered = () => {
     const { top, bottom } = touch ? safeArea() : { top: 0, bottom: 0 };
     const shown = stage.shown() ? { above: TOP + top + 8, below: BOTTOM + bottom + 12 } : { above: 0, below: bottom };
-    return unseen(session) ? { ...shown, below: above() + card() + 12 } : shown;
+    return card() > 0 ? { ...shown, below: above() + card() + 12 } : shown;
   };
 
   async function dropped(given: Dropped) {
@@ -152,10 +158,8 @@ export function PlayerPage() {
         <If when={stage.facts()}>
           <FilmFacts {...parts} />
         </If>
-        <Centre {...parts} />
-        <If when={unseen(session)}>
-          {(format) => <Unseen {...parts} format={format()} onHeight={card.set} />}
-        </If>
+        <Centre {...parts} onCard={card.set} />
+        <If when={unseen(session)}>{(format) => <Unseen {...parts} format={format()} onCard={card.set} />}</If>
         <If when={touch && !session.failure() && session.countdown() === null}>
           <ThumbControls {...parts} />
         </If>
@@ -172,6 +176,24 @@ export function PlayerPage() {
 
 /** Where a card over the controls stands. */
 const above = () => BOTTOM + safeArea().bottom + 24;
+
+/** What tells its height: subtitles and notices stand above it. */
+type OnCard = (height: number) => void;
+
+/** Something over the controls, for as long as it is needed. */
+function Card(props: { onCard: OnCard; children: JSX.Element }) {
+  const { onCard } = props;
+  cleanup(() => queueMicrotask(() => onCard(0)));
+  return (
+    <View
+      class="pointer-events-box-none absolute inset-x-0 items-center gap-3 px-6"
+      style={{ bottom: above() }}
+      onLayout={({ bounds }) => onCard(bounds.size.height)}
+    >
+      {props.children}
+    </View>
+  );
+}
 
 /** The decoders for pictures that Windows may come without, by their numbers in Microsoft's store. */
 const EXTENSIONS: Record<string, string> = {
@@ -244,8 +266,8 @@ function Picture(props: { session: Session }) {
 const interval = (duration: number) => Math.round(Math.min(250, Math.max(50, duration)));
 
 /** What holds playback up, what follows it, or why there is none. */
-function Centre(props: PlayerParts) {
-  const { session } = props;
+function Centre(props: PlayerParts & { onCard: OnCard }) {
+  const { session, commands } = props;
   const slow = signal(false);
   effect(() => {
     const waiting = session.waiting();
@@ -253,6 +275,11 @@ function Centre(props: PlayerParts) {
     return () => clearTimeout(timer);
   });
   const net = () => session.net();
+  /** The seconds it still takes, where that is worth a word. */
+  const wait = () => {
+    const seconds = net()?.wait ?? 0;
+    return seconds > 3 ? seconds : null;
+  };
   /** The server it is on, whose login may be what is wrong. */
   const server = () => {
     const item = session.item();
@@ -271,6 +298,14 @@ function Centre(props: PlayerParts) {
     if (formats.length === 0) return undefined;
     return lines(t("error.undecoded", { format: formats.join(" + ") }), remedy(session));
   };
+  const Coming = () => (
+    <Text class="pointer-events-none rounded-control bg-band px-2.5 py-1 text-center text-label text-foreground">
+      {lines(
+        net()?.trouble ? t("player.mending") : t("player.coming", { speed: pace(net()?.speed ?? 0) }),
+        wait() !== null ? t("player.fromStart", { time: roughly(wait()!) }) : "",
+      )}
+    </Text>
+  );
   return (
     <>
       <If when={slow() && session.rolling()}>
@@ -279,18 +314,23 @@ function Centre(props: PlayerParts) {
             <Busy class="size-10" />
           </View>
         </View>
+        <If when={net()}>
+          <View class="pointer-events-none absolute inset-x-0 top-1/2 mt-12 items-center px-6">
+            <Coming />
+          </View>
+        </If>
       </If>
-      <If when={slow() && net()}>
-        <View
-          class={`pointer-events-none absolute inset-x-0 items-center ${session.rolling() ? "top-1/2 mt-12" : ""}`}
-          style={{ bottom: session.rolling() ? undefined : above() }}
-        >
-          <Text class="rounded-control bg-band px-2.5 py-1 text-label text-foreground">
-            {net()?.trouble ? t("player.mending") : t("player.coming", { speed: pace(net()?.speed ?? 0) })}
-          </Text>
-        </View>
+      <If when={slow() && !session.rolling() && net()}>
+        <Card onCard={props.onCard}>
+          <Coming />
+          <If when={wait() !== null && session.resumed() !== null}>
+            <Button icon="rotate-ccw" text={t("action.restart")} onPress={commands.run.restart} />
+          </If>
+        </Card>
       </If>
-      <If when={session.countdown()}>{(left) => <Countdown {...props} left={left()} />}</If>
+      <If when={session.countdown()}>
+        {(left) => <Countdown {...props} left={left()} onCard={props.onCard} />}
+      </If>
       <If when={session.failure()}>
         {(code) => (
           <View class="absolute inset-0 justify-center bg-background">
@@ -342,12 +382,12 @@ function Centre(props: PlayerParts) {
 }
 
 /** Three, two, one: the leader before the next film. */
-function Countdown(props: PlayerParts & { left: number }) {
+function Countdown(props: PlayerParts & { left: number; onCard: OnCard }) {
   const { session } = props;
   return (
     <View class="absolute inset-0">
       <Leader mark={String(props.left)} sweeping class="absolute inset-0" />
-      <View class="absolute inset-x-0 items-center gap-3 px-6" style={{ bottom: above() }}>
+      <Card onCard={props.onCard}>
         <View class="max-w-full items-center gap-3 rounded-panel bg-film-frame px-5 py-3">
           <Text class="line-clamp-1 text-body text-foreground">
             {t("player.upNext", { title: following()?.title ?? "" })}
@@ -357,21 +397,20 @@ function Countdown(props: PlayerParts & { left: number }) {
             <Button text={t("player.stay")} onPress={session.stay} />
           </View>
         </View>
-      </View>
+      </Card>
     </View>
   );
 }
 
 /** Why there is nothing to see of a film that plays. */
-function Unseen(props: PlayerParts & { format: string; onHeight: (height: number) => void }) {
+function Unseen(props: PlayerParts & { format: string; onCard: OnCard }) {
   const { session } = props;
   return (
-    <View class="pointer-events-box-none absolute inset-x-0 items-center px-6" style={{ bottom: above() }}>
+    <Card onCard={props.onCard}>
       <View
         testID="unseen"
         accessibilityLiveRegion="polite"
         class="max-w-full items-center gap-3 rounded-panel bg-film-frame px-5 py-3"
-        onLayout={(event) => props.onHeight(event.bounds.size.height)}
       >
         <View class="max-w-96 items-center gap-1">
           <Text class="text-center text-body text-foreground">{t("player.unseen", { format: props.format })}</Text>
@@ -386,7 +425,7 @@ function Unseen(props: PlayerParts & { format: string; onHeight: (height: number
           </If>
         </View>
       </View>
-    </View>
+    </Card>
   );
 }
 

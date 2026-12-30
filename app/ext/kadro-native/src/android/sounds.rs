@@ -8,7 +8,11 @@ use nsh::{jni::JNIEnv, with_env};
 use nsh_core::prelude::*;
 
 use super::{Jni, class, context, facts::front, list};
-use crate::{facts::name_of, sounds::Told};
+use crate::{
+    facts::name_of,
+    player::{arrived, awaits},
+    sounds::Told,
+};
 
 /// Where what a film said of its sounds is kept.
 pub type OnceSounds = OnceLock<Vec<Told>>;
@@ -40,8 +44,8 @@ fn read(address: &str) -> Option<Vec<Told>> {
 }
 
 /// The sounds of the film at `address`, which are read once, and the one that
-/// the player that shows `src` plays.
-pub async fn of(address: Option<String>, src: String, kept: &OnceSounds) -> Vec<Told> {
+/// the player that shows `src` plays, which has the number `id`.
+pub async fn of(id: u32, address: Option<String>, src: String, kept: &OnceSounds) -> Vec<Told> {
     let mut sounds = match (kept.get(), address) {
         (Some(sounds), _) => sounds.clone(),
         (None, None) => return Vec::new(),
@@ -50,7 +54,8 @@ pub async fn of(address: Option<String>, src: String, kept: &OnceSounds) -> Vec<
             kept.get_or_init(|| read.unwrap_or_default()).clone()
         }
     };
-    if let Some(sound) = playing(src).await.and_then(|number| sounds.get_mut(number)) {
+    arrived(id).await;
+    if let Some(sound) = playing(id, src).await.and_then(|number| sounds.get_mut(number)) {
         sound.on = true;
     }
     sounds
@@ -58,13 +63,17 @@ pub async fn of(address: Option<String>, src: String, kept: &OnceSounds) -> Vec<
 
 /// The one of them that the player that shows `src` plays, when they were
 /// read: of a film with a single sound they are not.
-pub async fn heard(src: String, kept: &OnceSounds) -> Option<Told> {
+pub async fn heard(id: u32, src: String, kept: &OnceSounds) -> Option<Told> {
     let sounds = kept.get().filter(|sounds| !sounds.is_empty())?;
-    sounds.get(playing(src).await?).cloned()
+    sounds.get(playing(id, src).await?).cloned()
 }
 
-/// The number of the sound that the player that shows `src` plays.
-pub async fn playing(src: String) -> Option<usize> {
+/// The number of the sound that the player that shows `src` plays. It is not known while
+/// that is on its way to a place that is not here.
+pub async fn playing(id: u32, src: String) -> Option<usize> {
+    if awaits(id) {
+        return None;
+    }
     run_on_main_thread(move || ask(&src)).await.ok().flatten()
 }
 

@@ -3,7 +3,8 @@
 # With --desktop, films play in it too: the system's windows and its player are
 # real then, though nobody sees them.
 # Two servers with the sample films run meanwhile, one of them shares them over
-# NFS as well, and one has a long film with nothing in it.
+# NFS as well. Two others have films with nothing in them: one of these is slow,
+# and sends them from their beginning only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build --quiet --manifest-path ../Cargo.toml -p kadro-origin
@@ -12,9 +13,11 @@ origin="${CARGO_TARGET_DIR:-../target}/debug/kadro-origin"
 "$origin" --listen 127.0.0.1:18392 --login digest tests/films & locked=$!
 empty=$(mktemp -d)
 truncate -s 4G "$empty/Long.mp4"
+truncate -s 60M "$empty/Short.mp4"
 "$origin" --listen 127.0.0.1:18393 "$empty" & long=$!
+"$origin" --listen 127.0.0.1:18395 --no-ranges --total 1M "$empty" & slow=$!
 stop() {
-  kill $free $locked $long 2>/dev/null || true
+  kill $free $locked $long $slow 2>/dev/null || true
   rm -r "$empty" ${home:+"$home"}
 }
 trap stop EXIT

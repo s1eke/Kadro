@@ -344,6 +344,7 @@ command:
   usualSpeed: Zurück zu 1×
 
 player:
+  allOfIt: Dieser Server sendet die Datei nur von Anfang an. Beim Abspielen wird sie ganz heruntergeladen.
   brokeOff: Wiedergabe unterbrochen
   captured: Bild gespeichert
   chooseFile: Datei wählen …
@@ -351,10 +352,12 @@ player:
   earlier: "%{seconds} s früher"
   fill: Bildschirm füllen
   forced: Nur Schrift im Bild und Fremdsprachiges
+  fromStart: "Dieser Server sendet die Datei nur von Anfang an. Es dauert noch etwa %{time}"
   inTime: Synchron
   inside: Im Video
   later: "%{seconds} s später"
   light: "Helligkeit %{percent} %"
+  live: Diese Quelle lässt sich nur von Anfang an abspielen.
   loop: Abschnitt wiederholen
   loopFrom: "Schleife ab %{time}"
   looping: "Schleife %{start} – %{end}"
@@ -363,6 +366,8 @@ player:
   noSubtitles: Keine
   noText: In dieser Datei steht kein Text.
   notSubtitles: Das ist keine Untertiteldatei.
+  notThere: "Dieser Server sendet die Datei nur von Anfang an. In etwa %{time} ist diese Stelle da."
+  notYet: "Dieser Server sendet die Datei nur von Anfang an. In etwa %{time} lassen sich Tempo und Tonspur ändern."
   pause: Anhalten
   pin: Im Vordergrund halten
   pinByHand: Dieser Desktop erlaubt das Apps nicht. Klick mit der rechten Maustaste auf die Titelleiste und wähl es im Fenstermenü.

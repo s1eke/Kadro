@@ -1,29 +1,76 @@
 // What the page is told of a film, by a player that the test plays.
-import { expect, open, test } from "nsh/test";
+import { type App, expect, open, type OpenOptions, test } from "nsh/test";
+
+async function plays(film: string, options: OpenOptions = { platform: "ios" }) {
+  const app = await open("./parts/session.tsx", { network: "live", ...options });
+  await app.press(`role:button[${film}]`);
+  await app.waitFor("text:loaded", { timeout: 10_000 });
+  return app;
+}
+const told = async (app: App) => {
+  await app.press("label:Where is it?");
+  return Number(app.texts("id:told")[0]);
+};
+/** Whether a notice begins like that. */
+const says = (app: App, text: string) => app.waitUntil(() => app.texts().some((all) => all.startsWith(text)));
 
 test("what goes by while a film waits for data is not played", async () => {
-  const app = await open("./parts/session.tsx", { platform: "ios", network: "live" });
-  await app.waitFor("text:loaded", { timeout: 10_000 });
-  const told = () => Number(app.texts("id:told")[0]);
+  const app = await plays("A long film");
   await app.press("label:It plays at ten seconds");
-  await app.press("label:Where is it?");
-  const before = told();
+  const before = await told(app);
   expect(before).toBeGreaterThanOrEqual(10);
   await app.press("label:It waits for data");
   await app.wait(1500);
   await app.press("label:It goes on");
-  expect(told()).toBeLessThan(before + 0.3);
+  expect(Number(app.texts("id:told")[0])).toBeLessThan(before + 0.3);
   await app.wait(500);
-  await app.press("label:Where is it?");
-  expect(told()).toBeGreaterThan(10.4);
-  expect(told()).toBeLessThan(11.4);
+  const after = await told(app);
+  expect(after).toBeGreaterThan(10.4);
+  expect(after).toBeLessThan(11.4);
+});
+
+test("a film sent elsewhere before it begins shows what it plays there", async () => {
+  const app = await plays("A long film");
+  const picture = () => app.texts("id:picture")[0];
+  const again = async () => {
+    await app.press("label:Leave it");
+    await app.press("role:button[A long film]");
+    await app.waitFor("text:loaded", { timeout: 10_000 });
+    expect(app.texts("id:resumed")).toEqual(["4000"]);
+    expect(Math.round(await told(app))).toBe(4000);
+    expect(picture()).toBe("none yet");
+  };
+  await app.press("label:It plays far on");
+  expect(picture()).toBe("its own");
+  expect(app.texts("id:resumed")).toEqual(["no"]);
+  await again();
+  await app.press("label:From the start");
+  expect(app.texts("id:resumed")).toEqual(["no"]);
+  expect(picture()).toBe("none yet");
+  await app.press("label:It plays at one second");
+  expect(picture()).toBe("its own");
+  await app.press("label:Far on");
+  await app.press("label:It plays far on");
+  // Paused, it says nothing.
+  await again();
+  await app.press("label:Play or pause");
+  expect(picture()).toBe("none yet");
+  await app.press("label:Nearer");
+  expect(picture()).toBe("its own");
+  expect(await told(app)).toBe(2000);
+});
+
+test("a film its player gives up on is one that cannot be played", async () => {
+  const app = await plays("A long film");
+  await app.press("label:It gives up");
+  await app.waitUntil(() => app.texts("id:state")[0] === "unplayable");
 });
 
 test("a film that breaks off is not over", async () => {
-  const app = await open("./parts/session.tsx", { platform: "ios", network: "live" });
-  await app.waitFor("text:loaded", { timeout: 10_000 });
+  const app = await plays("A long film");
   const state = () => app.texts("id:state")[0];
   await app.press("label:It plays at ten seconds");
+  // For the tests that follow as well.
   await app.press("label:Its server loses it");
   await app.press("label:Far on");
   await app.wait(1000);
@@ -31,6 +78,45 @@ test("a film that breaks off is not over", async () => {
   // What Android's player says once it has played what it had.
   await app.press("label:It ends");
   expect(state()).toBe("notFound");
-  await app.press("label:Where is it?");
-  expect(Number(app.texts("id:told")[0])).toBeGreaterThan(3990);
+  expect(await told(app)).toBeGreaterThan(3990);
+});
+
+const FROM_ITS_BEGINNING = "This server can only send the file from its beginning.";
+
+test("a film that comes in order goes nowhere it is not soon", async () => {
+  const app = await plays("One that comes in order", { platform: "linux" });
+  await app.press("label:It plays at ten seconds");
+  const [opened] = app.texts("id:opened");
+  await app.press("label:Far on");
+  await says(app, `${FROM_ITS_BEGINNING} That part will be here in about`);
+  expect(await told(app)).toBeLessThan(15);
+  // Another speed is a jump on the spot there.
+  await app.press("label:Twice as fast");
+  await says(app, `${FROM_ITS_BEGINNING} Speed and audio can be changed in about`);
+  expect(app.texts("id:speed")).toEqual(["1"]);
+  expect(app.texts("id:opened")).toEqual([opened]);
+  // Its beginning is always there.
+  await app.press("label:From the start");
+  await app.waitUntil(() => app.texts("id:opened")[0] !== opened);
+  await app.waitFor("text:loaded", { timeout: 10_000 });
+  expect(await told(app)).toBeLessThan(1);
+  expect(app.texts("id:state")).toEqual(["going on"]);
+});
+
+test("a film there is no room for plays from its beginning on, and that is all", async () => {
+  const app = await plays("One there is no room for", { platform: "linux" });
+  await app.press("label:It plays at ten seconds");
+  await app.press("label:Far on");
+  await says(app, "This source can only be played from its beginning on.");
+  expect(await told(app)).toBeLessThan(15);
+  // What a player says when it cannot ask for the rest again.
+  await app.press("label:It ends");
+  expect(app.texts("id:state")).toEqual(["unreachable"]);
+});
+
+test("who pays for data hears that a film is fetched as a whole", async () => {
+  const app = await open("./parts/session.tsx", { platform: "android", network: "live" });
+  await app.setNetworkState({ kind: "cellular", expensive: true });
+  await app.press("role:button[One that comes in order]");
+  await says(app, "This server can only send the file from its beginning, so all of it is downloaded");
 });

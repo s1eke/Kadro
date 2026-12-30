@@ -29,6 +29,7 @@ use tokio::{net::TcpListener, task::JoinHandle};
 
 use crate::{
     Error,
+    remux::front::{Front, Stretch},
     session::{Role, Session},
     source::{FileInfo, RemoteFile},
 };
@@ -60,6 +61,8 @@ struct Shared {
 #[derive(Clone)]
 enum Stream {
     Seekable(Session, HeaderValue),
+    /// With an index in front.
+    Listed(Session, HeaderValue, Arc<Front>),
     /// Handed on as it comes, from the start.
     Sequential(Arc<dyn RemoteFile>, HeaderValue),
 }
@@ -106,6 +109,16 @@ impl Server {
     pub fn serve(&self, session: Session, name: &str) -> Address {
         let kind = content_type(name, session.info());
         self.add(Stream::Seekable(session, kind), name)
+    }
+
+    /// Puts an index in front of what is at an address. Whoever reads from there already
+    /// gets the rest as it was.
+    pub fn list(&self, address: &Address, front: Front) {
+        if let Some(stream) = self.shared.streams.lock().unwrap().get_mut(&address.token)
+            && let Stream::Seekable(session, kind) = stream
+        {
+            *stream = Stream::Listed(session.clone(), kind.clone(), Arc::new(front));
+        }
     }
 
     /// Gives a file an address that can only be read from the start.
@@ -218,6 +231,9 @@ fn respond(shared: &Shared, request: &Request<Incoming>) -> impl Future<Output =
         let head = method == Method::HEAD;
         match stream {
             Stream::Seekable(session, kind) => part(&session, kind, range.as_ref(), role, head),
+            Stream::Listed(session, kind, front) => {
+                listed(&session, kind, &front, range.as_ref(), role, head).await
+            }
             Stream::Sequential(file, kind) => whole(file, kind, head).await,
         }
     }
@@ -240,28 +256,69 @@ fn part(
     let (code, range) = match range.map(|range| parse_range(range.as_bytes(), size)) {
         None | Some(Asked::All) => (StatusCode::OK, 0..size),
         Some(Asked::Part(range)) => (StatusCode::PARTIAL_CONTENT, range),
-        Some(Asked::Beyond) => {
-            let mut response = status(StatusCode::RANGE_NOT_SATISFIABLE);
-            let headers = response.headers_mut();
-            headers.insert(header::CONTENT_RANGE, value(&format!("bytes */{size}")));
-            return response;
+        Some(Asked::Beyond) => return beyond(size),
+    };
+    let stretch = Stretch { head: Bytes::new(), film: range.clone() };
+    let body = if head { Either::Left(Empty::new()) } else { bytes_of(session, stretch, role) };
+    given(code, kind, range, size, body)
+}
+
+/// Answers with what there is at an address of a film with an index in front. How much that is
+/// depends on the moment it stands for.
+async fn listed(
+    session: &Session,
+    kind: HeaderValue,
+    front: &Front,
+    range: Option<&HeaderValue>,
+    role: Role,
+    head: bool,
+) -> Response<Body> {
+    let most = front.size();
+    let (code, asked) = match range.map(|range| parse_range(range.as_bytes(), most)) {
+        None | Some(Asked::All) => (StatusCode::OK, 0..most),
+        Some(Asked::Part(range)) => (StatusCode::PARTIAL_CONTENT, range),
+        Some(Asked::Beyond) => return beyond(most),
+    };
+    let mut stretch = match front.from(asked.start, role).await {
+        Ok(Some(stretch)) => stretch,
+        Ok(None) => return beyond(asked.start),
+        Err(error) => {
+            log::debug!("a moment was not found: {error}");
+            return status(StatusCode::BAD_GATEWAY);
         }
     };
-    let body = if head {
-        Either::Left(Empty::new())
-    } else {
-        let reader = session.read(range.clone(), role);
-        let data = stream::unfold(Some(reader), |reader| async move {
-            let mut reader = reader?;
-            match reader.next().await {
-                Ok(Some(data)) => Some((Ok(Frame::data(data)), Some(reader))),
-                Ok(None) => None,
-                // The connection breaks, which a player takes for what it is.
-                Err(error) => Some((Err(io::Error::other(error)), None)),
-            }
-        });
-        Either::Right(StreamBody::new(data.boxed()))
-    };
+    let size = asked.start + stretch.size();
+    stretch.cut(asked.end - asked.start);
+    let range = asked.start..asked.start + stretch.size();
+    let body = if head { Either::Left(Empty::new()) } else { bytes_of(session, stretch, role) };
+    given(code, kind, range, size, body)
+}
+
+fn bytes_of(session: &Session, stretch: Stretch, role: Role) -> Body {
+    let Stretch { head, film } = stretch;
+    let head = (!head.is_empty()).then(|| Ok(Frame::data(head)));
+    let reader = session.read(film, role);
+    let film = stream::unfold(Some(reader), |reader| async move {
+        let mut reader = reader?;
+        match reader.next().await {
+            Ok(Some(data)) => Some((Ok(Frame::data(data)), Some(reader))),
+            Ok(None) => None,
+            // The connection breaks, which a player takes for what it is.
+            Err(error) => Some((Err(io::Error::other(error)), None)),
+        }
+    });
+    Either::Right(StreamBody::new(stream::iter(head).chain(film).boxed()))
+}
+
+/// Tells that something of `size` bytes ends before the place asked for.
+fn beyond(size: u64) -> Response<Body> {
+    let mut response = status(StatusCode::RANGE_NOT_SATISFIABLE);
+    response.headers_mut().insert(header::CONTENT_RANGE, value(&format!("bytes */{size}")));
+    response
+}
+
+/// Gives the bytes in `range` of something that has `size` of them.
+fn given(code: StatusCode, kind: HeaderValue, range: Range<u64>, size: u64, body: Body) -> Response<Body> {
     let mut response = Response::new(body);
     *response.status_mut() = code;
     let headers = response.headers_mut();

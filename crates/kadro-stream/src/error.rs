@@ -42,6 +42,8 @@ pub enum Error {
     NotMedia,
     /// The file is not the one that was opened: it was replaced meanwhile.
     Changed,
+    /// The disk does not take what has to be kept of the file.
+    Storage,
     /// The stream was closed.
     Closed,
 }
@@ -63,6 +65,7 @@ impl Error {
             | Error::NotFound
             | Error::NotMedia
             | Error::Changed
+            | Error::Storage
             | Error::Closed => false,
         }
     }
@@ -85,6 +88,7 @@ impl Error {
             Error::Timeout => "timeout",
             Error::NotMedia => "notMedia",
             Error::Changed => "changed",
+            Error::Storage => "storage",
             Error::Closed => "closed",
         }
     }
@@ -119,6 +123,7 @@ impl fmt::Display for Error {
             Error::Timeout => f.write_str("the server stopped answering"),
             Error::NotMedia => f.write_str("the server sent something else than a video"),
             Error::Changed => f.write_str("the file changed on the server"),
+            Error::Storage => f.write_str("the disk does not take the file"),
             Error::Closed => f.write_str("the stream was closed"),
         }
     }

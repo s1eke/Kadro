@@ -4,14 +4,21 @@ import { fromAddress, queue } from "../../src/player/queue";
 import { createSession } from "../../src/player/session";
 import { start, started } from "../../src/store/library";
 import { Button } from "../../src/ui/button";
+import { Notices } from "../../src/ui/toast";
 
-const FILM = "http://127.0.0.1:18393/Long.mp4";
 const LENGTH = 5400;
+/** By their servers: the second one sends them from their beginning only, a megabyte a second. */
+const FILMS = {
+  "A long film": "http://127.0.0.1:18393/Long.mp4",
+  "One that comes in order": "http://127.0.0.1:18395/Short.mp4",
+  "One there is no room for": "http://127.0.0.1:18395/Long.mp4",
+};
+const film = signal<string | null>(null);
 
 void start();
 
-function Film() {
-  queue.set([fromAddress(FILM)]);
+function Film(props: { address: string }) {
+  queue.set([fromAddress(props.address)]);
   const session = createSession(() => true);
   const told = signal("");
   const at = (time: number) => session.onProgress({ currentTime: time, duration: LENGTH });
@@ -23,7 +30,9 @@ function Film() {
   return (
     <View class="flex-1 gap-2 p-4">
       <Text>{session.loaded() ? "loaded" : "opening"}</Text>
+      <Button label="It plays at one second" onPress={() => at(1)} />
       <Button label="It plays at ten seconds" onPress={() => at(10)} />
+      <Button label="It plays far on" onPress={() => at(4000)} />
       <Button label="It waits for data" onPress={() => session.onBuffer(true)} />
       <Button
         label="It goes on"
@@ -33,13 +42,36 @@ function Film() {
         }}
       />
       <Button label="Where is it?" onPress={say} />
-      <Button label="Its server loses it" onPress={() => void fetch(FILM, { method: "DELETE" })} />
+      <Button label="Its server loses it" onPress={() => void fetch(props.address, { method: "DELETE" })} />
       <Button label="Far on" onPress={() => session.seek(4000)} />
+      <Button label="From the start" onPress={session.restart} />
+      <Button label="Nearer" onPress={() => session.seek(2000)} />
+      <Button label="Play or pause" onPress={session.toggle} />
+      <Button label="Twice as fast" onPress={() => session.setRate(2)} />
       <Button label="It ends" onPress={session.onEnd} />
+      <Button label="It gives up" onPress={() => void session.onError({ message: "no decoder" })} />
+      <Button label="Leave it" onPress={() => film.set(null)} />
       <Text testID="told">{told()}</Text>
       <Text testID="state">{session.failure() ?? (session.ended() ? "ended" : "going on")}</Text>
+      <Text testID="picture">{session.rolling() ? "its own" : "none yet"}</Text>
+      <Text testID="resumed">{session.resumed()?.toFixed(0) ?? "no"}</Text>
+      <Text testID="speed">{session.speed()}</Text>
+      <Text testID="opened">{session.opened()?.id ?? ""}</Text>
     </View>
   );
 }
 
-mount(() => <If when={started()}>{() => <Film />}</If>);
+mount(() => (
+  <View class="flex-1">
+    <If when={started() && film()} else={
+      <View class="gap-2 p-4">
+        <Each of={Object.entries(FILMS)}>
+          {(entry) => <Button text={entry()[0]} onPress={() => film.set(entry()[1])} />}
+        </Each>
+      </View>
+    }>
+      {(address) => <Film address={address()} />}
+    </If>
+    <Notices />
+  </View>
+));

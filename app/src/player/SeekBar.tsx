@@ -183,12 +183,19 @@ function Preview(props: { session: Session; time: number; slack: number; x: numb
     const step = Math.max(0.5, session.duration() / Math.max(200, props.room / 3));
     return Math.min(Math.round(props.time / step) * step, Math.max(0, session.duration() - 0.5));
   });
-  const able = () => !!session.opened()?.stills;
+  /** From some servers a moment comes only after all before it: this one has, or will in a second. */
+  const here = computed(() => {
+    const now = session.opened();
+    // It is looked at again as more comes in.
+    if (!session.net() || !now?.cached) return true;
+    return (Player.comes(now.id, session.landing(moment(), props.slack)) ?? 0) <= 1;
+  });
+  const able = () => !!session.opened()?.stills && here();
 
   effect(() => {
     const now = session.opened();
     const time = moment();
-    if (!now?.stills) return;
+    if (!now?.stills || !here()) return;
     untracked(() => {
       // While the video itself waits for the network, it goes first.
       if (now.remote && session.waiting()) return;

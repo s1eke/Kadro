@@ -1,6 +1,6 @@
 import { cleanup, Overlay, safeArea, signal, Text } from "nsh";
 import { Toast, type ToastEntry, ToastManager, ToastStack } from "nsh/base";
-import { layout, touch } from "../nav";
+import { layout } from "../nav";
 import { playerShown } from "../player/queue";
 import { Button } from "./button";
 import { Icon, type IconName } from "./icon";
@@ -20,13 +20,16 @@ const notices = new Map<string, Notice>();
 let next = 0;
 
 function sync() {
-  const entries = manager.visible(3);
-  shown.set(entries);
-  for (const id of notices.keys()) if (manager.get(id) === null) notices.delete(id);
+  shown.set(manager.visible(3));
+  const here = new Set(manager.entries().map((entry) => entry.id));
+  for (const id of notices.keys()) if (!here.has(id)) notices.delete(id);
 }
 
 /** Says something for a while, at the lower edge. What it gives takes that back. */
 export function say(text: string, more?: Omit<Notice, "text">) {
+  // A key that is held says the same thing again and again.
+  const same = manager.visible(3).find(({ id, status }) => status !== "ending" && notices.get(id)?.text === text);
+  if (same) return () => dismiss(same.id);
   const id = `notice-${++next}`;
   notices.set(id, { text, ...more });
   manager.push(id, null, { timeout: more?.action || more?.bad ? 7000 : 3500 });
@@ -39,8 +42,11 @@ function dismiss(id: string) {
   sync();
 }
 
-/** What stands at the lower edge: the player's controls, or the tabs. */
-const clear = () => (playerShown() ? (touch ? 120 : 104) : layout() === "narrow" ? 72 : 24);
+/** How high the things at the lower edge of the player are. It says so itself. */
+export const overControls = signal(0);
+
+/** What stands at the lower edge: the player's things, or the tabs. */
+const clear = () => (playerShown() ? overControls() : layout() === "narrow" ? 72 : 24);
 
 /** Shows what `say` says. The shell has one. */
 export function Notices() {

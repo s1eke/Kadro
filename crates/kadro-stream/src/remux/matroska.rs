@@ -4,6 +4,7 @@ const EBML: u32 = 0x1a45_dfa3;
 const SEGMENT: u32 = 0x1853_8067;
 const SEEK_HEAD: u32 = 0x114d_9b74;
 const INFO: u32 = 0x1549_a966;
+const DURATION: u32 = 0x4489;
 const TRACKS: u32 = 0x1654_ae6b;
 const TRACK: u32 = 0xae;
 const CUES: u32 = 0x1c53_bb6b;
@@ -93,7 +94,7 @@ pub fn block(made: &mut Vec<u8>, track: u8, after: i16, flags: u8, write: impl F
 
 /// Where a player finds the film from a moment on.
 pub struct Entry {
-    /// In milliseconds.
+    /// In ticks. One is a millisecond, unless the film has its own.
     pub time: u64,
     /// Behind the header.
     pub pos: u64,
@@ -118,7 +119,7 @@ fn info(duration: f64) -> Vec<u8> {
     let parts = [
         // A tick is a millisecond.
         number(0x2a_d7b1, 1_000_000),
-        float(0x4489, duration * 1000.0),
+        self::duration(duration * 1000.0),
         text(0x4d80, "Kadro"),
         text(0x5741, "Kadro"),
     ];
@@ -134,14 +135,45 @@ pub fn still(entry: &[u8], block: &[u8]) -> Vec<u8> {
     [ebml(), element(SEGMENT, &[info(1.0), tracks, cluster].concat())].concat()
 }
 
+/// A place, which counts from behind the head of the segment. It takes as many bytes
+/// wherever it is.
+fn place(id: u32, pos: u64) -> Vec<u8> {
+    element(id, &pos.to_be_bytes())
+}
+
+/// Where a player finds each moment of the track with the number `picture`, when what the
+/// places count from is `begins`.
+fn cues(picture: u64, entries: &[Entry], begins: u64) -> Vec<u8> {
+    let points = entries.iter().flat_map(|entry| {
+        let place = [number(0xf7, picture), place(0xf1, begins + entry.pos)].concat();
+        element(0xbb, &[number(0xb3, entry.time), element(0xb7, &place)].concat())
+    });
+    element(CUES, &points.collect::<Vec<_>>())
+}
+
+/// How many ticks a film plays.
+pub fn duration(ticks: f64) -> Vec<u8> {
+    float(DURATION, ticks)
+}
+
+/// What comes before the clusters of a film that are as they were: what it says about itself,
+/// what its `tracks` are, and where to find each moment of the one with the number `picture`.
+/// Nobody knows how much there is to come.
+pub fn front(about: &[u8], tracks: &[u8], picture: u64, entries: &[Entry]) -> Vec<u8> {
+    let (about, tracks) = (element(INFO, about), element(TRACKS, tracks));
+    let begins = about.len() + tracks.len() + cues(picture, entries, 0).len();
+    let mut made = ebml();
+    made.extend(id_of(SEGMENT));
+    made.extend([1, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    made.extend([about, tracks, cues(picture, entries, begins as u64)].concat());
+    made
+}
+
 /// What comes before the clusters, which take up `behind` bytes: how many seconds the
 /// film plays, what its `tracks` are, and where to find each moment.
 pub fn header(duration: f64, tracks: &[Vec<u8>], entries: &[Entry], behind: u64) -> Vec<u8> {
     let (ebml, info, tracks) = (ebml(), info(duration), element(TRACKS, &tracks.concat()));
 
-    // All places count from behind the head of the segment, and each takes as
-    // many bytes wherever it is.
-    let place = |id: u32, pos: u64| element(id, &pos.to_be_bytes());
     // Android's player looks into the cues only if this is there.
     let parts = |parts: [(u32, usize); 3]| {
         let entries = parts.map(|(id, pos)| {
@@ -153,20 +185,14 @@ pub fn header(duration: f64, tracks: &[Vec<u8>], entries: &[Entry], behind: u64)
     let tracks_at = info_at + info.len();
     let cues_at = tracks_at + tracks.len();
     let parts = parts([(INFO, info_at), (TRACKS, tracks_at), (CUES, cues_at)]);
-    let cues = |begins: u64| {
-        let points = entries.iter().flat_map(|entry| {
-            let place = [number(0xf7, 1), place(0xf1, begins + entry.pos)].concat();
-            element(0xbb, &[number(0xb3, entry.time), element(0xb7, &place)].concat())
-        });
-        element(CUES, &points.collect::<Vec<_>>())
-    };
-    let whole = (ebml.len() + HEAD + cues_at + cues(0).len() + LEAST as usize).next_multiple_of(4096);
+    let whole = ebml.len() + HEAD + cues_at + cues(1, entries, 0).len() + LEAST as usize;
+    let whole = whole.next_multiple_of(4096);
     let begins = (whole - ebml.len() - HEAD) as u64;
 
     let mut made = ebml;
     made.extend(id_of(SEGMENT));
     made.extend(long(begins + behind));
-    made.extend([parts, info, tracks, cues(begins)].concat());
+    made.extend([parts, info, tracks, cues(1, entries, begins)].concat());
     made.extend(void((whole - made.len()) as u64));
     made.resize(whole, 0);
     made
