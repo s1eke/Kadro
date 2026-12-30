@@ -2285,7 +2285,7 @@ dependencies = [
  "gstreamer-video",
  "gtk4",
  "kadro-origin",
- "kadro-stream",
+ "kadro-viewer",
  "libc",
  "log",
  "tempfile",
@@ -2311,6 +2311,7 @@ name = "kadro-mf"
 version = "0.1.0"
 dependencies = [
  "kadro-sound",
+ "kadro-viewer",
  "log",
  "percent-encoding",
  "windows",
@@ -2406,6 +2407,15 @@ dependencies = [
  "chardetng",
  "encoding_rs",
  "miniz_oxide",
+]
+
+[[package]]
+name = "kadro-viewer"
+version = "0.1.0"
+dependencies = [
+ "kadro-origin",
+ "kadro-stream",
+ "tokio",
 ]
 
 [[package]]

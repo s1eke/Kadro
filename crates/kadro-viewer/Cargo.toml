@@ -1,0 +1,16 @@
+[package]
+name = "kadro-viewer"
+description = "Watches a film over a bad connection, to measure how a player does with and without Kadro"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kadro-origin = { path = "../kadro-origin" }
+kadro-stream = { path = "../kadro-stream" }
+tokio = { version = "1", features = ["rt-multi-thread"] }

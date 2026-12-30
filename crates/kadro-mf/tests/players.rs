@@ -2,68 +2,36 @@
 //! play by itself, or plays badly.
 #![cfg(windows)]
 
+mod engine;
+
 use std::{
     path::Path,
-    sync::mpsc::{Receiver, Sender, channel},
-    thread,
+    sync::mpsc::Receiver,
     time::{Duration, Instant},
 };
 
 use kadro_mf::{Film, choose_sound, decode_sounds, film, on_card, watch};
 use windows::{
     Win32::{
-        Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
         Media::MediaFoundation::{
-            CLSID_MFMediaEngineClassFactory, IMFMediaEngine, IMFMediaEngineClassFactory, IMFMediaEngineNotify,
-            IMFMediaEngineNotify_Impl, MF_MEDIA_ENGINE_CALLBACK, MF_MEDIA_ENGINE_EVENT,
-            MF_MEDIA_ENGINE_EVENT_CANPLAY, MF_MEDIA_ENGINE_EVENT_ENDED, MF_MEDIA_ENGINE_EVENT_ERROR,
-            MF_MEDIA_ENGINE_EVENT_STREAMRENDERINGERROR,
-            MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
-            MF_SOURCE_READER_ALL_STREAMS, MFAudioFormat_Float, MFCreateAttributes, MFCreateMediaType,
+            IMFMediaEngine, MF_MEDIA_ENGINE_EVENT, MF_MEDIA_ENGINE_EVENT_CANPLAY,
+            MF_MEDIA_ENGINE_EVENT_ENDED, MF_MEDIA_ENGINE_EVENT_ERROR,
+            MF_MEDIA_ENGINE_EVENT_STREAMRENDERINGERROR, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
+            MF_SOURCE_READER_ALL_STREAMS, MFAudioFormat_Float, MFCreateMediaType,
             MFCreateSourceReaderFromURL, MFMediaType_Audio,
         },
-        System::{
-            Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
-            Ole::OleInitialize,
-        },
-        UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW},
+        System::Ole::OleInitialize,
     },
-    core::{BSTR, HSTRING, Result, implement},
+    core::{BSTR, HSTRING, Result},
 };
 
-#[implement(IMFMediaEngineNotify)]
-struct Notify(Sender<MF_MEDIA_ENGINE_EVENT>);
-
-impl IMFMediaEngineNotify_Impl for Notify_Impl {
-    fn EventNotify(&self, event: u32, _: usize, _: u32) -> Result<()> {
-        let _ = self.0.send(MF_MEDIA_ENGINE_EVENT(event as i32));
-        Ok(())
-    }
-}
+use engine::player;
 
 fn address(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/films").join(name);
     format!("file:///{}", path.display()).replace('\\', "/")
 }
 
-fn player() -> (IMFMediaEngine, Receiver<MF_MEDIA_ENGINE_EVENT>) {
-    let (events, heard) = channel();
-    let mut attributes = None;
-    unsafe {
-        MFCreateAttributes(&mut attributes, 2).unwrap();
-        let attributes = attributes.unwrap();
-        let notify = IMFMediaEngineNotify::from(Notify(events));
-        attributes.SetUnknown(&MF_MEDIA_ENGINE_CALLBACK, &notify).unwrap();
-        let format = DXGI_FORMAT_B8G8R8A8_UNORM.0 as u32;
-        attributes.SetUINT32(&MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, format).unwrap();
-        let factory: IMFMediaEngineClassFactory =
-            CoCreateInstance(&CLSID_MFMediaEngineClassFactory, None, CLSCTX_INPROC_SERVER).unwrap();
-        (factory.CreateInstance(0, &attributes).unwrap(), heard)
-    }
-}
-
-/// Waits for an event as the thread of an interface does. It has messages to see to, and
-/// it keeps asking for pictures: until it does, the player's clock stands still.
 fn wait_for(
     player: &IMFMediaEngine,
     heard: &Receiver<MF_MEDIA_ENGINE_EVENT>,
@@ -79,14 +47,7 @@ fn wait_for(
             }
         }
         assert!(Instant::now() < end, "it never came");
-        let mut message = MSG::default();
-        unsafe {
-            let _ = player.OnVideoStreamTick();
-            while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
-                DispatchMessageW(&message);
-            }
-        }
-        thread::sleep(Duration::from_millis(5));
+        engine::turn(player);
     }
 }
 
