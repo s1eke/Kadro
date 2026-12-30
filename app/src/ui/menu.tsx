@@ -156,7 +156,8 @@ export function Menu(props: {
 /** What a secondary click on its content, or a finger held on it, opens. */
 export function ContextMenu(props: {
   entries: () => Entry[];
-  class?: string;
+  /** It lies over all of what it is in, and so does its content. */
+  fill?: boolean;
   disabled?: boolean;
   /** What it is about. It has the keyboard again after a menu that a key opened. */
   of?: () => ViewRef | undefined;
@@ -171,7 +172,7 @@ export function ContextMenu(props: {
       popupClass={menuClass()}
       popupStyle={aboveBar(12)}
       backdropClass="bg-scrim"
-      class={props.class}
+      class={props.fill ? "absolute inset-0" : undefined}
       disabled={props.disabled}
       open={asked()}
       onOpenChange={({ open, reason }) => {
@@ -180,7 +181,7 @@ export function ContextMenu(props: {
       }}
       trigger={
         platform.desktop ? (
-          <View class="grow">
+          <View class={props.fill ? "grow" : ""}>
             <Clicked {...props} onKey={() => asked.set(true)} />
           </View>
         ) : (
@@ -205,7 +206,7 @@ function Clicked(props: Parameters<typeof ContextMenu>[0] & { onKey: () => void 
     open.set(true);
   };
   return (
-    <View class="grow" onContextMenu={props.disabled ? undefined : show}>
+    <View class={props.fill ? "grow" : ""} onContextMenu={props.disabled ? undefined : show}>
       {props.children}
       <If when={at()}>
         {(point) => (

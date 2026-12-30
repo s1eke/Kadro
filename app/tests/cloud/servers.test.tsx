@@ -56,6 +56,16 @@ describe("a server", () => {
     await app.waitFor("id:folder");
   });
 
+  test("shows its films side by side, as one piece of film", async () => {
+    const app = await added(FREE, "Shelf");
+    await app.press("label:Show pictures");
+    await app.press("Lighthouse");
+    await app.waitFor("Lighthouse E10");
+    const [first, second] = ["E01", "E02"].map((mark) => app.layout(`role:button[/${mark}/]`)!);
+    expect(second!.y).toBe(first!.y);
+    expect(second!.x - first!.x).toBe(first!.width);
+  });
+
   test("opens the addresses of its films, and can be added from one that is locked", async () => {
     const app = await start();
     const openAddress = async (address: string) => {

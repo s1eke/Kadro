@@ -134,7 +134,7 @@ export function PlayerPage() {
         onMouseLeave={stage.sleep}
         onFileDrop={({ uris }) => void dropped(uris)}
       >
-        <ContextMenu entries={commands.menu} disabled={touch} class="absolute inset-0">
+        <ContextMenu entries={commands.menu} disabled={touch} fill>
           <Surface {...parts} />
         </ContextMenu>
         <View class="pointer-events-none absolute" style={picture()}>
