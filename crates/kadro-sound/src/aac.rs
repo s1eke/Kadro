@@ -1,79 +1,141 @@
 //! AAC.
 
-use kadro_aac::{Head, Speakers, find, packets, setting};
+mod core;
+mod filter;
+
+use kadro_aac::{Head, Speakers, find, packets};
 use oxideav_core::{ChannelPosition, CodecId, CodecParameters, Decoder};
 
+use self::core::{Core, Failed, Frame};
 use crate::{Coded, Piece, frames, speaker::*, usual, weave};
 
 pub struct Aac {
-    decoder: Box<dyn Decoder>,
+    /// What its file says of it.
+    setup: Vec<u8>,
+    way: Option<Way>,
     /// What the last frame was: samples a second, speakers, and samples in a channel.
     last: Option<(u32, u32, usize)>,
-    /// The number the sound has for its speakers. It may list them instead, with 0 here.
-    setting: u8,
-    /// Whether frames have heads, as in transport streams. The first bytes of one whose
-    /// others are still to come, when it is heard, and what is known of their speakers.
+    /// Whether frames have heads, as in transport streams, and what is known of their
+    /// speakers.
     heads: bool,
-    begun: (Vec<u8>, Option<i64>),
     speakers: Speakers,
+    /// The kind of AAC the last head told of, its rate and its speakers.
+    told: Option<[u8; 3]>,
+    /// The first bytes of a frame whose others are still to come, and when it is heard.
+    begun: (Vec<u8>, Option<i64>),
+}
+
+/// What decodes the frames.
+enum Way {
+    /// For AAC of low complexity, as nearly all of it is.
+    Core(Core),
+    /// For any other.
+    Other(Box<dyn Decoder>),
+}
+
+impl Way {
+    fn new(core: Option<Core>, setup: &[u8]) -> Option<Way> {
+        core.map(Way::Core).or_else(|| Way::other(setup))
+    }
+
+    fn other(setup: &[u8]) -> Option<Way> {
+        let mut wanted = CodecParameters::audio(CodecId::new(oxideav_aac::codec_decoder::CODEC_ID_STR));
+        wanted.extradata = setup.to_vec();
+        wanted.options = wanted.options.set("sample_format", "f32");
+        oxideav_aac::codec_decoder::make_decoder(&wanted).ok().map(Way::Other)
+    }
 }
 
 impl Aac {
     pub fn new(setup: &[u8], heads: bool) -> Option<Aac> {
-        let mut wanted = CodecParameters::audio(CodecId::new(oxideav_aac::codec_decoder::CODEC_ID_STR));
-        wanted.extradata = known(setup.to_vec());
-        wanted.options = wanted.options.set("sample_format", "f32");
-        let decoder = oxideav_aac::codec_decoder::make_decoder(&wanted).ok()?;
+        let setup = known(setup.to_vec());
         Some(Aac {
-            decoder,
+            way: Some(Way::new(Core::by_setup(&setup), &setup)?),
+            setup,
             last: None,
-            setting: setting(setup).unwrap_or(0),
             heads,
-            begun: Default::default(),
             speakers: Speakers::default(),
+            told: None,
+            begun: Default::default(),
         })
     }
 
-    /// Decodes a frame, with its head or without, that says it has so many channels.
-    fn frame(&mut self, frame: &[u8], said: u32, time: Option<i64>, pieces: &mut Vec<Piece>) {
-        let before = pieces.len();
+    /// Decodes a frame that says it has so many channels.
+    fn frame(
+        &mut self,
+        frame: &[u8],
+        head: Option<&Head>,
+        said: u32,
+        time: Option<i64>,
+        pieces: &mut Vec<Piece>,
+    ) {
         let had = self.last.map_or(0, |(_, speakers, _)| speakers.count_ones());
-        frames::decode(&mut *self.decoder, frame, time, |decoder, time, count, samples| {
-            let channels = samples.len().checked_div(count).unwrap_or(0);
-            if channels < said.min(had) as usize {
-                // The others were lost on the way.
-                return;
-            }
-            let told = decoder.output_params();
-            let rate = told.as_ref().and_then(|told| told.sample_rate).unwrap_or_default();
-            let layout = told.and_then(|told| told.channel_layout);
-            let speakers = match layout {
-                Some(layout) if layout.positions().len() == channels => {
-                    layout.positions().iter().map(|&position| speaker(position)).collect()
-                }
-                _ if self.setting != 0 && channels == EIGHT.len() => EIGHT.to_vec(),
-                _ => usual(channels).to_vec(),
-            };
-            let channels = channels.min(speakers.len());
-            let (speakers, samples) =
-                weave(&speakers[..channels], count, |channel, at| samples[at * channels + channel]);
-            self.last = Some((rate, speakers, count));
-            pieces.push(Piece { time, rate, speakers, samples });
-        });
-        if let Some((rate, speakers, count)) = self.last
-            && pieces.len() == before
+        let mut made = self.pieces(frame, head, time);
+        // Where there are fewer, the others were lost on the way.
+        made.retain(|piece| piece.speakers.count_ones() >= said.min(had));
+        if let Some(Piece { rate, speakers, samples, .. }) = made.last() {
+            self.last = Some((*rate, *speakers, samples.len() / speakers.count_ones().max(1) as usize));
+        } else if let Some((rate, speakers, count)) = self.last
             && !frame.is_empty()
         {
             let samples = vec![0.0; count * speakers.count_ones() as usize];
-            pieces.push(Piece { time, rate, speakers, samples });
+            made.push(Piece { time, rate, speakers, samples });
         }
+        pieces.append(&mut made);
+    }
+
+    fn pieces(&mut self, frame: &[u8], head: Option<&Head>, time: Option<i64>) -> Vec<Piece> {
+        if let Some(head) = head {
+            let told = [head.kind, head.rate, head.setting];
+            if self.told.replace(told) != Some(told) {
+                self.way = Way::new(Core::by_head(head), &self.setup);
+            }
+        }
+        if let Some(Way::Core(core)) = &mut self.way {
+            let decoded = match head {
+                Some(head) if head.blocks > 1 => Err(Failed::Other),
+                head => core.decode(&frame[head.map_or(0, |head| head.own)..]),
+            };
+            match decoded {
+                Ok(Frame { channels, positions }) => {
+                    let speakers = placed(positions.as_deref(), channels.len(), core.setting());
+                    let count = channels.first().map_or(0, Vec::len);
+                    let sample = |channel: usize, at: usize| (channels[channel][at] / 32768.0) as f32;
+                    let (speakers, samples) = weave(&speakers, count, sample);
+                    return vec![Piece { time, rate: core.rate(), speakers, samples }];
+                }
+                Err(Failed::Damaged(error)) => {
+                    log::debug!("aac at {time:?}: {error}");
+                    core.forget();
+                    return Vec::new();
+                }
+                Err(Failed::Other) => self.way = Way::other(&self.setup),
+            }
+        }
+        let mut pieces = Vec::new();
+        if let Some(Way::Other(decoder)) = &mut self.way {
+            let setting = self.told.map_or_else(|| kadro_aac::setting(&self.setup), |told| Some(told[2]));
+            frames::decode(&mut **decoder, frame, time, |decoder, time, count, samples| {
+                let channels = samples.len().checked_div(count).unwrap_or(0);
+                let told = decoder.output_params();
+                let rate = told.as_ref().and_then(|told| told.sample_rate).unwrap_or_default();
+                let positions = told.and_then(|told| told.channel_layout).map(|layout| layout.positions());
+                let speakers = placed(positions, channels, setting.unwrap_or(0));
+                let (speakers, samples) =
+                    weave(&speakers, count, |channel, at| samples[at * channels + channel]);
+                pieces.push(Piece { time, rate, speakers, samples });
+            });
+        }
+        pieces
     }
 }
 
 impl Coded for Aac {
     fn decode(&mut self, packet: &[u8], time: Option<i64>, pieces: &mut Vec<Piece>) {
         if !self.heads {
-            return self.frame(packet, 0, time, pieces);
+            // Some files have them all the same.
+            let head = Head::read(packet).filter(|head| head.len == packet.len());
+            return self.frame(packet, head.as_ref(), 0, time, pieces);
         }
         let (mut data, due) = std::mem::take(&mut self.begun);
         let late = !data.is_empty();
@@ -86,10 +148,11 @@ impl Coded for Aac {
             let Some((head, frame)) = packets(rest).next() else {
                 break;
             };
-            self.setting = head.setting;
             let channels = self.speakers.channels(&head, frame);
             let whole = self.speakers.complete(frame);
-            self.frame(whole.as_deref().unwrap_or(frame), channels, times.next().flatten(), pieces);
+            let frame = whole.as_deref().unwrap_or(frame);
+            let time = times.next().flatten();
+            self.frame(frame, Head::read(frame).as_ref(), channels, time, pieces);
             rest = &rest[head.len..];
         }
         if Head::may_begin(rest) {
@@ -98,7 +161,21 @@ impl Coded for Aac {
     }
 }
 
-/// The speakers of the setting with eight channels, in the order the decoder has
+/// The speakers of a frame's channels, as far as it tells whose they are.
+fn placed(positions: Option<&[ChannelPosition]>, channels: usize, setting: u8) -> Vec<u32> {
+    let mut speakers = match positions {
+        // Those with speakers beside the one in the middle have not what they say.
+        Some(told) if told.len() == channels && !told.contains(&ChannelPosition::FrontLeftOfCenter) => {
+            told.iter().map(|&position| speaker(position)).collect()
+        }
+        _ if setting != 0 && channels == EIGHT.len() => EIGHT.to_vec(),
+        _ => usual(channels).to_vec(),
+    };
+    speakers.truncate(channels);
+    speakers
+}
+
+/// The speakers of the setting with eight channels, in the order the decoders have
 /// them. The standard has five of them in front, as large cinemas do. Encoders use it
 /// for what films have, a pair at the sides and one in the back; nobody plays it
 /// otherwise.
@@ -108,7 +185,7 @@ const EIGHT: [u32; 8] =
 /// Setting 12 was added to the standard for that, with channels in the same order as
 /// in 7, the one with eight that the decoder knows.
 fn known(mut setup: Vec<u8>) -> Vec<u8> {
-    if setting(&setup) == Some(12) {
+    if kadro_aac::setting(&setup) == Some(12) {
         setup[1] = setup[1] & !(15 << 3) | 7 << 3;
     }
     setup

@@ -10,7 +10,7 @@
 //! comes. So each packet is given one ([`Speakers::complete`]).
 
 /// Samples a second, by the numbers AAC has for them.
-const RATES: [u32; 13] =
+pub const RATES: [u32; 13] =
     [96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8000, 7350];
 
 /// What a block may begin with: a single channel, a pair of them, or a list of its
@@ -29,7 +29,7 @@ pub struct Head {
     /// Which AAC it is: 2 is the usual one, of low complexity.
     pub kind: u8,
     /// Samples a second, by their number.
-    rate: u8,
+    pub rate: u8,
     /// The number for its speakers. 0 when there is none.
     pub setting: u8,
     /// How often there are 1024 samples in it.
