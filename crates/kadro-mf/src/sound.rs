@@ -4,13 +4,14 @@
 //! and Opus take no more than six channels and two. What Matroska files have of
 //! samples that are not coded it describes wrongly, and then finds nothing to play
 //! them with. A film with such a sound does not open at all, not even its picture.
-//! And FLAC and Vorbis with many channels are played, but the first ten decibels too
-//! quiet, and the second with voices from the left.
+//! Others are played, but not well: FLAC with many channels is ten decibels too quiet,
+//! Vorbis has the voices on the left, and AAC that lists its speakers is silent, which
+//! is what FFmpeg makes of 5.1 with a pair at the sides.
 //!
 //! This decoder is for all of these. It is known to our own process only; the player
 //! finds it as it finds the system's, before those. Were it to refuse a sound, the
 //! player would not ask another: so what Windows plays well it takes too, and has
-//! Windows' own decoder do it.
+//! Windows' own decoder do it, for as long as that goes well.
 
 use std::{
     collections::VecDeque,
@@ -20,6 +21,7 @@ use std::{
     sync::{Mutex, MutexGuard, OnceLock, PoisonError},
 };
 
+use kadro_aac::{Head, find};
 use kadro_sound::{Decoder, Format, Pcm, SECOND, STEREO, Sound};
 use windows::{
     Win32::{
@@ -31,13 +33,13 @@ use windows::{
             MF_MT_ALL_SAMPLES_INDEPENDENT, MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE,
             MF_MT_AUDIO_BLOCK_ALIGNMENT, MF_MT_AUDIO_CHANNEL_MASK, MF_MT_AUDIO_NUM_CHANNELS,
             MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_FIXED_SIZE_SAMPLES, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
-            MF_MT_USER_DATA, MFAudioFormat_AAC, MFAudioFormat_DTS_HD, MFAudioFormat_DTS_RAW,
-            MFAudioFormat_Dolby_AC3, MFAudioFormat_Dolby_DDPlus, MFAudioFormat_FLAC, MFAudioFormat_Float,
-            MFAudioFormat_Opus, MFAudioFormat_PCM, MFAudioFormat_Vorbis, MFCreateMediaType,
-            MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Audio, MFSampleExtension_Discontinuity,
-            MFT_CATEGORY_AUDIO_DECODER, MFT_ENUM_FLAG_SYNCMFT, MFT_INPUT_STATUS_ACCEPT_DATA,
-            MFT_INPUT_STREAM_INFO, MFT_INPUT_STREAM_WHOLE_SAMPLES, MFT_MESSAGE_COMMAND_DRAIN,
-            MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_TYPE, MFT_OUTPUT_DATA_BUFFER,
+            MF_MT_USER_DATA, MFAudioFormat_AAC, MFAudioFormat_ADTS, MFAudioFormat_DTS_HD,
+            MFAudioFormat_DTS_RAW, MFAudioFormat_Dolby_AC3, MFAudioFormat_Dolby_DDPlus, MFAudioFormat_FLAC,
+            MFAudioFormat_Float, MFAudioFormat_Opus, MFAudioFormat_PCM, MFAudioFormat_Vorbis,
+            MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Audio,
+            MFSampleExtension_Discontinuity, MFT_CATEGORY_AUDIO_DECODER, MFT_ENUM_FLAG_SYNCMFT,
+            MFT_INPUT_STATUS_ACCEPT_DATA, MFT_INPUT_STREAM_INFO, MFT_INPUT_STREAM_WHOLE_SAMPLES,
+            MFT_MESSAGE_COMMAND_DRAIN, MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_TYPE, MFT_OUTPUT_DATA_BUFFER,
             MFT_OUTPUT_DATA_BUFFER_FORMAT_CHANGE, MFT_OUTPUT_STATUS_SAMPLE_READY, MFT_OUTPUT_STREAM_INFO,
             MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_OUTPUT_STREAM_WHOLE_SAMPLES, MFT_REGISTER_TYPE_INFO,
             MFT_SET_TYPE_TEST_ONLY, MFTRegisterLocal,
@@ -58,7 +60,7 @@ pub const TRUEHD: GUID = GUID::from_u128(0xeb27cec4_163e_4ca3_8b74_8e25f91b517e)
 pub const FLAC_IN_MP4: GUID = GUID::from_u128(0x664c6143_767a_494d_b478_f29d25dc9037);
 
 /// What it takes.
-const CODED: [GUID; 14] = [
+const CODED: [GUID; 15] = [
     MFAudioFormat_Dolby_AC3,
     AC3_BY_NUMBER,
     MFAudioFormat_Dolby_DDPlus,
@@ -67,6 +69,7 @@ const CODED: [GUID; 14] = [
     DTS_BY_NUMBER,
     TRUEHD,
     MFAudioFormat_AAC,
+    MFAudioFormat_ADTS,
     MFAudioFormat_Opus,
     MFAudioFormat_Vorbis,
     MFAudioFormat_FLAC,
@@ -132,7 +135,7 @@ impl IClassFactory_Impl for Factory_Impl {
 }
 
 /// What the player is told about samples.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Shape {
     rate: u32,
     speakers: u32,
@@ -182,22 +185,18 @@ impl Shape {
 /// What a file says its sound is, and what most likely comes of it.
 #[expect(non_upper_case_globals, reason = "they are Media Foundation's names")]
 fn coded(kind: &IMFMediaType) -> Option<(Format, Shape)> {
-    // SAFETY: plain calls on an object that is there; the blob's length is its own.
-    let data = unsafe {
-        let mut data = vec![0; kind.GetBlobSize(&MF_MT_USER_DATA).unwrap_or(0) as usize];
-        if !data.is_empty() {
-            kind.GetBlob(&MF_MT_USER_DATA, &mut data, None).ok()?;
-        }
-        data
-    };
+    let data = data(kind)?;
     let channels = number(kind, &MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(2);
     let rate = number(kind, &MF_MT_AUDIO_SAMPLES_PER_SECOND).filter(|&rate| rate > 0).unwrap_or(48_000);
     let format = match subtype(kind)? {
         MFAudioFormat_Dolby_AC3 | AC3_BY_NUMBER | MFAudioFormat_Dolby_DDPlus => Format::Ac3,
         MFAudioFormat_DTS_HD | MFAudioFormat_DTS_RAW | DTS_BY_NUMBER => Format::Dts,
         TRUEHD => Format::TrueHd,
-        // Before the setup there is what `HEAACWAVEINFO` has behind its first part.
-        MFAudioFormat_AAC => Format::Aac(data.get(12..)?.to_vec()),
+        // Before the setup there is what `HEAACWAVEINFO` has behind its first part. That
+        // begins with a number for how the frames come: 1 is with heads.
+        MFAudioFormat_AAC => Format::Aac { setup: data.get(12..)?.to_vec(), heads: data[0] == 1 },
+        // The heads say everything.
+        MFAudioFormat_ADTS => Format::Aac { setup: Vec::new(), heads: true },
         MFAudioFormat_Opus => Format::Opus(data),
         MFAudioFormat_Vorbis => vorbis(&data)?,
         MFAudioFormat_FLAC | FLAC_IN_MP4 => Format::Flac { rate },
@@ -219,11 +218,16 @@ fn coded(kind: &IMFMediaType) -> Option<(Format, Shape)> {
 fn theirs(kind: &IMFMediaType) -> Option<IMFTransform> {
     let subtype = subtype(kind)?;
     let most = match subtype {
-        MFAudioFormat_AAC => 6,
+        MFAudioFormat_AAC | MFAudioFormat_ADTS => 6,
         MFAudioFormat_Opus | MFAudioFormat_Vorbis | MFAudioFormat_FLAC | FLAC_IN_MP4 => 2,
         _ => return None,
     };
     if number(kind, &MF_MT_AUDIO_NUM_CHANNELS).is_some_and(|channels| channels > most) {
+        return None;
+    }
+    // Of AAC that lists its speakers instead of having a number for them it makes nothing.
+    let lists = |data: Vec<u8>| data.get(12..).and_then(kadro_aac::setting) == Some(0);
+    if subtype == MFAudioFormat_AAC && data(kind).is_some_and(lists) {
         return None;
     }
     formats::theirs(MFT_CATEGORY_AUDIO_DECODER, MFMediaType_Audio, subtype).into_iter().find_map(|found| {
@@ -234,6 +238,30 @@ fn theirs(kind: &IMFMediaType) -> Option<IMFTransform> {
             Some(decoder)
         }
     })
+}
+
+/// Whether the frames of a sound have heads, as those of AAC in transport streams do.
+/// What the film says of such a sound may be made up, and it may become another.
+fn has_heads(kind: &IMFMediaType) -> bool {
+    matches!(coded(kind), Some((Format::Aac { heads: true, .. }, _)))
+}
+
+/// Whether a packet of it lists its speakers, or has no word about them at all.
+fn has_no_number(packet: &[u8]) -> bool {
+    let first = find(packet).and_then(|at| Head::read(&packet[at..]));
+    first.is_some_and(|head| head.setting == 0)
+}
+
+/// What a file has for the decoder of a sound.
+fn data(kind: &IMFMediaType) -> Option<Vec<u8>> {
+    // SAFETY: plain calls on an object that is there; the blob's length is its own.
+    unsafe {
+        let mut data = vec![0; kind.GetBlobSize(&MF_MT_USER_DATA).unwrap_or(0) as usize];
+        if !data.is_empty() {
+            kind.GetBlob(&MF_MT_USER_DATA, &mut data, None).ok()?;
+        }
+        Some(data)
+    }
 }
 
 fn subtype(kind: &IMFMediaType) -> Option<GUID> {
@@ -274,8 +302,10 @@ struct Transform(Mutex<State>);
 
 #[derive(Default)]
 struct State {
-    /// Windows' decoder, if that does the work: then there is nothing else here.
+    /// Windows' decoder, if that does the work: then there is nothing else here, but for
+    /// what the film says of a sound that has to be watched.
     theirs: Option<IMFTransform>,
+    watched: Option<IMFMediaType>,
     input: Option<(IMFMediaType, Decoder)>,
     /// What comes next, as far as is known, and what the player has it as.
     coming: Option<Shape>,
@@ -288,6 +318,20 @@ struct State {
 }
 
 impl State {
+    fn new(kind: &IMFMediaType) -> Option<State> {
+        let Some(theirs) = theirs(kind) else {
+            return State::ours(kind);
+        };
+        let watched = has_heads(kind).then(|| kind.clone());
+        Some(State { theirs: Some(theirs), watched, ..State::default() })
+    }
+
+    fn ours(kind: &IMFMediaType) -> Option<State> {
+        let (format, shape) = coded(kind)?;
+        let input = Some((kind.clone(), Decoder::new(format)?));
+        Some(State { input, coming: Some(shape), torn: true, ..State::default() })
+    }
+
     fn forget(&mut self) {
         if let Some((_, decoder)) = &mut self.input {
             decoder.reset();
@@ -431,15 +475,7 @@ impl IMFTransform_Impl for Transform_Impl {
     fn SetInputType(&self, stream: u32, kind: Ref<IMFMediaType>, flags: u32) -> Answer<()> {
         the(stream)?;
         let state = match kind.as_ref() {
-            Some(kind) => match theirs(kind) {
-                Some(theirs) => State { theirs: Some(theirs), ..State::default() },
-                None => {
-                    let (format, shape) = coded(kind).ok_or(MF_E_INVALIDMEDIATYPE)?;
-                    let decoder = Decoder::new(format).ok_or(MF_E_INVALIDMEDIATYPE)?;
-                    let input = Some((kind.clone(), decoder));
-                    State { input, coming: Some(shape), torn: true, ..State::default() }
-                }
-            },
+            Some(kind) => State::new(kind).ok_or(MF_E_INVALIDMEDIATYPE)?,
             None => State::default(),
         };
         if flags & MFT_SET_TYPE_TEST_ONLY.0 as u32 == 0 {
@@ -513,6 +549,15 @@ impl IMFTransform_Impl for Transform_Impl {
     }
 
     fn ProcessInput(&self, stream: u32, packet: Ref<IMFSample>, flags: u32) -> Answer<()> {
+        let watched = self.state().watched.clone();
+        if let (Some(kind), Some(packet)) = (watched, packet.as_ref())
+            && with_bytes(packet, has_no_number)?
+        {
+            log::debug!("Windows' decoder is left out from here on");
+            let ours = State::ours(&kind).ok_or(MF_E_INVALIDMEDIATYPE)?;
+            // The player agreed on something with the other. It has to ask again.
+            *self.state() = State { agreed: Some(Shape::default()), ..ours };
+        }
         or_theirs!(self.ProcessInput(stream, packet.as_ref(), flags));
         the(stream)?;
         let packet = packet.ok()?;
@@ -521,18 +566,9 @@ impl IMFTransform_Impl for Transform_Impl {
             return Err(MF_E_NOTACCEPTING.into());
         }
         let (_, decoder) = state.input.as_mut().ok_or(MF_E_TRANSFORM_TYPE_NOT_SET)?;
-        // SAFETY: the buffer is locked while its bytes are read, and has as many as
-        // it says.
-        let sounds = unsafe {
-            let time = packet.GetSampleTime().ok();
-            let buffer = packet.ConvertToContiguousBuffer()?;
-            let (mut bytes, mut length) = (std::ptr::null_mut(), 0);
-            buffer.Lock(&mut bytes, None, Some(&mut length))?;
-            let sounds = decoder.decode(slice::from_raw_parts(bytes, length as usize), time);
-            buffer.Unlock()?;
-            sounds
-        };
-        for sound in sounds {
+        // SAFETY: a plain call on an object that is there.
+        let time = unsafe { packet.GetSampleTime() }.ok();
+        for sound in with_bytes(packet, |bytes| decoder.decode(bytes, time))? {
             state.gather(sound);
         }
         Ok(())
@@ -577,6 +613,19 @@ impl IMFTransform_Impl for Transform_Impl {
         state.torn = false;
         buffer.pSample = ManuallyDrop::new(Some(sample));
         Ok(())
+    }
+}
+
+/// What comes of the bytes of a sample.
+fn with_bytes<T>(sample: &IMFSample, make: impl FnOnce(&[u8]) -> T) -> Result<T, Error> {
+    // SAFETY: the buffer is locked while its bytes are read, and has as many as it says.
+    unsafe {
+        let buffer = sample.ConvertToContiguousBuffer()?;
+        let (mut bytes, mut length) = (std::ptr::null_mut(), 0);
+        buffer.Lock(&mut bytes, None, Some(&mut length))?;
+        let made = make(slice::from_raw_parts(bytes, length as usize));
+        buffer.Unlock()?;
+        Ok(made)
     }
 }
 

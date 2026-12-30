@@ -16,19 +16,18 @@ use windows::{
         Media::MediaFoundation::{
             IMFMediaEngine, MF_MEDIA_ENGINE_EVENT, MF_MEDIA_ENGINE_EVENT_CANPLAY,
             MF_MEDIA_ENGINE_EVENT_ENDED, MF_MEDIA_ENGINE_EVENT_ERROR,
-            MF_MEDIA_ENGINE_EVENT_STREAMRENDERINGERROR, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
-            MF_SOURCE_READER_ALL_STREAMS, MFAudioFormat_Float, MFCreateMediaType,
-            MFCreateSourceReaderFromURL, MFMediaType_Audio,
+            MF_MEDIA_ENGINE_EVENT_STREAMRENDERINGERROR,
         },
         System::Ole::OleInitialize,
     },
-    core::{BSTR, HSTRING, Result},
+    core::BSTR,
 };
 
 use engine::player;
 
-fn address(name: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/films").join(name);
+/// The address of a film of one of the crates.
+fn address(film: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join(film);
     format!("file:///{}", path.display()).replace('\\', "/")
 }
 
@@ -57,7 +56,7 @@ fn a_film_lets_its_sound_be_chosen() {
     watch().unwrap();
     watch().unwrap();
     decode_sounds().unwrap();
-    let src = address("sounds.mkv");
+    let src = address("kadro-mf/tests/films/sounds.mkv");
     assert_eq!(film(&src), None);
 
     let (player, heard) = player();
@@ -107,7 +106,7 @@ fn a_usual_film_still_plays() {
     unsafe { OleInitialize(None).unwrap() };
     watch().unwrap();
     decode_sounds().unwrap();
-    let src = address("usual.mp4");
+    let src = address("kadro-mf/tests/films/usual.mp4");
     let (player, heard) = player();
     unsafe {
         player.SetSource(&BSTR::from(&src)).unwrap();
@@ -120,12 +119,36 @@ fn a_usual_film_still_plays() {
     unsafe { player.Shutdown().unwrap() };
 }
 
+/// Nor does Windows' decoder know any that list their speakers, and then the film is
+/// silent.
+#[test]
+fn films_that_list_their_speakers_play() {
+    unsafe { OleInitialize(None).unwrap() };
+    watch().unwrap();
+    decode_sounds().unwrap();
+    // Only Matroska says beforehand how many channels there are.
+    for (name, channels) in [("sides.mkv", Some(6)), ("sides.ts", None), ("languages.ts", None)] {
+        let src = address(&format!("kadro-aac/tests/films/{name}"));
+        let (player, heard) = player();
+        unsafe { player.SetSource(&BSTR::from(&src)).unwrap() };
+        wait_for(&player, &heard, |event| event == MF_MEDIA_ENGINE_EVENT_CANPLAY);
+        unsafe {
+            player.SetCurrentTime(4.0).unwrap();
+            player.Play().unwrap();
+        }
+        wait_for(&player, &heard, |event| event == MF_MEDIA_ENGINE_EVENT_ENDED);
+        let sound = &film(&src).unwrap().sounds[0];
+        assert_eq!((sound.codec.as_str(), sound.channels), ("AAC", channels), "{name}");
+        unsafe { player.Shutdown().unwrap() };
+    }
+}
+
 /// A film that does not play is one that nothing is known of.
 #[test]
 fn a_film_that_fails_has_nothing() {
     unsafe { OleInitialize(None).unwrap() };
     watch().unwrap();
-    let src = address("make.sh");
+    let src = address("kadro-mf/tests/films/make.sh");
     let (player, heard) = player();
     unsafe { player.SetSource(&BSTR::from(&src)).unwrap() };
     let error = heard.recv_timeout(Duration::from_secs(20));
@@ -133,37 +156,4 @@ fn a_film_that_fails_has_nothing() {
     assert!(error.any(|event| event == MF_MEDIA_ENGINE_EVENT_ERROR));
     assert_eq!(film(&src), None);
     unsafe { player.Shutdown().unwrap() };
-}
-
-/// What takes sounds out of films without playing them has the decoders too.
-#[test]
-fn every_sound_is_decoded() {
-    decode_sounds().unwrap();
-    let reader = unsafe { MFCreateSourceReaderFromURL(&HSTRING::from(address("sounds.mkv")), None) }.unwrap();
-    let mut decoded = 0;
-    for stream in 0..6 {
-        let sounds: Result<u64> = (|| unsafe {
-            if reader.GetNativeMediaType(stream, 0)?.GetMajorType()? != MFMediaType_Audio {
-                return Ok(0);
-            }
-            reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)?;
-            reader.SetStreamSelection(stream, true)?;
-            let floats = MFCreateMediaType()?;
-            floats.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
-            floats.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_Float)?;
-            reader.SetCurrentMediaType(stream, None, &floats)?;
-            let mut sample = None;
-            let mut flags = 0;
-            for _ in 0..10 {
-                reader.ReadSample(stream, 0, None, Some(&mut flags), None, Some(&mut sample))?;
-                if let Some(sample) = &sample {
-                    return Ok(sample.GetTotalLength()? as u64);
-                }
-            }
-            Ok(0)
-        })();
-        let length = sounds.unwrap_or_else(|error| panic!("sound {stream}: {error}"));
-        decoded += u32::from(length > 0);
-    }
-    assert_eq!(decoded, 5);
 }

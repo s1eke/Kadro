@@ -60,8 +60,12 @@ pub enum Format {
     /// DTS, and of its extensions (DTS-HD among them) the DTS they build on.
     Dts,
     TrueHd,
-    /// AAC, with the `AudioSpecificConfig` its file has.
-    Aac(Vec<u8>),
+    /// AAC, with the `AudioSpecificConfig` its file has. In transport streams its frames
+    /// have heads, and a packet may begin anywhere in one.
+    Aac {
+        setup: Vec<u8>,
+        heads: bool,
+    },
     /// Opus, with the `OpusHead` its file has.
     Opus(Vec<u8>),
     /// Vorbis, with the first and the third of the packets its file begins with.
@@ -86,7 +90,7 @@ impl Format {
         let speakers = match self {
             Format::Opus(_) | Format::Vorbis { .. } => opus::speakers(channels),
             Format::Flac { .. } | Format::Pcm(_) => wave(channels),
-            Format::Ac3 | Format::Dts | Format::TrueHd | Format::Aac(_) => usual(channels),
+            Format::Ac3 | Format::Dts | Format::TrueHd | Format::Aac { .. } => usual(channels),
         };
         speakers.iter().fold(0, |all, one| all | one)
     }
@@ -263,7 +267,7 @@ fn coded(format: &Format) -> Option<Box<dyn Coded>> {
         Format::Ac3 => Box::new(ac3::Ac3::new()?),
         Format::Dts => Box::new(dts::Dts::default()),
         Format::TrueHd => Box::new(truehd::TrueHd::new()?),
-        Format::Aac(setup) => Box::new(aac::Aac::new(setup)?),
+        Format::Aac { setup, heads } => Box::new(aac::Aac::new(setup, *heads)?),
         Format::Opus(head) => Box::new(opus::Opus::new(head)?),
         Format::Vorbis { head, setup } => Box::new(vorbis::Vorbis::new(head, setup)?),
         Format::Flac { rate } => Box::new(flac::Flac::new(*rate)),

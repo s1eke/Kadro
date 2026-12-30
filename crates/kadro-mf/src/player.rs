@@ -34,8 +34,9 @@ use windows::{
             MF_MEDIA_ENGINE_READY_HAVE_METADATA, MF_MEDIA_ENGINE_STATISTIC,
             MF_MEDIA_ENGINE_STATISTIC_FRAMES_DROPPED, MF_MEDIA_ENGINE_STATISTIC_FRAMES_RENDERED,
             MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_FRAME_RATE, MF_MT_MAJOR_TYPE,
-            MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION, MF_SD_LANGUAGE, MF_SD_STREAM_NAME, MFMediaType_Audio,
-            MFMediaType_Video, MFVideoFormat_WMV3, MFVideoTransFunc_2084, MFVideoTransFunc_HLG,
+            MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION, MF_SD_LANGUAGE, MF_SD_STREAM_NAME, MFAudioFormat_ADTS,
+            MFMediaType_Audio, MFMediaType_Video, MFVideoFormat_WMV3, MFVideoTransFunc_2084,
+            MFVideoTransFunc_HLG,
         },
         System::Com::{
             CLSCTX_INPROC_SERVER, CoGetClassObject, CoRegisterClassObject, IClassFactory, IClassFactory_Impl,
@@ -264,10 +265,13 @@ pub fn film(src: &str) -> Option<Film> {
     });
     let sound = |stream| {
         let format = guid(&engine, stream, &MF_MT_SUBTYPE).unwrap_or_default();
+        // Of AAC in most transport streams it says two channels and 48 kHz, whatever
+        // there is.
+        let number = |key| about(&engine, stream, key).filter(|_| format != MFAudioFormat_ADTS);
         Sound {
             codec: name_of(format),
-            channels: about(&engine, stream, &MF_MT_AUDIO_NUM_CHANNELS),
-            sample_rate: about(&engine, stream, &MF_MT_AUDIO_SAMPLES_PER_SECOND),
+            channels: number(&MF_MT_AUDIO_NUM_CHANNELS),
+            sample_rate: number(&MF_MT_AUDIO_SAMPLES_PER_SECOND),
             language: text(&engine, stream, &MF_SD_LANGUAGE),
             title: text(&engine, stream, &MF_SD_STREAM_NAME),
             playable: is_heard(format),

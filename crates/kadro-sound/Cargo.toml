@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 claxon = "0.4.3"
+kadro-aac = { path = "../kadro-aac" }
 lewton = { version = "0.10.2", default-features = false }
 log = "0.4"
 oxideav-aac = "0.2.1"

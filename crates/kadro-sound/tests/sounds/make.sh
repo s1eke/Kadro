@@ -16,7 +16,7 @@ make() { # file, seconds, rate, speakers in the order of their bits, FFmpeg's op
 	file=$1 long=$2 rate=$3 speakers=$4
 	shift 4
 	all=
-	for speaker in $(echo "$speakers" | tr + ' '); do
+	for speaker in $(echo "${tones:-$speakers}" | tr + ' '); do
 		all="$all${all:+|}$(tone "$speaker")"
 	done
 	ffmpeg -v error -y -f lavfi -i "aevalsrc=exprs=$all:c=$speakers:s=$rate:d=$long" \
@@ -46,6 +46,13 @@ make 5.1.opus 0.2 48000 FL+FR+FC+LFE+BL+BR -c:a libopus -b:a 256k -mapping_famil
 make 7.1.opus 0.2 48000 FL+FR+FC+LFE+BL+BR+SL+SR -c:a libopus -b:a 320k -mapping_family 1
 
 make 7.1.aac 0.2 48000 FL+FR+FC+LFE+BL+BR+SL+SR -c:a aac -b:a 640k -aac_coder fast
+# FFmpeg lists these speakers in the first packet: 5.1 has a number only with speakers in
+# the back. Of the other eight the list says that the last pair is behind the one before.
+make sides.aac 0.2 48000 FL+FR+FC+LFE+SL+SR -c:a aac -b:a 480k -aac_coder fast
+(
+	tones=FL+FR+FC+LFE+SL+SR+BL+BR
+	make wide.aac 0.2 48000 '7.1(wide)' -c:a aac -b:a 640k -aac_coder fast
+)
 make 5.1.ogg 0.2 48000 FL+FR+FC+LFE+BL+BR -c:a libvorbis -q:a 4
 make 7.1.ogg 0.2 48000 FL+FR+FC+LFE+BL+BR+SL+SR -c:a libvorbis -q:a 4
 make 5.1.flac 0.096 48000 FL+FR+FC+LFE+BL+BR -c:a flac -frame_size 512 -sample_fmt s16

@@ -48,7 +48,7 @@ impl Film {
     /// From where to where it has all its tones as loud as they are.
     fn settled(&self) -> std::ops::Range<usize> {
         // Encoders of AAC put some silence before the first sound.
-        let from = if matches!(self.format, Format::Aac(_)) { 50 } else { 10 };
+        let from = if matches!(self.format, Format::Aac { .. }) { 50 } else { 10 };
         let thousandth = self.rate as usize / 1000;
         from * thousandth..(from + 35) * thousandth
     }
@@ -56,7 +56,7 @@ impl Film {
     /// Whether its frames are told by what they begin with, so that a packet need not
     /// begin with one.
     fn marked(&self) -> bool {
-        matches!(self.format, Format::Ac3 | Format::Dts | Format::TrueHd)
+        matches!(self.format, Format::Ac3 | Format::Dts | Format::TrueHd | Format::Aac { heads: true, .. })
     }
 
     fn decoder(&self) -> Decoder {
@@ -83,8 +83,12 @@ fn film(name: &'static str, speakers: &str, rate: u32, samples: i64) -> Film {
         "ac3" | "eac3" => (Format::Ac3, alike(&bytes, &[0x0b, 0x77])),
         "dts" => (Format::Dts, alike(&bytes, &[0x7f, 0xfe, 0x80, 0x01])),
         "thd" => (Format::TrueHd, units(&bytes)),
-        // The setup for this rate and eight channels.
-        "aac" => (Format::Aac(vec![0x11, 0xb8]), adts(&bytes)),
+        // The setup for this rate, with no number for the speakers, or that for eight.
+        "aac" => {
+            let heads = name != "7.1.aac";
+            let setup = vec![0x11, if heads { 0x80 } else { 0xb8 }];
+            (Format::Aac { setup, heads }, adts(&bytes, heads))
+        }
         "flac" => {
             let first = bytes.windows(2).position(|mark| mark == [0xff, 0xf8]).unwrap();
             (Format::Flac { rate }, alike(&bytes[first..], &[0xff, 0xf8]))
@@ -155,17 +159,10 @@ fn pcm(name: &'static str, speakers: &str, pcm: Pcm) -> Film {
     }
 }
 
-/// AAC as streams have it: frames behind a head that says how long both are.
-fn adts(mut bytes: &[u8]) -> Vec<Vec<u8>> {
-    let mut packets = Vec::new();
-    while let [0xff, second, _, fourth, fifth, sixth, ..] = bytes {
-        let head = if second & 1 == 1 { 7 } else { 9 };
-        let long = (*fourth as usize & 3) << 11 | (*fifth as usize) << 3 | *sixth as usize >> 5;
-        let (packet, rest) = bytes.split_at(long);
-        packets.push(packet[head..].to_vec());
-        bytes = rest;
-    }
-    packets
+/// AAC as streams have it, with the heads of the packets or without.
+fn adts(bytes: &[u8], heads: bool) -> Vec<Vec<u8>> {
+    let packets = kadro_aac::packets(bytes);
+    packets.map(|(head, packet)| packet[if heads { 0 } else { head.own }..].to_vec()).collect()
 }
 
 /// Frames that all begin with a mark, and are about as long as each other.
@@ -247,6 +244,8 @@ fn films() -> Vec<Film> {
         film("5.1.opus", "FL+FR+FC+LFE+BL+BR", 48_000, 960),
         film("7.1.opus", "FL+FR+FC+LFE+BL+BR+SL+SR", 48_000, 960),
         film("7.1.aac", "FL+FR+FC+LFE+BL+BR+SL+SR", 48_000, 1024),
+        film("sides.aac", surround, 48_000, 1024),
+        film("wide.aac", "FL+FR+FC+LFE+BL+BR+SL+SR", 48_000, 1024),
         film("5.1.ogg", "FL+FR+FC+LFE+BL+BR", 48_000, 0),
         film("7.1.ogg", "FL+FR+FC+LFE+BL+BR+SL+SR", 48_000, 0),
         film("5.1.flac", "FL+FR+FC+LFE+BL+BR", 48_000, 512),
@@ -462,10 +461,21 @@ fn nothing_comes_of_nothing() {
 #[test]
 fn both_numbers_for_eight_speakers_are_known() {
     let mut film = films().into_iter().find(|film| film.name == "7.1.aac").unwrap();
-    assert!(matches!(&film.format, Format::Aac(setup) if setup[..2] == [0x11, 0xb8]));
+    assert!(matches!(&film.format, Format::Aac { setup, .. } if setup[..2] == [0x11, 0xb8]));
     let sounds = joined(&film.sounds(0));
-    film.format = Format::Aac(vec![0x11, 0xe0]);
+    film.format = Format::Aac { setup: vec![0x11, 0xe0], heads: false };
     assert!(joined(&film.sounds(0)) == sounds);
+}
+
+/// Transport streams have no setup for it. Some players make one up.
+#[test]
+fn frames_with_heads_need_no_setup() {
+    for name in ["sides.aac", "wide.aac"] {
+        let mut film = films().into_iter().find(|film| film.name == name).unwrap();
+        let sounds = joined(&film.sounds(0));
+        film.format = Format::Aac { setup: Vec::new(), heads: true };
+        assert!(joined(&film.sounds(0)) == sounds, "{name}");
+    }
 }
 
 #[test]
