@@ -1,0 +1,23 @@
+[package]
+name = "kadro-sound"
+description = "Decodes the sounds of films that not every system can play, or plays badly"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+claxon = "0.4.3"
+lewton = { version = "0.10.2", default-features = false }
+log = "0.4"
+oxideav-aac = "0.2.1"
+oxideav-ac3 = "0.0.15"
+# The interface of the two above.
+oxideav-core = "0.3"
+oxideav-dts = { version = "0.0.5", default-features = false }
+rusty-opus = "1.2.4"
+truehd = "0.9"

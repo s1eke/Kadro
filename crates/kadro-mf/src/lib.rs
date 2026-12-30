@@ -1,12 +1,17 @@
 //! What Kadro adds to Windows' Media Foundation.
 //!
 //! NSH's `Video` plays through that on Windows, and stays the component that
-//! plays. [`Stills`] takes pictures out of a video, for lists and the seek bar.
+//! plays. [`decode_sounds`] has it play films with sounds the system has no decoder
+//! for, [`watch`] lets the user choose between the sounds of a film and know what it
+//! is, and [`Stills`] takes pictures out of one, for lists and the seek bar.
 //!
 //! The crate is empty on other systems.
 
 #![cfg(windows)]
 
+mod formats;
+mod player;
+mod sound;
 mod still;
 
 use std::sync::OnceLock;
@@ -19,6 +24,9 @@ use windows::{
     core::Error,
 };
 
+pub use formats::decodes;
+pub use player::{Film, Picture, Sound, choose_sound, film, on_card, watch};
+pub use sound::register as decode_sounds;
 pub use still::{StillError, Stills, Stopper};
 
 /// Has Media Foundation ready, once for the program.

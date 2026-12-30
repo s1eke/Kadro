@@ -13,7 +13,12 @@ workspace = true
 # Everywhere but on Windows this crate is empty, so the workspace builds on any
 # machine.
 [target.'cfg(windows)'.dependencies]
+kadro-sound = { path = "../kadro-sound" }
+log = "0.4"
+percent-encoding = "2.3"
 windows = { version = "0.62.2", features = [
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Imaging",
     "Win32_Media_MediaFoundation",
     "Win32_System_Com_StructuredStorage",
@@ -23,3 +28,6 @@ windows = { version = "0.62.2", features = [
 ] }
 # What `windows`' macros write names it.
 windows-core = "0.62.2"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62.2", features = ["Win32_UI_WindowsAndMessaging"] }
