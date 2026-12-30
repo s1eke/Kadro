@@ -14,6 +14,7 @@ use gst::{glib, prelude::*};
 
 use crate::{
     decoders::{self, Software},
+    ends,
     facts::{self, Facts},
     rests::{self, Rests},
     speakers,
@@ -121,6 +122,19 @@ impl Engine {
         rate: f64,
         listener: impl Fn(Event) + 'static,
     ) -> Result<Rc<Self>, glib::BoolError> {
+        let engine = Self::build(uri, video_sink, audio_sink, rate, listener)?;
+        // A failure is on the bus too, with its reason.
+        let _ = engine.playbin.set_state(gst::State::Paused);
+        Ok(engine)
+    }
+
+    fn build(
+        uri: &str,
+        video_sink: &gst::Element,
+        audio_sink: Option<&gst::Element>,
+        rate: f64,
+        listener: impl Fn(Event) + 'static,
+    ) -> Result<Rc<Self>, glib::BoolError> {
         let playbin = gst::ElementFactory::make("playbin3")
             .property("uri", uri)
             .property("video-sink", video_sink)
@@ -141,6 +155,7 @@ impl Engine {
         let choice = Choice::default();
         streams::pick(&playbin, Some(&choice));
         speakers::find(&playbin);
+        ends::hold_back(&playbin);
         rests::make_room(&playbin);
         let decoder = Arc::new(glib::WeakRef::new());
         let rests = Rests::default();
@@ -193,8 +208,6 @@ impl Engine {
             None => glib::ControlFlow::Break,
         })?;
         engine.watch.replace(Some(watch));
-        // A failure is on the bus too, with its reason.
-        let _ = engine.playbin.set_state(gst::State::Paused);
         Ok(engine)
     }
 
@@ -693,6 +706,8 @@ mod listed;
 mod missing;
 #[cfg(test)]
 mod places;
+#[cfg(test)]
+mod short;
 #[cfg(test)]
 mod smooth;
 #[cfg(test)]

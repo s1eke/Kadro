@@ -28,6 +28,7 @@
 #![cfg(target_os = "linux")]
 
 mod decoders;
+mod ends;
 mod engine;
 mod facts;
 mod graphics;

@@ -80,6 +80,15 @@ pub(super) fn with_clip(clip: &Path, rate: f64, body: impl FnOnce(&Rig)) {
 
 /// The same, heard by so many speakers.
 pub(super) fn with_speakers(count: i32, clip: &Path, rate: f64, body: impl FnOnce(&Rig)) {
+    run(count, clip, rate, |_| {}, body);
+}
+
+/// The same with a pipeline that `before` had in hand while it was still down.
+pub(super) fn with_pipeline(clip: &Path, before: impl FnOnce(&gst::Bin), body: impl FnOnce(&Rig)) {
+    run(1, clip, 1.0, before, body);
+}
+
+fn run(count: i32, clip: &Path, rate: f64, before: impl FnOnce(&gst::Bin), body: impl FnOnce(&Rig)) {
     let context = glib::MainContext::new();
     let inner = context.clone();
     context
@@ -90,10 +99,12 @@ pub(super) fn with_speakers(count: i32, clip: &Path, rate: f64, body: impl FnOnc
             let video = gst::ElementFactory::make("fakesink").property("sync", true).build().unwrap();
             let audio = recorder(sound.clone(), count);
             let heard = events.clone();
-            let engine = Engine::open(&uri, &video, Some(audio.upcast_ref()), rate, move |event| {
+            let engine = Engine::build(&uri, &video, Some(audio.upcast_ref()), rate, move |event| {
                 heard.borrow_mut().push(format!("{event:?}"));
             })
             .unwrap();
+            before(engine.playbin.downcast_ref().unwrap());
+            engine.playbin.set_state(gst::State::Paused).unwrap();
             let rig = Rig { engine, events, sound, context: inner };
             rig.until("prepared", || rig.engine.prepared.get());
             body(&rig);

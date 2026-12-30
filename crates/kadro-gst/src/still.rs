@@ -9,7 +9,7 @@ use gst::prelude::*;
 
 use crate::{
     decoders::{self, Software},
-    engine,
+    ends, engine,
     rests::Rests,
     speakers, streams,
     tone::Tone,
@@ -135,6 +135,7 @@ impl Stills {
         engine::set_up_source(&playbin);
         streams::pick(&playbin, None);
         speakers::find(&playbin);
+        ends::hold_back(&playbin);
         let rests = Rests::default();
         let watching = rests.clone();
         decoders::watch(&playbin, move |decoder| watching.watch(decoder, bin.upcast_ref()));
