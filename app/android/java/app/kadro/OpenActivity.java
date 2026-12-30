@@ -17,6 +17,10 @@ import java.util.List;
  *
  * <p>NSH's own activity could take them too, but it copies each into the app first and leaves out those over 256 MB.
  * Films are played from where they are.
+ *
+ * <p>It has a task of its own, which ends with it ({@code taskAffinity} in {@code nsh.json}). In Kadro's the system would
+ * take the same film a second time for a wish to see Kadro again, and not tell; nor would Kadro stand among the recent
+ * apps when a film started it.
  */
 public final class OpenActivity extends Activity {
     /** More than anyone shares at once. */
