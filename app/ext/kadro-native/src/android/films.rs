@@ -13,7 +13,7 @@ use std::{
     sync::{Arc, Mutex, OnceLock, Weak},
 };
 
-use kadro_stream::{Error, Role, StreamFile, remux::Remux};
+use kadro_stream::{Error, Role, StreamFile, remux::Can};
 use nsh::{
     jni::{
         JNIEnv, NativeMethod,
@@ -24,7 +24,7 @@ use nsh::{
 };
 use tokio::{runtime::Runtime, select, sync::SetOnce};
 
-use super::{class, facts, parse, resolver, text};
+use super::{class, facts, parse, resolver, text, version};
 use crate::core::{Core, core};
 
 /// The provider's name in the manifest.
@@ -109,38 +109,42 @@ impl Stopper {
     }
 }
 
-/// Whether as much is heard of a film in its other wrapping: not every sound
-/// comes along, and devices differ in what they can decode.
-fn suits(film: &Remux) -> bool {
-    let heard = |along: bool| {
-        let sounds = film.sounds().filter(|(_, comes)| *comes == along);
-        sounds.into_iter().any(|(format, _)| facts::hears(format))
-    };
-    heard(true) || !heard(false)
+/// What the system's player can do. Out of a Matroska it takes samples from Android 10
+/// on: those of the sounds it cannot decode. They do not matter to who only `looks`.
+fn can(looks: bool) -> Can {
+    let version = version();
+    let vp9_in_mp4 = version >= 31;
+    match looks {
+        true => Can { vp9_in_mp4, ..Can::SEE },
+        false => Can { samples: version >= 29, decodes: facts::hears, vp9_in_mp4 },
+    }
 }
 
 /// Gives a stream another wrapping, if the system's player does not get along
-/// with its own.
-pub async fn wrap(core: &Core, stream: u32) {
-    core.streams.remux(stream, suits).await;
+/// with its own, or with its sounds, or whoever only `looks` at it.
+pub async fn wrap(core: &Core, stream: u32, looks: bool) {
+    core.streams.remux(stream, can(looks)).await;
 }
 
 /// A film on this device in another wrapping, as long as this is there.
 pub struct Wrapped {
-    stream: u32,
-    /// The address for the player, and the one for taking pictures out of it.
+    pub stream: u32,
+    /// The address for the player, and the one for taking pictures out of it, if that is not
+    /// the film's own.
     pub film: String,
-    pub look: String,
+    pub look: Option<String>,
 }
 
 impl Wrapped {
     /// Gives the film at an address another wrapping, if the system's player
-    /// does not get along with its own.
-    pub fn of(address: &str) -> Option<Self> {
+    /// does not get along with its own, or with its sounds, or whoever only
+    /// `looks` at it.
+    pub fn of(address: &str, looks: bool) -> Option<Self> {
         let core = core().ok()?;
-        let film = core.streams.remux_file(open_file(address)?, suits);
+        let film = core.streams.remux_file(open_file(address)?, can(looks));
         let stream = core.runtime.block_on(film)?;
         let (film, look) = addresses(stream)?;
+        let look = core.streams.descriptor(stream, Role::Lookup).map(|_| look);
         Some(Wrapped { stream, film, look })
     }
 }

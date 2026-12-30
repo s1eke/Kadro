@@ -57,65 +57,86 @@ impl From<Told> for SoundFacts {
     }
 }
 
+/// The sounds of a video, by what it says itself.
+fn own(contents: &Contents) -> impl Iterator<Item = (&Track, Sound)> {
+    contents.tracks.iter().filter_map(|track| match track.kind {
+        Kind::Sound(sound) => Some((track, sound)),
+        _ => None,
+    })
+}
+
 /// The sounds of a video, each with its place among those the system tells
 /// of. It leaves out what it has no name for, and calls the rest what it
 /// likes: what the video says of itself goes first.
 pub fn sounds(contents: &Contents, told: Vec<Told>) -> Vec<(SoundTrack, Option<usize>)> {
-    let own: Vec<(&Track, Sound)> = contents
-        .tracks
-        .iter()
-        .filter_map(|track| match track.kind {
-            Kind::Sound(sound) => Some((track, sound)),
-            _ => None,
-        })
-        .collect();
-    let formats: Vec<_> = own.iter().map(|(track, _)| track.format.as_str()).collect();
-    let mut found: Vec<_> = match places(&formats, &told) {
-        Some(places) => own
-            .iter()
-            .zip(places)
-            .map(|((track, sound), place)| {
-                let told = place.map(|place| &told[place]);
-                let channels = Some(sound.channels).filter(|count| *count > 0);
-                let track = SoundTrack {
-                    number: 0,
-                    codec: track.format.clone(),
-                    channels: channels.or_else(|| told?.channels),
-                    language: track.language.clone(),
-                    title: track.title.clone(),
-                    playable: told.is_some_and(|told| told.playable),
-                    on: told.is_some_and(|told| told.on),
-                };
-                (track, place)
-            })
-            .collect(),
-        // It says nothing, or something else.
-        None => told
-            .into_iter()
-            .enumerate()
-            .map(|(place, told)| {
-                let track = SoundTrack {
-                    number: 0,
-                    codec: told.codec,
-                    channels: told.channels,
-                    language: told.language,
-                    title: told.title,
-                    playable: told.playable,
-                    on: told.on,
-                };
-                (track, Some(place))
-            })
-            .collect(),
-    };
-    for (number, (track, _)) in found.iter_mut().enumerate() {
-        track.number = number as u32;
+    let formats: Vec<_> = own(contents).map(|(track, _)| track.format.as_str()).collect();
+    if let Some(places) = places(&formats, &told) {
+        return placed(contents, places, &told);
     }
-    found
+    // It says nothing, or something else.
+    let track = |(place, told): (usize, Told)| {
+        let track = SoundTrack {
+            number: place as u32,
+            codec: told.codec,
+            channels: told.channels,
+            language: told.language,
+            title: told.title,
+            playable: told.playable,
+            on: told.on,
+        };
+        (track, Some(place))
+    };
+    told.into_iter().enumerate().map(track).collect()
+}
+
+/// The sounds of a video that the player gets in another wrapping, where only those are
+/// that come `along`. Some are decoded for it: it calls them all the same, and plays the
+/// one at the place `on`.
+#[cfg(any(target_os = "android", test))]
+pub fn wrapped(contents: &Contents, along: &[bool], on: Option<usize>) -> Vec<(SoundTrack, Option<usize>)> {
+    let mut all = 0..;
+    let places: Vec<_> = along.iter().map(|along| if *along { all.next() } else { None }).collect();
+    let told = |place| Told { playable: true, on: on == Some(place), ..Told::default() };
+    let told: Vec<_> = places.iter().flatten().copied().map(told).collect();
+    placed(contents, places, &told)
+}
+
+/// What the one of them is that is heard: the first one, as long as the player does not
+/// say.
+#[cfg(any(target_os = "android", test))]
+pub fn heard(contents: &Contents, along: &[bool], on: Option<usize>) -> Option<SoundFacts> {
+    let along = own(contents).zip(along).filter(|(_, along)| **along);
+    let (track, sound) = along.map(|(own, _)| own).nth(on.unwrap_or(0))?;
+    Some(SoundFacts { codec: track.format.clone(), channels: sound.channels, sample_rate: sound.sample_rate })
+}
+
+/// The sounds of a video by what it says itself, and what the system tells of them at
+/// their places.
+fn placed(
+    contents: &Contents,
+    places: Vec<Option<usize>>,
+    told: &[Told],
+) -> Vec<(SoundTrack, Option<usize>)> {
+    let track = |(number, ((track, sound), place)): (usize, ((&Track, Sound), Option<usize>))| {
+        let told = place.map(|place| &told[place]);
+        let channels = Some(sound.channels).filter(|count| *count > 0);
+        let track = SoundTrack {
+            number: number as u32,
+            codec: track.format.clone(),
+            channels: channels.or_else(|| told?.channels),
+            language: track.language.clone(),
+            title: track.title.clone(),
+            playable: told.is_some_and(|told| told.playable),
+            on: told.is_some_and(|told| told.on),
+        };
+        (track, place)
+    };
+    own(contents).zip(places).enumerate().map(track).collect()
 }
 
 /// How many sounds a video says it has.
 pub fn count(contents: &Contents) -> usize {
-    contents.tracks.iter().filter(|track| matches!(track.kind, Kind::Sound(_))).count()
+    own(contents).count()
 }
 
 /// Where each of a video's own sounds is among those the system tells of, by
@@ -174,6 +195,28 @@ mod tests {
         );
         // It has other names for as many.
         assert_eq!(found(&["AAC", "MP2"], &["MPEG-4 AAC", "MPEG-1 Layer 2"])[1], row("MP2", true, Some(1)));
+    }
+
+    #[test]
+    fn knows_which_ones_come_along() {
+        let film = film(&["AAC", "AC-4", "AAC", "DTS"]);
+        // The first one is damaged, say.
+        let along = [false, false, true, true];
+        let sounds = wrapped(&film, &along, Some(1));
+        let told: Vec<_> =
+            sounds.iter().map(|(track, place)| (track.number, track.playable, track.on, *place)).collect();
+        assert_eq!(
+            told,
+            [
+                (0, false, false, None),
+                (1, false, false, None),
+                (2, true, false, Some(0)),
+                (3, true, true, Some(1))
+            ]
+        );
+        let codec = |on| heard(&film, &along, on).map(|sound| sound.codec);
+        assert_eq!((codec(Some(1)).as_deref(), codec(None).as_deref()), (Some("DTS"), Some("AAC")));
+        assert_eq!(heard(&film, &[false; 4], None), None);
     }
 
     #[test]

@@ -64,7 +64,7 @@ pub async fn heard(src: String, kept: &OnceSounds) -> Option<Told> {
 }
 
 /// The number of the sound that the player that shows `src` plays.
-async fn playing(src: String) -> Option<usize> {
+pub async fn playing(src: String) -> Option<usize> {
     run_on_main_thread(move || ask(&src)).await.ok().flatten()
 }
 

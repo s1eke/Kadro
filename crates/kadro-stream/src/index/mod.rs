@@ -12,8 +12,8 @@
 //! decoder: [`length_of`].
 
 mod avi;
-mod mkv;
-mod mp4;
+pub(crate) mod mkv;
+pub(crate) mod mp4;
 pub mod texts;
 pub mod tracks;
 pub(crate) mod ts;
@@ -79,10 +79,10 @@ pub struct Point {
 
 /// What a container's reader found.
 #[derive(Debug, Default, PartialEq)]
-struct Found {
-    duration: Option<f64>,
+pub(crate) struct Found {
+    pub duration: Option<f64>,
     frame_rate: Option<f64>,
-    points: Vec<Point>,
+    pub points: Vec<Point>,
     tracks: Vec<Track>,
     keys: Option<Keys>,
 }
@@ -94,13 +94,15 @@ const LARGEST: u64 = 64 * 1024 * 1024;
 
 impl Contents {
     /// How much a player takes in at a time when this is what it plays, with
-    /// the sound that has the number `sound` among those in it.
-    pub fn appetite(&self, sound: usize) -> Appetite {
+    /// the sound that has the number `sound` among those in it. One that is
+    /// `decoded` for it comes in packets of the usual length.
+    pub fn appetite(&self, sound: usize, decoded: bool) -> Appetite {
         let mut sounds = self.tracks.iter().filter_map(|track| match track.kind {
             tracks::Kind::Sound(sound) => Some(sound),
             _ => None,
         });
-        Appetite::new(sounds.nth(sound).and_then(|sound| sound.packet), self.frame_rate)
+        let packet = sounds.nth(sound).and_then(|sound| sound.packet).filter(|_| !decoded);
+        Appetite::new(packet, self.frame_rate)
     }
 
     /// Reads what the file `session` has open says. It is nothing when the
@@ -149,7 +151,7 @@ impl Contents {
 }
 
 impl Index {
-    fn new(duration: Option<f64>, found: Vec<Point>, size: u64) -> Option<Self> {
+    pub(crate) fn new(duration: Option<f64>, found: Vec<Point>, size: u64) -> Option<Self> {
         let duration = duration.filter(|d| d.is_finite() && *d > 0.0)?;
         let mut points: Vec<Point> = Vec::with_capacity(found.len());
         for point in found {
@@ -348,7 +350,7 @@ pub(crate) async fn is_matroska(source: &Source) -> Result<bool> {
 }
 
 #[derive(Clone, Copy)]
-enum Container {
+pub(crate) enum Container {
     Mp4,
     Mkv,
     /// Only its length is read: its index is one of the frames after it.
@@ -357,7 +359,7 @@ enum Container {
 }
 
 impl Container {
-    async fn of(source: &Source) -> Result<Option<Self>> {
+    pub async fn of(source: &Source) -> Result<Option<Self>> {
         let head = source.bytes(0, 16).await?;
         let mark = head.get(4..8).unwrap_or_default();
         Ok(if matches!(mark, b"ftyp" | b"moov" | b"mdat" | b"wide" | b"free" | b"skip") {

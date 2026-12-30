@@ -1,6 +1,6 @@
 //! The index of Matroska and WebM files (RFC 9559).
 
-pub(super) mod blocks;
+pub(crate) mod blocks;
 pub(super) mod keys;
 
 use std::{collections::HashMap, time::Duration};
@@ -16,7 +16,7 @@ use super::{
 };
 use crate::Result;
 
-const SEGMENT: u32 = 0x1853_8067;
+pub(crate) const SEGMENT: u32 = 0x1853_8067;
 const SEEK_HEAD: u32 = 0x114d_9b74;
 const SEEK: u32 = 0x4dbb;
 const SEEK_ID: u32 = 0x53ab;
@@ -25,26 +25,26 @@ const INFO: u32 = 0x1549_a966;
 const TIMESTAMP_SCALE: u32 = 0x2a_d7b1;
 const DURATION: u32 = 0x4489;
 const TRACKS: u32 = 0x1654_ae6b;
-const TRACK: u32 = 0xae;
-const TRACK_NUMBER: u32 = 0xd7;
-const TRACK_TYPE: u32 = 0x83;
+pub(crate) const TRACK: u32 = 0xae;
+pub(crate) const TRACK_NUMBER: u32 = 0xd7;
+pub(crate) const TRACK_TYPE: u32 = 0x83;
 const FORCED: u32 = 0x55aa;
 const DEFAULT_DURATION: u32 = 0x23_e383;
 const NAME: u32 = 0x536e;
-const LANGUAGE: u32 = 0x22_b59c;
+pub(crate) const LANGUAGE: u32 = 0x22_b59c;
 const LANGUAGE_BCP47: u32 = 0x22_b59d;
-const CODEC_ID: u32 = 0x86;
-const CODEC_PRIVATE: u32 = 0x63a2;
+pub(crate) const CODEC_ID: u32 = 0x86;
+pub(crate) const CODEC_PRIVATE: u32 = 0x63a2;
 const VIDEO: u32 = 0xe0;
 const WIDTH: u32 = 0xb0;
 const HEIGHT: u32 = 0xba;
 const COLOUR: u32 = 0x55b0;
 const BITS: u32 = 0x55b2;
 const TRANSFER: u32 = 0x55ba;
-const AUDIO: u32 = 0xe1;
+pub(crate) const AUDIO: u32 = 0xe1;
 const SAMPLE_RATE: u32 = 0xb5;
 const CHANNELS: u32 = 0x9f;
-const ENCODINGS: u32 = 0x6d80;
+pub(crate) const ENCODINGS: u32 = 0x6d80;
 const ENCODING: u32 = 0x6240;
 const SCOPE: u32 = 0x5032;
 const COMPRESSION: u32 = 0x5034;
@@ -58,23 +58,23 @@ const CUE_TRACK: u32 = 0xf7;
 const CUE_CLUSTER: u32 = 0xf1;
 const CUE_WITHIN: u32 = 0xf0;
 const CUE_DURATION: u32 = 0xb2;
-const CLUSTER: u32 = 0x1f43_b675;
-const TIMESTAMP: u32 = 0xe7;
-const SIMPLE_BLOCK: u32 = 0xa3;
-const BLOCK_GROUP: u32 = 0xa0;
-const BLOCK: u32 = 0xa1;
+pub(crate) const CLUSTER: u32 = 0x1f43_b675;
+pub(crate) const TIMESTAMP: u32 = 0xe7;
+pub(crate) const SIMPLE_BLOCK: u32 = 0xa3;
+pub(crate) const BLOCK_GROUP: u32 = 0xa0;
+pub(crate) const BLOCK: u32 = 0xa1;
 const BLOCK_DURATION: u32 = 0x9b;
 
 /// An element's header: its id, how long the header is, and how long what is
 /// in it, when that is known.
-struct Head {
-    id: u32,
-    header: u64,
-    len: Option<u64>,
+pub(crate) struct Head {
+    pub id: u32,
+    pub header: u64,
+    pub len: Option<u64>,
 }
 
 impl Head {
-    fn read(data: &[u8]) -> Option<Self> {
+    pub fn read(data: &[u8]) -> Option<Self> {
         let first = *data.first()?;
         let id_len = first.leading_zeros() as usize + 1;
         if id_len > 4 {
@@ -100,62 +100,106 @@ impl Head {
 }
 
 pub async fn read(source: &Source) -> Result<Option<Found>> {
-    let element = async |pos: u64| -> Result<Option<Head>> {
-        if pos >= source.size() {
-            return Ok(None);
-        }
-        Ok(Head::read(&source.bytes(pos, 12).await?))
-    };
-    let Some(ebml) = element(0).await? else {
-        return Ok(None);
-    };
-    let start = ebml.header + ebml.len.unwrap_or_default();
-    let Some(segment) = element(start).await?.filter(|head| head.id == SEGMENT) else {
-        return Ok(None);
-    };
-    // Places in the file are counted from here.
-    let base = start + segment.header;
+    Ok(match Beginning::read(source).await? {
+        Some(beginning) => Some(beginning.found(source).await?),
+        None => None,
+    })
+}
 
-    let mut info = Info::default();
-    let mut cues = None;
-    let mut cues_at = None;
-    let mut pos = base;
-    // What comes before the pictures.
-    while let Some(head) = element(pos).await? {
-        let Some(len) = head.len.filter(|_| head.id != CLUSTER) else {
-            break;
+/// What a file says before its pictures.
+pub(crate) struct Beginning {
+    info: Info,
+    /// The entries of its tracks.
+    tracks: Vec<u8>,
+    /// Its cues, if they are there, or where they are.
+    cues: Option<Vec<u8>>,
+    cues_at: Option<u64>,
+    /// Places in the file are counted from here.
+    base: u64,
+    /// The first cluster, as a rule.
+    pub first: u64,
+}
+
+async fn element(source: &Source, pos: u64) -> Result<Option<Head>> {
+    if pos >= source.size() {
+        return Ok(None);
+    }
+    Ok(Head::read(&source.bytes(pos, 12).await?))
+}
+
+impl Beginning {
+    pub async fn read(source: &Source) -> Result<Option<Self>> {
+        let Some(ebml) = element(source, 0).await? else {
+            return Ok(None);
         };
-        let data = pos + head.header;
-        match head.id {
-            SEEK_HEAD if len <= LARGEST => {
-                let list = source.bytes(data, len).await?;
-                cues_at = cues_at.or(find_cues(&list));
+        let start = ebml.header + ebml.len.unwrap_or_default();
+        let Some(segment) = element(source, start).await?.filter(|head| head.id == SEGMENT) else {
+            return Ok(None);
+        };
+        let base = start + segment.header;
+        let mut this = Beginning {
+            info: Info::default(),
+            tracks: Vec::new(),
+            cues: None,
+            cues_at: None,
+            base,
+            first: base,
+        };
+        while let Some(head) = element(source, this.first).await? {
+            let Some(len) = head.len.filter(|_| head.id != CLUSTER) else {
+                break;
+            };
+            let data = this.first + head.header;
+            match head.id {
+                SEEK_HEAD if len <= LARGEST => {
+                    let list = source.bytes(data, len).await?;
+                    this.cues_at = this.cues_at.or(find_cues(&list));
+                }
+                INFO if len <= LARGEST => this.info.read_info(&source.bytes(data, len).await?),
+                TRACKS if len <= LARGEST => {
+                    this.tracks = source.bytes(data, len).await?;
+                    this.info.read_tracks(&this.tracks);
+                }
+                CUES if len <= LARGEST => this.cues = Some(source.bytes(data, len).await?),
+                _ => {}
             }
-            INFO if len <= LARGEST => info.read_info(&source.bytes(data, len).await?),
-            TRACKS if len <= LARGEST => info.read_tracks(&source.bytes(data, len).await?),
-            CUES if len <= LARGEST => cues = Some(source.bytes(data, len).await?),
-            _ => {}
+            this.first = data.saturating_add(len);
         }
-        pos = data + len;
+        Ok(Some(this))
     }
-    if cues.is_none()
-        && let Some(at) = cues_at
-        && let Some(head) = element(base.saturating_add(at)).await?
-        && head.id == CUES
-        && let Some(len) = head.len.filter(|len| *len <= LARGEST)
-    {
-        cues = Some(source.bytes(base + at + head.header, len).await?);
+
+    /// Nanoseconds in a tick.
+    pub fn scale(&self) -> u64 {
+        self.info.scale.unwrap_or(1_000_000)
     }
-    // The first cluster, as a rule. Going through the file begins there.
-    info.place_texts(cues.as_deref().unwrap_or_default(), base, pos);
-    let points = cues.map_or_else(Vec::new, |cues| info.points(&cues, base));
-    Ok(Some(Found {
-        duration: info.duration.map(|length| length * info.tick()),
-        frame_rate: info.frame_rate,
-        points,
-        tracks: info.tracks,
-        keys: info.keys,
-    }))
+
+    /// The entries of its tracks.
+    pub fn entries(&self) -> impl Iterator<Item = &[u8]> {
+        elements(&self.tracks).filter(|(id, _)| *id == TRACK).map(|(_, entry)| entry)
+    }
+
+    /// All it says, with its index.
+    pub async fn found(mut self, source: &Source) -> Result<Found> {
+        if self.cues.is_none()
+            && let Some(at) = self.cues_at
+            && let Some(head) = element(source, self.base.saturating_add(at)).await?
+            && head.id == CUES
+            && let Some(len) = head.len.filter(|len| *len <= LARGEST)
+        {
+            self.cues = Some(source.bytes(self.base + at + head.header, len).await?);
+        }
+        let Beginning { mut info, cues, base, first, .. } = self;
+        // Going through the file begins at the first cluster.
+        info.place_texts(cues.as_deref().unwrap_or_default(), base, first);
+        let points = cues.map_or_else(Vec::new, |cues| info.points(&cues, base));
+        Ok(Found {
+            duration: info.duration.map(|length| length * info.tick()),
+            frame_rate: info.frame_rate,
+            points,
+            tracks: info.tracks,
+            keys: info.keys,
+        })
+    }
 }
 
 /// How long the film is, in seconds.
@@ -182,7 +226,7 @@ pub async fn length(source: &Source) -> Result<Option<f64>> {
 }
 
 /// The elements in an element, with what is in them.
-fn elements(data: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
+pub(crate) fn elements(data: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
     let mut data = data;
     std::iter::from_fn(move || {
         let head = Head::read(data)?;
@@ -195,11 +239,11 @@ fn elements(data: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
 }
 
 /// What is in the element `wanted` of those in `data`.
-fn find(data: &[u8], wanted: u32) -> Option<&[u8]> {
+pub(crate) fn find(data: &[u8], wanted: u32) -> Option<&[u8]> {
     elements(data).find(|(id, _)| *id == wanted).map(|(_, data)| data)
 }
 
-fn number(data: &[u8]) -> u64 {
+pub(crate) fn number(data: &[u8]) -> u64 {
     data.iter().take(8).fold(0, |n, byte| n << 8 | u64::from(*byte))
 }
 
@@ -211,7 +255,7 @@ fn float(data: &[u8]) -> Option<f64> {
     }
 }
 
-fn text(data: &[u8]) -> Option<String> {
+pub(crate) fn text(data: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(data);
     let text = text.trim_matches(|c: char| c == '\0' || c.is_whitespace());
     (!text.is_empty()).then(|| text.to_owned())
@@ -351,7 +395,7 @@ impl Info {
 }
 
 /// How the blocks of a track are packed, and whether its setup is as well.
-fn packing_of(entry: &[u8]) -> (Packing, bool) {
+pub(crate) fn packing_of(entry: &[u8]) -> (Packing, bool) {
     let mut encodings = elements(find(entry, ENCODINGS).unwrap_or_default());
     let Some((_, encoding)) = encodings.find(|(id, _)| *id == ENCODING) else {
         return (Packing::None, false);
@@ -399,7 +443,7 @@ fn subtitle(entry: &[u8], codec: &str, setup: &[u8]) -> Option<Subtitle> {
 }
 
 /// What an entry in the list of tracks says.
-fn track(entry: &[u8]) -> Option<Track> {
+pub(crate) fn track(entry: &[u8]) -> Option<Track> {
     let codec = text(find(entry, CODEC_ID)?)?;
     let setup = find(entry, CODEC_PRIVATE).unwrap_or_default();
     let format = format_of(&codec, setup);

@@ -63,8 +63,9 @@ impl Stills {
         let film = match Cut::of(address, &stopper) {
             Some(cut) => Film::Cut(cut),
             None => {
-                let wrapped = Wrapped::of(address);
-                let address = stopper.of(wrapped.as_ref().map_or(address, |film| &film.look));
+                let wrapped = Wrapped::of(address, true);
+                let look = wrapped.as_ref().and_then(|film| film.look.as_deref());
+                let address = stopper.of(look.unwrap_or(address));
                 Film::Whole {
                     retriever: Retriever::open(&address).map_err(NoStill::Refused)?,
                     _wrapped: wrapped,

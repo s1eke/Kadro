@@ -8,7 +8,7 @@
 
 use std::{collections::HashMap, ops::Range};
 
-use super::{BLOCK, BLOCK_GROUP, CLUSTER, Head, SIMPLE_BLOCK, TIMESTAMP, blocks::split, number};
+use super::{BLOCK, BLOCK_GROUP, CLUSTER, Head, SIMPLE_BLOCK, TIMESTAMP, blocks::split, element, number};
 use crate::{
     Result,
     index::{Point, Source},
@@ -20,7 +20,7 @@ const AHEAD: u64 = 256 * 1024;
 /// How many elements to look at for a picture. The keyframe a cue leads to is
 /// among the first of its cluster.
 const MOST: usize = 400;
-/// The longest head of an element, and of a block.
+/// The longest head of a block.
 const HEAD: u64 = 12;
 
 /// What the keyframes of a film have in common.
@@ -124,10 +124,6 @@ impl Keys {
         });
         Ok(picture.map(|(_, after, _)| (data..data.saturating_add(len), after)))
     }
-}
-
-async fn element(source: &Source, pos: u64) -> Result<Option<Head>> {
-    Ok(Head::read(&source.bytes(pos, HEAD).await?))
 }
 
 #[cfg(test)]

@@ -49,7 +49,7 @@ pub struct Open {
     stream: Option<u32>,
     /// What its player reads, when that does not get along with the file here.
     #[cfg(target_os = "android")]
-    _wrapped: Option<Wrapped>,
+    wrapped: Option<Wrapped>,
     /// What `Video` is given: `src`, and `spare`.
     src: Vec<String>,
     /// Where to read pictures from, the best place first. There is none when a
@@ -211,7 +211,13 @@ async fn sounds_of(id: u32, src: String) -> Vec<(SoundTrack, Option<usize>)> {
         told.unwrap_or_default().into_iter().map(sound).collect()
     };
     #[cfg(target_os = "android")]
-    let told: Vec<Told> = crate::android::sounds::of(open.look.first().cloned(), src, &open.sounds).await;
+    let told: Vec<Told> = match open.along() {
+        Some(along) => {
+            let sounds = sounds::wrapped(&contents, &along, crate::android::sounds::playing(src).await);
+            return if sounds.len() > 1 { sounds } else { Vec::new() };
+        }
+        None => crate::android::sounds::of(open.look.first().cloned(), src, &open.sounds).await,
+    };
     #[cfg(windows)]
     let told: Vec<Told> = {
         let _ = &open;
@@ -267,7 +273,7 @@ impl Player {
             };
             #[cfg(target_os = "android")]
             let wrapped = match &found {
-                Found::Direct(uri, true) => Wrapped::of(uri),
+                Found::Direct(uri, true) => Wrapped::of(uri, false),
                 _ => None,
             };
             let (src, stream, look, cached) = match found {
@@ -275,9 +281,9 @@ impl Player {
                     #[cfg(target_os = "android")]
                     let better = wrapped.as_ref().map(|film| (film.film.clone(), film.look.clone()));
                     #[cfg(not(target_os = "android"))]
-                    let better: Option<(String, String)> = None;
+                    let better: Option<(String, Option<String>)> = None;
                     let (film, pictures) = better.unzip();
-                    let look = pictures.into_iter().chain(local.then(|| uri.clone()));
+                    let look = pictures.flatten().into_iter().chain(local.then(|| uri.clone()));
                     (film.into_iter().chain([uri.clone()]).collect(), None, look.collect(), false)
                 }
                 Found::Stream(ready) => {
@@ -297,7 +303,7 @@ impl Player {
                 title: media.title.clone(),
                 stream,
                 #[cfg(target_os = "android")]
-                _wrapped: wrapped,
+                wrapped,
                 src: src.clone(),
                 look,
                 glimpses: Arc::default(),
@@ -382,8 +388,12 @@ impl Player {
             let film = android::film(open.look.first().cloned(), &open.film).await;
             let work = android::work(src.clone()).await;
             let mut told = Facts::on_android(film.unwrap_or_default(), work);
-            // That is about the first sound: another may be the one that plays.
-            if let Some(sound) = crate::android::sounds::heard(src, &open.sounds).await {
+            // That is about the first sound: another may be the one that plays, or it is
+            // decoded for the player, who takes it for something else.
+            if let Some(along) = open.along() {
+                let on = crate::android::sounds::playing(src).await;
+                told.sound = contents.as_ref().and_then(|contents| sounds::heard(contents, &along, on));
+            } else if let Some(sound) = crate::android::sounds::heard(src, &open.sounds).await {
                 told.sound = Some(sound.into());
             }
             told
@@ -423,7 +433,12 @@ impl Player {
                 return Lacks::default();
             };
             let contents = contents_of(id, SHORTLY).await.unwrap_or_default();
-            Lacks::on_android(&film, work.as_ref(), &contents)
+            let mut lacks = Lacks::on_android(&film, work.as_ref(), &contents);
+            // What is decoded for the player is not missing, whatever the film as it is says.
+            if open.along().is_some_and(|along| along.contains(&true)) {
+                lacks.sound = None;
+            }
+            lacks
         }
         #[cfg(windows)]
         match contents_of(id, SHORTLY).await {
@@ -729,7 +744,7 @@ async fn cover_of(
                 return Ok(None);
             };
             let file = spot.drive.file(&spot.path)?;
-            let ready = open_stream(&core, file, name_of(&spot.path), Config::for_a_look()).await?;
+            let ready = open_stream(&core, file, name_of(&spot.path), Config::for_a_look(), true).await?;
             let lent = Lent::new(&core, ready.id)?;
             (addresses_of(&core, &ready).1, Some(lent))
         }
@@ -803,6 +818,13 @@ impl Open {
         self.contents.get_or_init(read).as_ref()
     }
 
+    /// Whether each of its sounds is in what its player reads, when that has another wrapping.
+    #[cfg(target_os = "android")]
+    fn along(&self) -> Option<Vec<bool>> {
+        let wrapped = self.wrapped.as_ref().map(|film| film.stream);
+        core().ok()?.streams.along(self.stream.or(wrapped)?)
+    }
+
     /// Has `open` open it for taking pictures, by its best address.
     fn stills<E: Display>(&self, open: impl Fn(&str) -> Result<Stills, E>) -> Result<Stills, String> {
         let mut failed = "it cannot be read twice".to_owned();
@@ -870,7 +892,7 @@ async fn find(core: &Core, place: &Place) -> Result<Found, Failure> {
     }
     if let Some(spot) = spot(place).await? {
         let file = spot.drive.file(&spot.path)?;
-        return Ok(Found::Stream(open_stream(core, file, name_of(&spot.path), config).await?));
+        return Ok(Found::Stream(open_stream(core, file, name_of(&spot.path), config, false).await?));
     }
     let url = parse_address(&place.path)?;
     if !matches!(url.scheme(), "http" | "https") {
@@ -884,14 +906,16 @@ async fn find(core: &Core, place: &Place) -> Result<Found, Failure> {
         joined(blocking(move || crate::core::core()?.access_to(&url)).await)?
     };
     let file = HttpFile::new(core.http.clone(), url, access)?;
-    Ok(Found::Stream(open_stream(core, file, name, config).await?))
+    Ok(Found::Stream(open_stream(core, file, name, config, false).await?))
 }
 
+/// Opens a file from the network, for a player or for who only `looks` at it.
 async fn open_stream(
     core: &Core,
     file: impl RemoteFile,
     name: Option<String>,
     config: Config,
+    looks: bool,
 ) -> Result<Ready, Failure> {
     let runtime = core.runtime;
     let core = crate::core::core()?;
@@ -899,8 +923,10 @@ async fn open_stream(
         let ready = core.streams.open(file, name, config).await?;
         #[cfg(target_os = "android")]
         if ready.cached {
-            films::wrap(&core, ready.id).await;
+            films::wrap(&core, ready.id, looks).await;
         }
+        #[cfg(not(target_os = "android"))]
+        let _ = looks;
         Ok::<_, kadro_stream::Error>(ready)
     });
     Ok(opening.await.map_err(|error| Failure::new("closed", error))??)

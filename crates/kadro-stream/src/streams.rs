@@ -27,7 +27,7 @@ use crate::{
         Source, is_matroska,
         texts::{Reading, Said, Subtitle},
     },
-    remux::{self, Place, Remux},
+    remux::{self, Can, Place, Remux},
     server::{Address, Server},
     source::RemoteFile,
 };
@@ -230,27 +230,40 @@ impl Streams {
         })
     }
 
-    /// Gives a stream another wrapping, where it is one that a player that takes
-    /// files does not get along with ([`remux`](crate::remux)), and it `suits`:
-    /// not every sound in it may come along. Whether it has one now.
-    pub async fn remux(&self, id: u32, suits: impl FnOnce(&Remux) -> bool) -> bool {
+    /// Gives a stream another wrapping, where a player that takes files and `can` do so much
+    /// does not get along with the one it has, or with its sounds ([`remux`](crate::remux)).
+    /// Whether it has one now.
+    pub async fn remux(&self, id: u32, can: Can) -> bool {
         let Some(stream) = self.stream(id) else {
             return false;
         };
         let Some(session) = &stream.session else {
             return false;
         };
-        let film = open_remux(Place::Stream(session.clone()), suits).await;
+        let film = open_remux(Place::Stream(session.clone()), can).await;
         film.is_some_and(|film| stream.film.set(film).is_ok())
     }
 
     /// The same for a file on this device. It is only there to be read as a
     /// file, see [`descriptor`](Self::descriptor), until it is closed.
-    pub async fn remux_file(&self, file: File, suits: impl FnOnce(&Remux) -> bool) -> Option<u32> {
-        let film = open_remux(Place::File(Arc::new(file)), suits).await?;
-        let stream = Stream::new(None, None);
+    pub async fn remux_file(&self, file: File, can: Can) -> Option<u32> {
+        let file = Arc::new(file);
+        let film = open_remux(Place::File(file.clone()), can).await?;
+        let mut stream = Stream::new(None, None);
         stream.film.set(film).ok()?;
+        let source = Source::open(file.clone()).ok()?;
+        if is_matroska(&source).await.ok()? {
+            // Pictures are cut out of the film as it is.
+            stream.contents.set(Contents::from(&source).await.ok()?).ok()?;
+            stream.file = Some(file);
+        }
         Some(self.add(stream))
+    }
+
+    /// Of a film that has another wrapping: whether each of its sounds is in that as well.
+    pub fn along(&self, id: u32) -> Option<Vec<bool>> {
+        let stream = self.stream(id)?;
+        Some(stream.film.get()?.sounds().map(|(_, comes)| comes).collect())
     }
 
     /// Opens a film on this device for [`keyframe`](Self::keyframe) alone, if
@@ -514,10 +527,11 @@ impl Streams {
     }
 
     /// The stream as a file, if it can be read in any order: for the player,
-    /// or for taking pictures out of it next to that.
+    /// or for taking pictures out of it next to that. There is none for that of a film on
+    /// this device which had better be read itself.
     pub fn descriptor(&self, id: u32, role: Role) -> Option<StreamFile> {
         let stream = self.stream(id)?;
-        if let Some(film) = stream.film.get() {
+        if let Some(film) = stream.film.get().filter(|film| role == Role::Player || film.is_for_looks()) {
             return film.read(role).ok().map(Box::new).map(StreamFile::Remuxed);
         }
         let session = stream.session.clone()?;
@@ -611,10 +625,10 @@ impl Streams {
     }
 }
 
-/// Opens a film for another wrapping, if it needs one that `suits`.
-async fn open_remux(place: Place, suits: impl FnOnce(&Remux) -> bool) -> Option<Arc<Remux>> {
-    match Remux::open(place).await {
-        Ok(film) => film.filter(suits).map(Arc::new),
+/// Opens a film for another wrapping, if it needs one.
+async fn open_remux(place: Place, can: Can) -> Option<Arc<Remux>> {
+    match Remux::open(place, can).await {
+        Ok(film) => film.map(Arc::new),
         Err(error) => {
             log::debug!("no other wrapping: {error}");
             None
@@ -678,7 +692,8 @@ impl Stream {
     /// How fast the player uses the file up at `time`.
     fn pace(&self, index: &Index, time: f64) -> Pace {
         let sound = self.sound.load(Ordering::Relaxed);
-        let appetite = self.contents.get().map(|contents| contents.appetite(sound));
+        let decoded = self.film.get().is_some_and(|film| film.decodes(sound));
+        let appetite = self.contents.get().map(|contents| contents.appetite(sound, decoded));
         Pace {
             bitrate: index.bitrate(time, AHEAD),
             rate: *self.rate.lock().unwrap(),

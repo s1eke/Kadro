@@ -15,7 +15,8 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 
 /**
- * Hands the films that Kadro's core fetches from the network to the system's player as files.
+ * Hands the films that Kadro's core fetches from the network to the system's player as files, and those on this device
+ * whose wrapping or sounds it does not know: the core gives them others as they are read.
  *
  * <p>Given an address on the network, the player keeps a cache of its own in front of the core's and, after every seek,
  * waits until that holds some seconds. A file it plays as the bytes come.

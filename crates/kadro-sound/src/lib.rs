@@ -4,7 +4,8 @@
 //!
 //! A player plays what its system has decoders for, and may refuse the whole film
 //! for a sound it knows none for: Windows' does. A [`Decoder`] makes samples of
-//! such a sound; the crate that knows the player (`kadro-mf`) hands them to it.
+//! such a sound; the crate that knows the player hands them to it (`kadro-mf` on
+//! Windows, `kadro-stream` on Android).
 //!
 //! What cannot be told from the film itself is not made up: a damaged packet is
 //! silence as long as it was, and a sound nothing can be made of gives nothing.

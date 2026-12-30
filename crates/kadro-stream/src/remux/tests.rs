@@ -1,4 +1,8 @@
+mod mkv;
+mod mp4;
+
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -9,17 +13,22 @@ use tempfile::{TempDir, tempdir};
 use super::*;
 use crate::{
     Access, Config, Http, HttpFile, StreamFile, Streams,
-    index::{
-        tracks::Kind,
-        ts::{
-            packets::tests::{packets, unit},
-            pictures::tests::marked,
-            sounds::tests::adts,
-            tables::tests::{of_programs, of_streams},
+    index::ts::{
+        packets::{
+            Packets, Unit,
+            tests::{packets, unit},
         },
+        pictures::tests::marked,
+        sounds::tests::adts,
+        tables::tests::{of_programs, of_streams},
     },
 };
 
+/// A player that gets along with nothing but Matroska with an index.
+const CAN: Can = Can::SEE;
+
+/// Samples a second, in each channel, of the sounds that are decoded.
+const RATE: i64 = 48_000;
 /// Ticks of a picture: there are 25 in a second.
 const PICTURE: u64 = 3600;
 /// Those of a frame of sound.
@@ -31,9 +40,9 @@ const SPS: [u8; 28] = [
 ];
 const PPS: [u8; 6] = [0x68, 0xeb, 0xe3, 0xcb, 0x22, 0xc0];
 
-/// What a player should find: the number of the track, the time in milliseconds,
-/// whether one can begin with it, and what is in it.
-type Block = (u64, i64, bool, Vec<u8>);
+/// What a player should find: the number of the track, the time in milliseconds, what the
+/// block says of itself, and what is in it.
+type Block = (u64, i64, u8, Vec<u8>);
 
 /// A film made up for a test.
 struct Made {
@@ -50,6 +59,8 @@ struct Recipe {
     /// Bytes of a picture that says how large it is by its number.
     picture: fn(u64) -> usize,
     sounds: usize,
+    /// Whether there is one in AC-3 as well.
+    ac3: bool,
     /// When it begins, in ticks.
     begins: u64,
     /// Bytes in front of each packet.
@@ -65,6 +76,7 @@ impl Default for Recipe {
             group: 50,
             picture: |number| 500 + number as usize * 37 % 3000,
             sounds: 1,
+            ac3: false,
             begins: 126_000,
             before: 0,
             late: 0,
@@ -83,31 +95,70 @@ fn filler(seed: u64, len: usize) -> Vec<u8> {
     (0..len).map(next).collect()
 }
 
+/// The packets of a sound that the tests of `kadro-sound` have.
+fn cut(name: &str) -> Vec<Vec<u8>> {
+    let sounds = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kadro-sound/tests/sounds");
+    let bytes = std::fs::read(sounds.join(name)).unwrap();
+    let (mut packets, mut rest) = (Vec::new(), &bytes[..]);
+    while let [first, second, third, fourth, ..] = *rest {
+        let two = |high: u8, low: u8| usize::from(high) << 8 | usize::from(low);
+        let len = match name.rsplit_once('.').unwrap().1 {
+            // By how many bits it has a second, which is 192,000.
+            "ac3" => 768,
+            "eac3" => ((two(third, fourth) & 0x7ff) + 1) * 2,
+            _ => (two(first, second) & 0xfff) * 2,
+        };
+        let (packet, others) = rest.split_at(len);
+        packets.push(packet.to_vec());
+        rest = others;
+    }
+    packets
+}
+
 fn ms(ticks: u64) -> i64 {
     (ticks as f64 / 90.0).round() as i64
 }
 
+/// The numbers of pictures as they are decoded: each third one goes before the two that
+/// are shown before it. A `group` begins with a keyframe.
+fn order(count: u64, group: u64) -> Vec<u64> {
+    let mut order = Vec::new();
+    for first in (0..count).step_by(group as usize) {
+        let end = (first + group).min(count);
+        order.push(first);
+        let mut next = first + 1;
+        while next < end {
+            let far = (next + 2).min(end - 1);
+            order.push(far);
+            order.extend(next..far);
+            next = far + 1;
+        }
+    }
+    order
+}
+
+/// The same where the last pictures of a group come behind the next keyframe: they are made
+/// of both.
+fn open_order(count: u64, group: u64) -> Vec<u64> {
+    let mut order = order(count, group);
+    let turn = |picture: &u64| {
+        let last = group - picture % group;
+        if last <= 2 { (picture + last, 3 - last) } else { (*picture, 0) }
+    };
+    let turns: HashMap<_, _> = (0..).zip(&order).map(|(at, picture)| (*picture, at)).collect();
+    order.sort_by_key(|picture| {
+        let (behind, by) = turn(picture);
+        (turns.get(&behind).copied().unwrap_or(u64::MAX), by)
+    });
+    order
+}
+
 impl Recipe {
     fn make(&self) -> Made {
-        let count = self.seconds * 25;
-        // As they are decoded: each third one goes before the two that are
-        // shown before it.
-        let mut order = Vec::new();
-        for first in (0..count).step_by(self.group as usize) {
-            let end = (first + self.group).min(count);
-            order.push(first);
-            let mut next = first + 1;
-            while next < end {
-                let far = (next + 2).min(end - 1);
-                order.push(far);
-                order.extend(next..far);
-                next = far + 1;
-            }
-        }
         let mut pictures = Vec::new();
         // What is in the file, by the time at which it is decoded.
         let mut parts: Vec<(u64, Vec<u8>)> = Vec::new();
-        for (turn, number) in (0u64..).zip(order) {
+        for (turn, number) in (0u64..).zip(order(self.seconds * 25, self.group)) {
             let key = number % self.group == 0;
             let kind = if key { [0x65, 0x88] } else { [0x41, 0x9a] };
             let slice = [
@@ -127,7 +178,8 @@ impl Recipe {
                     .flat_map(|unit| [&(unit.len() as u32).to_be_bytes()[..], unit].concat())
                     .collect()
             };
-            pictures.push((1, ms(number * PICTURE), key, packed(&units[1..])));
+            let flags = if key { KEY } else { 0 };
+            pictures.push((1, ms(number * PICTURE), flags, packed(&units[1..])));
             let time = self.begins + (number + 2) * PICTURE;
             parts.push((turn * PICTURE, packets(0x100, &unit(0xe0, time, &marked(&units)))));
         }
@@ -144,7 +196,7 @@ impl Recipe {
                 }
                 starts.push(stream.len());
                 stream.extend(adts(&data));
-                blocks.push((sound as u64 + 2, ms(number * FRAME), true, data));
+                blocks.push((sound as u64 + 2, ms(number * FRAME), KEY, data));
             }
             // Cut anywhere: each piece tells the time of the first frame that
             // begins in it.
@@ -165,11 +217,18 @@ impl Recipe {
             }
             sounds.push(blocks);
         }
+        if self.ac3 {
+            let frames = cut("FL+FR+FC+LFE+SL+SR.ac3");
+            for (at, frame) in (0..self.seconds * 90_000 / 2880).zip(frames.iter().cycle()) {
+                let time = self.begins + 2 * PICTURE + at * 2880;
+                parts.push((at * 2880, packets(0x110, &unit(0xbd, time, frame))));
+            }
+        }
         parts.sort_by_key(|(time, _)| *time);
 
-        let streams: Vec<(u8, u16, &[u8])> = std::iter::once((0x1b, 0x100, &b""[..]))
-            .chain((0..self.sounds).map(|sound| (0x0f, 0x101 + sound as u16, &b"\x0a\x04chi\0"[..])))
-            .collect();
+        let mut streams: Vec<(u8, u16, &[u8])> = vec![(0x1b, 0x100, b"")];
+        streams.extend((0..self.sounds).map(|sound| (0x0f, 0x101 + sound as u16, &b"\x0a\x04chi\0"[..])));
+        streams.extend(self.ac3.then_some((0x81, 0x110, &b"\x0a\x04eng\0"[..])));
         let tables =
             [packets(0, &of_programs(&[0x1000])), packets(0x1000, &of_streams(b"", &streams))].concat();
         let mut file = tables.clone();
@@ -198,17 +257,28 @@ impl Made {
     }
 
     async fn open(&self) -> Arc<Remux> {
-        Arc::new(Remux::open(self.place()).await.unwrap().expect("a film"))
+        Arc::new(Remux::open(self.place(), CAN).await.unwrap().expect("a film"))
     }
 
     /// What there is from a keyframe on: the pictures in the order of the file.
     fn from(&self, time: i64) -> (Vec<Block>, Vec<Vec<Block>>) {
-        let begins =
-            self.pictures.iter().position(|(_, at, key, _)| *key && *at == time).expect("a keyframe");
+        let begins = self
+            .pictures
+            .iter()
+            .position(|(_, at, flags, _)| *flags == KEY && *at == time)
+            .expect("a keyframe");
         let shown = |blocks: &[Block]| -> Vec<Block> {
             blocks.iter().filter(|(_, at, ..)| *at >= time).cloned().collect()
         };
         (shown(&self.pictures[begins..]), self.sounds.iter().map(|sound| shown(sound)).collect())
+    }
+}
+
+/// What is known of a transport stream.
+fn ts(film: &Remux) -> &ts::Film {
+    match &film.film {
+        Film::Ts(film) => film,
+        _ => panic!("it is another film"),
     }
 }
 
@@ -324,7 +394,7 @@ async fn blocks_until(player: &mut Player, pos: u64, until: i64) -> Vec<Block> {
                     if time >= until {
                         return blocks;
                     }
-                    blocks.push((track, time, block[3] & 0x80 != 0, block[4..].to_vec()));
+                    blocks.push((track, time, block[3], block[4..].to_vec()));
                 }
                 0xec => player.pos += len,
                 _ => panic!("{id:x} in a cluster"),
@@ -359,10 +429,37 @@ fn player(film: &Arc<Remux>, role: Role) -> Player {
     Player { reader: film.read(role).unwrap(), pos: 0 }
 }
 
+/// A sample of a sound that is decoded, where they are known. They are different for more
+/// than a second.
+fn sample(at: i64, channel: i64) -> i16 {
+    (at * 7919 + channel * 31) as i16
+}
+
+/// The samples in the blocks of the third track, which are known: each block's time in milliseconds, the
+/// number of its first sample, and how many there are, all of which are what they should
+/// be. The sound is so many samples earlier than its blocks say.
+fn heard(found: &[Block], early: i64, what: &str) -> Vec<(i64, i64, i64)> {
+    let mut stretches = Vec::new();
+    for (_, time, flags, data) in found.iter().filter(|block| block.0 == 3) {
+        assert_eq!((*flags, data.len() % 4), (KEY, 0), "{what}");
+        let samples: Vec<_> = data.as_chunks().0.iter().map(|bytes| i16::from_le_bytes(*bytes)).collect();
+        // It is the one near this time that has the first sample.
+        let near = time * RATE / 1000 + early;
+        let is_first = |at: &i64| [sample(*at, 0), sample(*at, 1)] == samples[..2];
+        let first = (near - 480..near + 480).find(is_first);
+        let first = first.unwrap_or_else(|| panic!("{what}: nothing like it at {time}"));
+        for (at, pair) in (first..).zip(samples.as_chunks::<2>().0) {
+            assert_eq!(*pair, [sample(at, 0), sample(at, 1)], "{what}: {at} in the block at {time}");
+        }
+        stretches.push((*time, first, samples.len() as i64 / 2));
+    }
+    stretches
+}
+
 /// The keyframe a player should begin with to get to a moment.
 fn keyframe(made: &Made, moment: i64, every: i64) -> i64 {
     let mut keys: Vec<_> =
-        made.pictures.iter().filter(|(_, _, key, _)| *key).map(|(_, time, ..)| *time).collect();
+        made.pictures.iter().filter(|(_, _, flags, _)| *flags == KEY).map(|(_, time, ..)| *time).collect();
     keys.sort_unstable();
     let soon = keys.iter().find(|time| (moment..moment + every).contains(*time));
     *soon.unwrap_or_else(|| keys.iter().rfind(|time| **time < moment).unwrap())
@@ -373,10 +470,10 @@ async fn check(recipe: Recipe, what: &str) {
     let film = made.open().await;
     let mut player = player(&film, Role::Player);
     let cues = cues(&mut player).await;
-    assert_eq!(cues.len() as u64, recipe.seconds * 1000 / film.every as u64);
+    assert_eq!(cues.len() as u64, recipe.seconds * 1000 / ts(&film).every as u64);
     let step = (cues.len() / 13).max(1);
     for (moment, pos) in cues.iter().rev().step_by(step).chain([&cues[0]]) {
-        let from = keyframe(&made, *moment, film.every);
+        let from = keyframe(&made, *moment, ts(&film).every);
         let found = blocks(&mut player, *pos).await;
         compare(&found, made.from(from), &format!("{what}, from {moment}"));
     }
@@ -401,6 +498,42 @@ async fn leads_from_every_moment_to_the_end() {
     check(uneven, "uneven").await;
 }
 
+/// Android's player knows no AC-3 in a Matroska. It gets samples, if it takes those.
+#[tokio::test]
+async fn decodes_what_the_player_does_not_know() {
+    let made = Recipe { ac3: true, ..Recipe::default() }.make();
+    let told = |film: &Remux| film.sounds().map(|(name, comes)| (name.to_owned(), comes)).collect::<Vec<_>>();
+    assert_eq!(told(&*made.open().await), [("AAC".into(), true), ("AC-3".into(), false)]);
+
+    let film = Remux::open(made.place(), Can { samples: true, ..CAN }).await.unwrap().map(Arc::new).unwrap();
+    assert_eq!(told(&film), [("AAC".into(), true), ("AC-3".into(), true)]);
+    assert!(!film.decodes(0) && film.decodes(1));
+    let mut player = player(&film, Role::Player);
+    let cues = cues(&mut player).await;
+    for way in [0, 30, 77, 110] {
+        let (moment, pos) = cues[way];
+        let from = keyframe(&made, moment, ts(&film).every);
+        let (decoded, others): (Vec<_>, Vec<_>) =
+            blocks(&mut player, pos).await.into_iter().partition(|block| block.0 == 3);
+        compare(&others, made.from(from), &format!("beside it, from {moment}"));
+        // One behind the other to the end, from the first packet that begins behind the keyframe.
+        let first = from.div_euclid(32) * 32 + if from % 32 == 0 { 0 } else { 32 };
+        let mut next = first * 48;
+        let mut loud = 0.0;
+        for (_, time, _, data) in &decoded {
+            assert!((time * 48 - next).abs() <= 48, "{moment}: {time}, not {}", next / 48);
+            let samples =
+                data.as_chunks().0.iter().map(|bytes| f64::from(i16::from_le_bytes(*bytes)) / 32768.0);
+            loud += samples.map(|sample| sample * sample).sum::<f64>();
+            next += data.len() as i64 / 12;
+        }
+        assert_eq!(next, 30_000 / 32 * 32 * 48, "{moment}");
+        // Every speaker has a tone, a quarter as loud as can be.
+        let loud = (loud / ((next - first * 48) * 6) as f64).sqrt();
+        assert!((0.12..0.18).contains(&loud), "{moment}: {loud}");
+    }
+}
+
 /// Whoever looks for pictures goes through the beginning first.
 #[tokio::test]
 async fn shows_little_of_the_beginning_to_one_who_looks() {
@@ -418,7 +551,7 @@ async fn shows_little_of_the_beginning_to_one_who_looks() {
     }
     // All other moments are as they are for a player.
     for moment in [1, 41, 119] {
-        let from = keyframe(&made, cues[moment].0, film.every);
+        let from = keyframe(&made, cues[moment].0, ts(&film).every);
         let found = blocks(&mut player, cues[moment].1).await;
         compare(&found, made.from(from), &format!("a look at {moment}"));
     }
@@ -441,12 +574,12 @@ async fn shows_what_is_near_over_the_seek_bar() {
     for way in [0, 1, 6, 300, 301, 457, 600, 731, 959] {
         let (moment, pos) = cues[way];
         let found = blocks(&mut player, pos).await;
-        let [(1, from, true, _)] = found[..] else {
+        let [(1, from, KEY, _)] = found[..] else {
             panic!("{} for {moment}", found.len());
         };
         assert!((from - moment).abs() <= 3200, "{from} for {moment}");
         assert!(found[0] == made.from(from).0[0]);
-        exact += usize::from(from == keyframe(&made, moment, film.every));
+        exact += usize::from(from == keyframe(&made, moment, ts(&film).every));
 
         // It stays the same once somebody knows better.
         film.find(moment as f64 / 1000.0, Role::Index).await.unwrap();
@@ -465,6 +598,85 @@ impl Noise {
         let first = u64::from(self.0 >> 8);
         self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         (first << 24 | u64::from(self.0 >> 8)) % most
+    }
+
+    /// Something in a file is missing, stands there twice, or is not what it was, behind the
+    /// `first` bytes.
+    fn hit(&mut self, file: &mut Vec<u8>, first: usize) {
+        let at = first + self.below((file.len() - first) as u64 - 3000) as usize;
+        let len = self.below(3000) as usize;
+        match self.below(4) {
+            0 => drop(file.drain(at..at + len)),
+            1 => file.extend_from_within(at..at + len),
+            2 => file[at..at + len].fill(self.below(256) as u8),
+            _ => file[at] ^= 0xff,
+        }
+    }
+}
+
+/// Plays from two moments to the end, whatever comes.
+async fn play_some(film: &Arc<Remux>, noise: &mut Noise) {
+    let mut player = player(film, Role::Player);
+    let cues = cues(&mut player).await;
+    let tracks = 1..=1 + film.lines.len() as u64;
+    for _ in 0..2 {
+        let (_, pos) = cues[noise.below(cues.len() as u64) as usize];
+        let found = blocks(&mut player, pos).await;
+        assert!(found.iter().all(|(track, time, ..)| tracks.contains(track) && *time >= 0));
+    }
+}
+
+/// The system keeps pages of the file in mind, and throws others away: whatever is read
+/// again has to be the same. A decoder that begins in the middle of a sound may give other
+/// samples for so many milliseconds, but never more or fewer.
+async fn same_in_any_order(film: &Arc<Remux>, warm: i64) {
+    const LEN: usize = 1024 * 1024;
+    let begins = |way: u64, cluster: u64| film.header.len() as u64 + (way * film.clusters + cluster) * ROOM;
+    let mut player = player(film, Role::Player);
+    let mut all = Vec::new();
+    for (way, cluster) in [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (2, 0), (2, 1)] {
+        let begins = begins(way, cluster);
+        let mut data = vec![0; LEN];
+        assert_eq!(player.reader.read(begins, &mut data).await, Ok(LEN));
+        assert!(data[..4] == [0x1f, 0x43, 0xb6, 0x75], "{way} {cluster}");
+        // Up to there its decoder may have to find its feet.
+        player.pos = begins;
+        player.element().await;
+        let (_, len) = player.element().await;
+        let time = value(&player.bytes(len as usize).await) as i64;
+        let mut settled = 0;
+        if warm > 0 {
+            blocks_until(&mut player, begins, time + warm).await;
+            settled = (player.pos - begins) as usize;
+        }
+        all.push((begins, settled, data));
+    }
+    let mut noise = Noise(7);
+    for turn in 0..40 {
+        if turn % 6 == 0 {
+            player.reader = film.read(Role::Player).unwrap();
+        }
+        let (begins, settled, before) = &all[noise.below(all.len() as u64) as usize];
+        let at = noise.below(LEN as u64) as usize;
+        let len = noise.below((LEN - at).min(200_000) as u64 + 1) as usize;
+        let mut data = vec![1; len];
+        assert_eq!(player.reader.read(begins + at as u64, &mut data).await, Ok(len));
+        let differs = data.iter().zip(&before[at..]).rposition(|(one, other)| one != other);
+        assert!(differs.is_none_or(|last| at + last < *settled), "{begins}: {at} {differs:?}, {settled}");
+    }
+    // What the blocks say of themselves is the same even there.
+    let heads = |blocks: Vec<Block>| -> Vec<_> {
+        blocks.into_iter().map(|(track, time, flags, data)| (track, time, flags, data.len())).collect()
+    };
+    player.reader = film.read(Role::Player).unwrap();
+    let in_order = heads(blocks_until(&mut player, begins(0, 0), 11_000).await);
+    for cluster in [2, 1] {
+        // This reader knows where it begins, and made nothing else.
+        player.reader = film.read(Role::Player).unwrap();
+        player.reader.read(begins(0, cluster), &mut [0; 16]).await.unwrap();
+        player.reader.ways[0].made.clear();
+        let found = heads(blocks_until(&mut player, begins(0, cluster), 11_000).await);
+        assert!(!found.is_empty() && in_order.ends_with(&found), "{cluster}");
     }
 }
 
@@ -518,32 +730,17 @@ async fn makes_do_with_a_damaged_film() {
         let mut noise = Noise(seed);
         let mut file = whole.clone();
         for _ in 0..1 + seed % 30 {
-            let at = 2048 + noise.below(file.len() as u64 - 6000) as usize;
-            let len = noise.below(3000) as usize;
-            match noise.below(4) {
-                // Something is missing, stands there twice, or is not what it
-                // was.
-                0 => drop(file.drain(at..at + len)),
-                1 => file.extend_from_within(at..at + len),
-                2 => file[at..at + len].fill(noise.below(256) as u8),
-                _ => file[at] ^= 0xff,
-            }
+            noise.hit(&mut file, 2048);
         }
         if seed % 5 == 0 {
             file.truncate(2048 + noise.below(file.len() as u64 - 2048) as usize);
         }
         std::fs::write(&path, &file).unwrap();
-        let Some(film) = Remux::open(made.place()).await.unwrap().map(Arc::new) else {
+        let Some(film) = Remux::open(made.place(), CAN).await.unwrap().map(Arc::new) else {
             continue;
         };
         opened += 1;
-        let mut player = player(&film, Role::Player);
-        let cues = cues(&mut player).await;
-        for _ in 0..3 {
-            let (_, pos) = cues[noise.below(cues.len() as u64) as usize];
-            let found = blocks(&mut player, pos).await;
-            assert!(found.iter().all(|(track, time, ..)| (1..=3).contains(track) && *time >= 0));
-        }
+        play_some(&film, &mut noise).await;
     }
     assert!(opened > 40, "{opened}");
 }
@@ -592,12 +789,12 @@ async fn knows_how_far_the_sound_is_behind() {
         blocks_until(&mut player, cues[0].1, 12_000).await;
         // Where its sound is complete up to a time, in milliseconds.
         let file = std::fs::read(made.path()).unwrap();
-        let mut packets = Packets::new(film.film.layout, 0);
+        let mut packets = Packets::new(ts(&film).stream.layout, 0);
         packets.feed(&file);
         let mut sound = Vec::new();
         while let Some(packet) = packets.next() {
             if packet.stream == 0x101 && packet.begins {
-                sound.push((film.time_of(Unit::new(&packet).unwrap().time().unwrap()), packet.pos));
+                sound.push((ts(&film).time_of(Unit::new(&packet).unwrap().time().unwrap()), packet.pos));
             }
         }
         let index = film.index();
@@ -647,7 +844,7 @@ async fn goes_over_the_network_to_where_it_is_sent() {
     let url = origin.url("/film.ts").parse().unwrap();
     let file = HttpFile::new(Http::new().unwrap(), url, Access::default()).unwrap();
     let id = streams.open(file, None, Config::default()).await.unwrap().id;
-    assert!(streams.remux(id, |film| film.sounds().all(|sound| sound == ("AAC", true))).await);
+    assert!(streams.remux(id, CAN).await);
     let Some(StreamFile::Remuxed(reader)) = streams.descriptor(id, Role::Player) else {
         panic!("it has no other wrapping");
     };
@@ -687,12 +884,9 @@ async fn speakers_are_told_at_the_beginning() {
     let setup = [0x11, 0x80, 0x04, 0xc8, 0x00, 0x00, 0x00, 0x10, 0x00];
     for (name, channels, comes) in [("languages.ts", 2, true), ("sides.ts", 6, false)] {
         let place = Place::File(Arc::new(File::open(films.join(name)).unwrap()));
-        let film = Arc::new(Remux::open(place).await.unwrap().unwrap());
+        let film = Arc::new(Remux::open(place, CAN).await.unwrap().unwrap());
         assert_eq!(film.sounds().collect::<Vec<_>>(), [("AAC", comes)]);
-        assert!(film.tracks().iter().any(|track| match &track.kind {
-            Kind::Sound(sound) => (sound.channels, sound.sample_rate) == (channels, 48_000),
-            _ => false,
-        }));
+        assert_eq!((film.voices[0].channels, film.voices[0].rate), (channels, 48_000));
         let mut player = player(&film, Role::Player);
         let first = cues(&mut player).await[0].1;
         player.pos = 0;
@@ -713,11 +907,11 @@ async fn leaves_other_films_as_they_are() {
         Place::File(Arc::new(File::open(path).unwrap()))
     };
     // Something else, nothing, and one without pictures.
-    assert!(Remux::open(file("film.mkv", b"\x1a\x45\xdf\xa3 and more")).await.unwrap().is_none());
-    assert!(Remux::open(file("empty.ts", b"")).await.unwrap().is_none());
+    assert!(Remux::open(file("film.mkv", b"\x1a\x45\xdf\xa3 and more"), CAN).await.unwrap().is_none());
+    assert!(Remux::open(file("empty.ts", b""), CAN).await.unwrap().is_none());
     let tables =
         [packets(0, &of_programs(&[0x1000])), packets(0x1000, &of_streams(b"", &[(0x0f, 0x101, b"")]))]
             .concat();
     let sound = packets(0x101, &unit(0xc0, 9000, &adts(&[1; 300]).repeat(9)));
-    assert!(Remux::open(file("radio.ts", &[tables, sound].concat())).await.unwrap().is_none());
+    assert!(Remux::open(file("radio.ts", &[tables, sound].concat()), CAN).await.unwrap().is_none());
 }

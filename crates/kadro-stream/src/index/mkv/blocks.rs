@@ -25,9 +25,9 @@ pub(in crate::index) struct Blocks {
     pub first: u64,
 }
 
-/// What has to be done to a block before its text can be read.
+/// What has to be done to a block before what is in it can be read.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(in crate::index) enum Packing {
+pub(crate) enum Packing {
     #[default]
     None,
     Zlib,
@@ -188,9 +188,9 @@ impl Walk {
     }
 }
 
-/// The track a block belongs to, its moment within the cluster, and what is in
-/// it. `None` for several frames in one: no text comes like that, and no picture.
-pub fn split(block: &[u8]) -> Option<(u64, i16, &[u8])> {
+/// What a block begins with: the track it belongs to, its moment within the cluster, and
+/// its flags. Behind that is what it holds.
+pub(crate) fn begin(block: &[u8]) -> Option<(u64, i16, u8, &[u8])> {
     let first = *block.first()?;
     let len = first.leading_zeros() as usize + 1;
     if len > 8 {
@@ -199,8 +199,15 @@ pub fn split(block: &[u8]) -> Option<(u64, i16, &[u8])> {
     let mut cursor = Cursor(block);
     let track = cursor.number(len)? & ((1 << (7 * len)) - 1);
     let ticks = cursor.number(2)? as u16 as i16;
-    let flags = cursor.number(1)?;
-    (flags & 0x06 == 0).then_some((track, ticks, cursor.0))
+    let flags = cursor.number(1)? as u8;
+    Some((track, ticks, flags, cursor.0))
+}
+
+/// The track a block belongs to, its moment within the cluster, and what is in
+/// it. `None` for several frames in one: no text comes like that, and no picture.
+pub fn split(block: &[u8]) -> Option<(u64, i16, &[u8])> {
+    let (track, ticks, flags, data) = begin(block)?;
+    (flags & 0x06 == 0).then_some((track, ticks, data))
 }
 
 /// The bytes of a file around one place.

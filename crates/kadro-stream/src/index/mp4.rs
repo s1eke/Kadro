@@ -1,21 +1,17 @@
 //! The index of MP4 and QuickTime files (ISO/IEC 14496-12).
 
-use std::time::Duration;
+mod samples;
 
+pub(crate) use self::samples::{At, Samples};
 use super::{
     Cursor, Found, LARGEST, Point, Source,
-    texts::{Coding, Listed, Place, Subtitle},
+    texts::{Coding, Subtitle},
     tracks::{self, Kind, Picture, Sound},
 };
 use crate::Result;
 
 /// Boxes at the top of a file. More than a few means fragments.
 const MOST_BOXES: usize = 64;
-/// No film says more. A damaged table may claim billions.
-const MOST_TEXTS: usize = 200_000;
-/// Of plain PCM every value is a sample of its own. Android's player takes so
-/// many of a chunk for one packet, at the most.
-const MOST_VALUES: u32 = 8192;
 
 pub async fn read(source: &Source) -> Result<Option<Found>> {
     let mut pos = 0;
@@ -57,6 +53,24 @@ pub async fn read(source: &Source) -> Result<Option<Found>> {
 /// How long the movie is, in seconds, by its header alone: the first thing
 /// among the tables, which may be megabytes long.
 pub async fn length(source: &Source) -> Result<Option<f64>> {
+    let Some((pos, len)) = moov(source).await? else {
+        return Ok(None);
+    };
+    let start = source.bytes(pos, len.min(4096)).await?;
+    let times = find(&start, &[b"mvhd"]).and_then(header_times);
+    Ok(times.map(|(scale, length)| length as f64 / f64::from(scale)))
+}
+
+/// What a file says of its tracks, with all their tables, unless it is in fragments.
+pub(crate) async fn tables(source: &Source) -> Result<Option<Vec<u8>>> {
+    match moov(source).await?.filter(|(_, len)| *len <= LARGEST) {
+        Some((pos, len)) => source.bytes(pos, len).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+/// Where that is, and how long.
+async fn moov(source: &Source) -> Result<Option<(u64, u64)>> {
     let mut pos = 0;
     for _ in 0..MOST_BOXES {
         let head = source.bytes(pos, 16).await?;
@@ -64,9 +78,7 @@ pub async fn length(source: &Source) -> Result<Option<f64>> {
             break;
         };
         if &kind == b"moov" {
-            let start = source.bytes(pos + header, (len - header).min(4096)).await?;
-            let times = find(&start, &[b"mvhd"]).and_then(header_times);
-            return Ok(times.map(|(scale, length)| length as f64 / f64::from(scale)));
+            return Ok(Some((pos + header, len - header)));
         }
         pos = pos.saturating_add(len);
     }
@@ -88,7 +100,7 @@ fn box_head(head: &[u8], rest: u64) -> Option<([u8; 4], u64, u64)> {
 }
 
 /// The boxes in a box, with what is in them.
-fn boxes(data: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
+pub(crate) fn boxes(data: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
     let mut data = data;
     std::iter::from_fn(move || {
         let (kind, header, len) = box_head(data, data.len() as u64)?;
@@ -98,21 +110,26 @@ fn boxes(data: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
     })
 }
 
-fn find<'a>(data: &'a [u8], path: &[&[u8; 4]]) -> Option<&'a [u8]> {
+pub(crate) fn find<'a>(data: &'a [u8], path: &[&[u8; 4]]) -> Option<&'a [u8]> {
     path.iter().try_fold(data, |data, wanted| boxes(data).find(|(kind, _)| kind == *wanted).map(|b| b.1))
 }
 
-fn movie(moov: &[u8]) -> Option<Found> {
+/// The parts of a second in which a movie counts.
+pub(crate) fn scale_of(moov: &[u8]) -> f64 {
+    find(moov, &[b"mvhd"]).and_then(header_times).map_or(1000.0, |(scale, _)| f64::from(scale))
+}
+
+pub(crate) fn movie(moov: &[u8]) -> Option<Found> {
     let times = find(moov, &[b"mvhd"]).and_then(header_times);
     let duration = times.map(|(scale, length)| length as f64 / f64::from(scale));
-    let scale = times.map_or(1000.0, |(scale, _)| f64::from(scale));
+    let scale = scale_of(moov);
     let mut video = None;
     let mut others = Vec::new();
     let traks = || boxes(moov).filter(|(kind, _)| kind == b"trak").map(|(_, trak)| trak);
     for trak in traks() {
         match handler(trak) {
-            Some(b"vide") if video.is_none() => video = Track::read(trak, scale),
-            Some(b"soun") => others.extend(Track::read(trak, scale)),
+            Some(b"vide") if video.is_none() => video = Samples::of(trak, scale, None),
+            Some(b"soun") => others.extend(Samples::of(trak, scale, None)),
             _ => {}
         }
     }
@@ -126,7 +143,7 @@ fn movie(moov: &[u8]) -> Option<Found> {
     let Some(video) = video else {
         return Some(Found { duration, tracks, ..Found::default() });
     };
-    let mut points = video.keyframes();
+    let mut points = video.points();
     // A film that was cut may begin in the middle of what is shown from one
     // keyframe on. That is where a player begins, too.
     let hidden = points.iter().take_while(|point| point.time <= 0.0).count();
@@ -134,14 +151,14 @@ fn movie(moov: &[u8]) -> Option<Found> {
     if let Some(first) = points.first_mut() {
         first.time = first.time.max(0.0);
     }
-    for track in &others {
-        track.include(&mut points);
+    for sound in &others {
+        sound.include(&mut points);
     }
     Some(Found { duration, frame_rate: video.frame_rate(), points, tracks, ..Found::default() })
 }
 
 /// What a track is for: `vide`, `soun`.
-fn handler(trak: &[u8]) -> Option<&[u8; 4]> {
+pub(crate) fn handler(trak: &[u8]) -> Option<&[u8; 4]> {
     find(trak, &[b"mdia", b"hdlr"])?.get(8..)?.first_chunk()
 }
 
@@ -154,7 +171,7 @@ fn number_of(trak: &[u8]) -> Option<u32> {
 }
 
 /// What a track's boxes say of it. `scale` is the movie's.
-fn describe(trak: &[u8], scale: f64) -> Option<tracks::Track> {
+pub(crate) fn describe(trak: &[u8], scale: f64) -> Option<tracks::Track> {
     let media = find(trak, &[b"mdia"])?;
     // A version, how many there are, and the first of them.
     let samples = find(media, &[b"minf", b"stbl", b"stsd"])?.get(8..)?;
@@ -194,7 +211,7 @@ fn describe(trak: &[u8], scale: f64) -> Option<tracks::Track> {
                 2 => (number(40, 4)? as u32, f64::from_bits(number(32, 8)?) as u32),
                 _ => (number(16, 2)? as u32, number(24, 2)? as u32),
             };
-            let packet = Track::read(trak, scale).and_then(|track| track.packet(&format));
+            let packet = Samples::of(trak, scale, None).and_then(|samples| samples.lasts(&format));
             Kind::Sound(Sound {
                 channels,
                 sample_rate,
@@ -207,7 +224,7 @@ fn describe(trak: &[u8], scale: f64) -> Option<tracks::Track> {
                 b"wvtt" => Coding::Mp4Vtt,
                 _ => Coding::Other,
             };
-            let texts = Track::read(trak, scale).map(|track| track.texts());
+            let texts = Samples::of(trak, scale, None).map(|samples| samples.texts());
             Kind::Subtitle(Subtitle {
                 forced: &code == b"tx3g" && entry.get(8).is_some_and(|flags| flags & 0x80 != 0),
                 listed: texts.unwrap_or_default().into(),
@@ -268,28 +285,7 @@ fn language(media: &[u8]) -> Option<String> {
 
 /// What an `mp4a` or `mp4v` really is, by the type in its `esds` box.
 fn of_descriptor(esds: &[u8]) -> Option<&'static str> {
-    /// Goes into the descriptor `tag`, past its length of up to four bytes.
-    fn enter(cursor: &mut Cursor, tag: u64) -> Option<()> {
-        (cursor.number(1)? == tag).then_some(())?;
-        while cursor.number(1)? & 0x80 != 0 {}
-        Some(())
-    }
-    let mut cursor = Cursor(esds.get(4..)?);
-    enter(&mut cursor, 3)?;
-    cursor.take(2)?;
-    let more = cursor.number(1)?;
-    if more & 0x80 != 0 {
-        cursor.take(2)?;
-    }
-    if more & 0x40 != 0 {
-        let len = cursor.number(1)?;
-        cursor.take(len as usize)?;
-    }
-    if more & 0x20 != 0 {
-        cursor.take(2)?;
-    }
-    enter(&mut cursor, 4)?;
-    Some(match cursor.number(1)? {
+    Some(match descriptor(esds)?.0 {
         0x20 => "MPEG-4",
         0x21 => "H.264",
         0x23 => "H.265",
@@ -308,6 +304,42 @@ fn of_descriptor(esds: &[u8]) -> Option<&'static str> {
     })
 }
 
+/// The type in an `esds` box, and what is there for the decoder.
+pub(crate) fn descriptor(esds: &[u8]) -> Option<(u8, &[u8])> {
+    /// Goes into the descriptor `tag`, past its length of up to four bytes, which it gives.
+    fn enter(cursor: &mut Cursor, tag: u64) -> Option<usize> {
+        (cursor.number(1)? == tag).then_some(())?;
+        let mut len = 0;
+        for _ in 0..4 {
+            let part = cursor.number(1)? as usize;
+            len = len << 7 | part & 0x7f;
+            if part & 0x80 == 0 {
+                break;
+            }
+        }
+        Some(len)
+    }
+    let mut cursor = Cursor(esds.get(4..)?);
+    enter(&mut cursor, 3)?;
+    cursor.take(2)?;
+    let more = cursor.number(1)?;
+    if more & 0x80 != 0 {
+        cursor.take(2)?;
+    }
+    if more & 0x40 != 0 {
+        let len = cursor.number(1)?;
+        cursor.take(len as usize)?;
+    }
+    if more & 0x20 != 0 {
+        cursor.take(2)?;
+    }
+    enter(&mut cursor, 4)?;
+    let kind = cursor.number(1)? as u8;
+    // How it is sent comes in between.
+    let setup = cursor.take(12).and_then(|_| enter(&mut cursor, 5)).and_then(|len| cursor.0.get(..len));
+    Some((kind, setup.unwrap_or_default()))
+}
+
 /// The time scale and duration in an `mvhd` or `mdhd` box.
 fn header_times(data: &[u8]) -> Option<(u32, u64)> {
     let mut cursor = Cursor(data);
@@ -317,248 +349,6 @@ fn header_times(data: &[u8]) -> Option<(u32, u64)> {
     let scale = cursor.u32().filter(|scale| *scale > 0)?;
     let length = cursor.number(if long { 8 } else { 4 })?;
     Some((scale, length))
-}
-
-/// A track's sample tables.
-struct Track<'a> {
-    scale: f64,
-    /// How many seconds later than that it is shown, see [`shift`].
-    later: f64,
-    /// Runs of samples of the same duration: how many, how long.
-    durations: Vec<(u32, u32)>,
-    /// The same of how long each waits after its turn, when they are not shown
-    /// in the order they are in.
-    waits: Vec<(u32, u32)>,
-    /// The numbers of the keyframes, from 1. All are when there is no table.
-    keyframes: Option<Vec<u32>>,
-    /// From which chunk on how many samples there are in each.
-    chunk_runs: Vec<(u32, u32)>,
-    sizes: Sizes<'a>,
-    chunks: Chunks<'a>,
-}
-
-enum Sizes<'a> {
-    Same(u64, u32),
-    Table(&'a [u8]),
-}
-
-enum Chunks<'a> {
-    Short(&'a [u8]),
-    Long(&'a [u8]),
-}
-
-impl<'a> Track<'a> {
-    /// Reads the tables of a track. `scale` is the movie's.
-    fn read(trak: &'a [u8], scale: f64) -> Option<Self> {
-        let later = shift(trak, scale);
-        let media = find(trak, &[b"mdia"])?;
-        let (scale, _) = header_times(find(media, &[b"mdhd"])?)?;
-        let tables = find(media, &[b"minf", b"stbl"])?;
-        // Every table starts with a version, and the number of its rows.
-        let table = |name| {
-            let mut cursor = Cursor(find(tables, &[name])?);
-            cursor.u32()?;
-            let rows = cursor.u32()? as usize;
-            Some((cursor.0, rows))
-        };
-        let pairs = |name, width: usize| -> Option<Vec<(u32, u32)>> {
-            let (data, rows) = table(name)?;
-            let row = |row: &[u8]| {
-                let mut cursor = Cursor(row);
-                Some((cursor.u32()?, cursor.u32()?))
-            };
-            data.chunks_exact(width).take(rows).map(row).collect()
-        };
-        let sizes = {
-            let mut cursor = Cursor(find(tables, &[b"stsz"])?);
-            cursor.u32()?;
-            let (same, count) = (cursor.u32()?, cursor.u32()?);
-            match same {
-                0 => Sizes::Table(cursor.0),
-                size => Sizes::Same(u64::from(size), count),
-            }
-        };
-        Some(Track {
-            scale: f64::from(scale),
-            later,
-            durations: pairs(b"stts", 8)?,
-            waits: pairs(b"ctts", 8).unwrap_or_default(),
-            keyframes: table(b"stss").map(|(data, rows)| {
-                let (numbers, _) = data.as_chunks();
-                let numbers = numbers.iter().take(rows);
-                numbers.map(|n| u32::from_be_bytes(*n)).collect()
-            }),
-            chunk_runs: pairs(b"stsc", 12)?,
-            sizes,
-            chunks: match (table(b"stco"), table(b"co64")) {
-                (Some((data, _)), _) => Chunks::Short(data),
-                (_, Some((data, _))) => Chunks::Long(data),
-                _ => return None,
-            },
-        })
-    }
-
-    /// Calls `f` with each sample's number, the time of its turn and its place,
-    /// until it returns `false`.
-    fn each(&self, mut f: impl FnMut(u32, f64, u64) -> bool) {
-        let mut number = 0;
-        let mut durations = self.durations.iter().copied();
-        let mut run = durations.next().unwrap_or((0, 0));
-        let mut time = 0u64;
-        for chunk in 0u32.. {
-            let Some(start) = self.chunks.get(chunk) else {
-                return;
-            };
-            let after = self.chunk_runs.partition_point(|(first, _)| *first <= chunk + 1);
-            let Some((_, samples)) = after.checked_sub(1).map(|i| self.chunk_runs[i]) else {
-                return;
-            };
-            let mut pos = start;
-            for _ in 0..samples {
-                let Some(size) = self.sizes.get(number) else {
-                    return;
-                };
-                if !f(number + 1, time as f64 / self.scale + self.later, pos) {
-                    return;
-                }
-                pos = pos.saturating_add(size);
-                number += 1;
-                while run.0 == 0 {
-                    match durations.next() {
-                        Some(next) => run = next,
-                        None => return,
-                    }
-                }
-                run.0 -= 1;
-                time += u64::from(run.1);
-            }
-        }
-    }
-
-    /// How many seconds after its turn a sample is shown, for one that asks by
-    /// rising numbers.
-    fn wait(&self) -> impl FnMut(u32) -> f64 {
-        let mut runs = self.waits.iter();
-        let (mut until, mut wait) = (0, 0);
-        move |number| {
-            while u64::from(number) > until {
-                let Some((count, next)) = runs.next() else {
-                    return 0.0;
-                };
-                until += u64::from(*count);
-                // Some write negative ones where the format knows none.
-                wait = next.cast_signed();
-            }
-            f64::from(wait) / self.scale
-        }
-    }
-
-    /// Its samples as texts.
-    fn texts(&self) -> Vec<Listed> {
-        let mut texts: Vec<Listed> = Vec::new();
-        self.each(|number, time, pos| {
-            if let Some(before) = texts.last_mut() {
-                before.end = Some(time);
-            }
-            let len = self.sizes.get(number - 1).unwrap_or(0) as u32;
-            texts.push(Listed { time, end: None, place: Place::Bytes { pos, len } });
-            texts.len() < MOST_TEXTS
-        });
-        // The end of the last is that of the track.
-        let length: u64 =
-            self.durations.iter().map(|(count, each)| u64::from(*count) * u64::from(*each)).sum();
-        if let Some(last) = texts.last_mut() {
-            last.end = Some(length as f64 / self.scale + self.later);
-        }
-        // Many only say that there is nothing now: a length of 0.
-        texts.retain(|text| !matches!(text.place, Place::Bytes { len: ..=2, .. }));
-        texts
-    }
-
-    fn keyframes(&self) -> Vec<Point> {
-        let mut points = Vec::new();
-        let mut wait = self.wait();
-        match &self.keyframes {
-            Some(numbers) => {
-                let mut wanted = numbers.iter().copied().peekable();
-                self.each(|number, time, pos| {
-                    if wanted.next_if_eq(&number).is_some() {
-                        let time = time + wait(number);
-                        points.push(Point { time, pos });
-                    }
-                    wanted.peek().is_some()
-                });
-            }
-            None => {
-                // Every frame is one: a point a second is plenty.
-                let mut next = f64::MIN;
-                self.each(|_, time, pos| {
-                    if time >= next {
-                        points.push(Point { time, pos });
-                        next = time + 1.0;
-                    }
-                    true
-                });
-            }
-        }
-        points
-    }
-
-    /// Moves points back to where this track's samples for them begin: a
-    /// player reads all its tracks from the earliest place on.
-    fn include(&self, points: &mut [Point]) {
-        let mut points = points.iter_mut().peekable();
-        let mut last = None;
-        self.each(|_, time, pos| {
-            while let Some(point) = points.next_if(|point| point.time < time) {
-                point.pos = point.pos.min(last.unwrap_or(pos));
-            }
-            last = Some(pos);
-            points.peek().is_some()
-        });
-    }
-
-    /// How many seconds most of its samples take: the last one is often odd.
-    fn usual(&self) -> Option<f64> {
-        let (_, duration) = self.durations.iter().max_by_key(|(count, _)| *count)?;
-        (*duration > 0).then(|| f64::from(*duration) / self.scale)
-    }
-
-    fn frame_rate(&self) -> Option<f64> {
-        self.usual().map(|time| 1.0 / time)
-    }
-
-    /// How long a packet of sound plays that is in `format`.
-    fn packet(&self, format: &str) -> Option<Duration> {
-        let samples = match format {
-            "PCM" => self.chunk_runs.iter().map(|(_, samples)| *samples).max()?.min(MOST_VALUES),
-            _ => 1,
-        };
-        Duration::try_from_secs_f64(self.usual()? * f64::from(samples)).ok()
-    }
-}
-
-impl Sizes<'_> {
-    fn get(&self, sample: u32) -> Option<u64> {
-        match self {
-            Sizes::Same(size, count) => (sample < *count).then_some(*size),
-            Sizes::Table(data) => {
-                let start = sample as usize * 4;
-                Cursor(data.get(start..start + 4)?).u32().map(u64::from)
-            }
-        }
-    }
-}
-
-impl Chunks<'_> {
-    fn get(&self, chunk: u32) -> Option<u64> {
-        let (data, width) = match self {
-            Chunks::Short(data) => (data, 4),
-            Chunks::Long(data) => (data, 8),
-        };
-        let start = chunk as usize * width;
-        Cursor(data.get(start..start + width)?).number(width)
-    }
 }
 
 /// Where the fragments of a file are, and how long it plays, from its `sidx`
@@ -590,10 +380,13 @@ fn segment_index(data: &[u8], after: u64) -> Option<(Vec<Point>, f64)> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub mod tests {
+    use std::time::Duration;
 
-    fn atom(kind: &[u8; 4], parts: &[&[u8]]) -> Vec<u8> {
+    use super::{samples::MOST_TEXTS, *};
+    use crate::index::texts::Place;
+
+    pub fn atom(kind: &[u8; 4], parts: &[&[u8]]) -> Vec<u8> {
         let data = parts.concat();
         let mut atom = (data.len() as u32 + 8).to_be_bytes().to_vec();
         atom.extend_from_slice(kind);
@@ -601,7 +394,7 @@ mod tests {
         atom
     }
 
-    fn numbers(numbers: &[u32]) -> Vec<u8> {
+    pub fn numbers(numbers: &[u32]) -> Vec<u8> {
         numbers.iter().flat_map(|n| n.to_be_bytes()).collect()
     }
 
@@ -758,7 +551,8 @@ mod tests {
                 atom(b"stco", &[&numbers(&[0, 1, 100])]),
             ];
             let trak = track(b"soun", 44_100, &[&tables.concat()]);
-            let packet = Track::read(&trak[8..], 1000.0).unwrap().packet(format);
+            // `atom` gives it a header.
+            let packet = Samples::of(&trak[8..], 1000.0, None).unwrap().lasts(format);
             packet.map(|time| time.as_millis())
         };
         assert_eq!(ms("MP3", [3000, 1152], 5), Some(26));
@@ -810,8 +604,34 @@ mod tests {
             atom(b"stco", &[&numbers(&[0, 1, 100])]),
         ];
         let trak = track(b"sbtl", 1000, &[&tables.concat()]);
-        // `atom` gives it a header.
-        assert_eq!(Track::read(&trak[8..], 1000.0).unwrap().texts().len(), MOST_TEXTS);
+        assert_eq!(Samples::of(&trak[8..], 1000.0, None).unwrap().texts().len(), MOST_TEXTS);
+    }
+
+    /// Whoever counted them would be at it for minutes.
+    #[test]
+    fn does_not_count_samples_one_by_one() {
+        let many = u32::MAX - 7;
+        let tables = |places: &[u32]| {
+            let every = (many / places.len() as u32).next_multiple_of(2);
+            [
+                atom(b"stts", &[&numbers(&[0, 1, many, 1])]),
+                atom(b"stsc", &[&numbers(&[0, 1, 1, every, 1])]),
+                atom(b"stsz", &[&numbers(&[0, 1, many])]),
+                atom(b"stco", &[&numbers(&[0, places.len() as u32]), &numbers(places)]),
+            ]
+            .concat()
+        };
+        let mvhd = atom(b"mvhd", &[&numbers(&[0, 0, 0, 1, 20_000]), &[0; 80]]);
+        // Each picture is a keyframe, and each value a sample.
+        let picture = track(b"vide", 1 << 18, &[&tables(&[1 << 30])]);
+        let sound = track(b"soun", 192_000, &[&tables(&[100, u32::MAX])]);
+        let found = movie(&[mvhd, picture, sound].concat()).unwrap();
+        assert_eq!(found.points.len(), 1 << 14);
+        // Where the sound is that is heard then, in front of the picture, or that itself.
+        let place = |second: usize| found.points[second].pos - found.points[second].time as u64 * 192_000;
+        assert_eq!((place(0), place(5000)), (100, 100));
+        let point = found.points[12_000];
+        assert_eq!((point.time, point.pos), (12_000.0, (1 << 30) + 12_000 * (1 << 18)));
     }
 
     #[test]

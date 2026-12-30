@@ -1,7 +1,5 @@
 //! Writes Matroska (RFC 9559), as much of it as a player needs.
 
-use crate::index::ts::{Film, Voice, pictures::Shape, tables::Coding};
-
 const EBML: u32 = 0x1a45_dfa3;
 const SEGMENT: u32 = 0x1853_8067;
 const SEEK_HEAD: u32 = 0x114d_9b74;
@@ -13,6 +11,11 @@ const CLUSTER: u32 = 0x1f43_b675;
 const TIMESTAMP: u32 = 0xe7;
 const VOID: u32 = 0xec;
 const SIMPLE_BLOCK: u8 = 0xa3;
+
+/// What a block says of itself: that one can begin with it, and that there are several
+/// packets in it, in one of three ways.
+pub const KEY: u8 = 0x80;
+pub const LACED: u8 = 0x06;
 
 /// The head of an element that says its length in eight bytes, for one with an
 /// `id` of four.
@@ -30,7 +33,7 @@ fn long(len: u64) -> [u8; 8] {
 }
 
 /// An element with what is in it.
-fn element(id: u32, data: &[u8]) -> Vec<u8> {
+pub fn element(id: u32, data: &[u8]) -> Vec<u8> {
     let mut made: Vec<u8> = id_of(id).collect();
     match data.len() {
         // All ones would say that nobody knows.
@@ -41,17 +44,17 @@ fn element(id: u32, data: &[u8]) -> Vec<u8> {
     made
 }
 
-fn number(id: u32, number: u64) -> Vec<u8> {
+pub fn number(id: u32, number: u64) -> Vec<u8> {
     let bytes = number.to_be_bytes();
     let first = bytes.iter().position(|byte| *byte != 0).unwrap_or(7);
     element(id, &bytes[first..])
 }
 
-fn float(id: u32, number: f64) -> Vec<u8> {
+pub fn float(id: u32, number: f64) -> Vec<u8> {
     element(id, &number.to_be_bytes())
 }
 
-fn text(id: u32, text: &str) -> Vec<u8> {
+pub fn text(id: u32, text: &str) -> Vec<u8> {
     element(id, text.as_bytes())
 }
 
@@ -76,28 +79,16 @@ pub fn timestamp(time: u64) -> Vec<u8> {
 
 /// Adds a block to a cluster: something to be shown or heard `after` the time
 /// of that. `write` writes it.
-pub fn block(made: &mut Vec<u8>, track: u8, after: i16, key: bool, write: impl FnOnce(&mut Vec<u8>)) {
+pub fn block(made: &mut Vec<u8>, track: u8, after: i16, flags: u8, write: impl FnOnce(&mut Vec<u8>)) {
     made.push(SIMPLE_BLOCK);
     let len_at = made.len();
     made.extend([0; 4]);
     made.push(0x80 | track);
     made.extend(after.to_be_bytes());
-    made.push(if key { 0x80 } else { 0 });
+    made.push(flags);
     write(made);
     let len = (made.len() - len_at - 4) as u32 | 0x1000_0000;
     made[len_at..len_at + 4].copy_from_slice(&len.to_be_bytes());
-}
-
-/// Whether a player finds the sound of `voice` in Matroska: Android's knows no
-/// AC-3 and no DTS there. Nor does it play a film whose AAC lists its speakers, unless
-/// there are two of them.
-pub fn carries(voice: &Voice) -> bool {
-    match voice.coding {
-        Coding::Aac if voice.frame.channels == 0 => (1..=2).contains(&voice.channels),
-        Coding::Aac => true,
-        Coding::Mpeg => voice.frame.sort > 1,
-        _ => false,
-    }
 }
 
 /// Where a player finds the film from a moment on.
@@ -143,13 +134,10 @@ pub fn still(entry: &[u8], block: &[u8]) -> Vec<u8> {
     [ebml(), element(SEGMENT, &[info(1.0), tracks, cluster].concat())].concat()
 }
 
-/// What comes before the clusters, which take up `behind` bytes. It says where
-/// to find each moment.
-pub fn header(film: &Film, voices: &[Voice], entries: &[Entry], behind: u64) -> Vec<u8> {
-    let (ebml, info) = (ebml(), info(film.duration));
-    let sounds = voices.iter().zip(2..).map(|(voice, number)| sound(voice, number));
-    let tracks: Vec<u8> = std::iter::once(picture(film)).chain(sounds).flatten().collect();
-    let tracks = element(TRACKS, &tracks);
+/// What comes before the clusters, which take up `behind` bytes: how many seconds the
+/// film plays, what its `tracks` are, and where to find each moment.
+pub fn header(duration: f64, tracks: &[Vec<u8>], entries: &[Entry], behind: u64) -> Vec<u8> {
+    let (ebml, info, tracks) = (ebml(), info(duration), element(TRACKS, &tracks.concat()));
 
     // All places count from behind the head of the segment, and each takes as
     // many bytes wherever it is.
@@ -184,7 +172,13 @@ pub fn header(film: &Film, voices: &[Voice], entries: &[Entry], behind: u64) -> 
     made
 }
 
-fn track(id: u8, kind: u64, codec: &str, setup: &[u8], more: &[Vec<u8>]) -> Vec<u8> {
+/// What a track is.
+pub const PICTURE: u64 = 1;
+pub const SOUND: u64 = 2;
+
+/// The entry of a track: `setup` is for its decoder, and `more` is what else there is to
+/// say.
+pub fn track(id: u8, kind: u64, codec: &str, setup: &[u8], more: &[Vec<u8>]) -> Vec<u8> {
     let mut parts = vec![
         number(0xd7, u64::from(id)),
         number(0x73c5, u64::from(id)),
@@ -200,43 +194,11 @@ fn track(id: u8, kind: u64, codec: &str, setup: &[u8], more: &[Vec<u8>]) -> Vec<
     element(TRACK, &parts.concat())
 }
 
-fn picture(film: &Film) -> Vec<u8> {
-    let Shape { width, height, pixel, bits, colour, .. } = film.setup.shape;
-    let mut video = vec![number(0xb0, u64::from(width)), number(0xba, u64::from(height))];
-    if let Some((wide, high)) = pixel {
-        let shown = u64::from(width) * u64::from(wide) / u64::from(high);
-        video.extend([number(0x54b0, shown), number(0x54ba, u64::from(height))]);
-    }
-    if let Some(colour) = colour {
-        let parts = [
-            number(0x55b1, u64::from(colour.matrix)),
-            number(0x55b2, u64::from(bits)),
-            number(0x55b9, if colour.full { 2 } else { 1 }),
-            number(0x55ba, u64::from(colour.transfer)),
-            number(0x55bb, u64::from(colour.primaries)),
-        ];
-        video.push(element(0x55b0, &parts.concat()));
-    }
+/// The entry of a sound in samples of 16 bits, the lower byte first.
+pub fn samples(id: u8, language: Option<&str>, rate: u32, channels: u32) -> Vec<u8> {
+    let audio = [float(0xb5, f64::from(rate)), number(0x9f, u64::from(channels)), number(0x6264, 16)];
     let mut more = Vec::new();
-    more.extend(film.rate.map(|rate| number(0x23_e383, (1e9 / rate) as u64)));
-    more.push(element(0xe0, &video.concat()));
-    let codec = match film.coding {
-        Coding::H265 => "V_MPEGH/ISO/HEVC",
-        _ => "V_MPEG4/ISO/AVC",
-    };
-    track(1, 1, codec, &film.setup.record, &more)
-}
-
-fn sound(voice: &Voice, id: u8) -> Vec<u8> {
-    let frame = &voice.frame;
-    let audio = [float(0xb5, f64::from(frame.rate)), number(0x9f, u64::from(voice.channels))];
-    let mut more = Vec::new();
-    more.extend(voice.language.as_deref().map(|language| text(0x22_b59c, language)));
-    more.push(number(0x23_e383, frame.lasts().as_nanos() as u64));
+    more.extend(language.map(|language| text(0x22_b59c, language)));
     more.push(element(0xe1, &audio.concat()));
-    match voice.coding {
-        Coding::Aac => track(id, 2, "A_AAC", &voice.setup, &more),
-        _ if frame.sort == 3 => track(id, 2, "A_MPEG/L3", &[], &more),
-        _ => track(id, 2, "A_MPEG/L2", &[], &more),
-    }
+    track(id, SOUND, "A_PCM/INT/LIT", &[], &more)
 }

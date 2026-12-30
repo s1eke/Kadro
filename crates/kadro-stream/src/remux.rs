@@ -1,5 +1,5 @@
-//! A film in a wrapping the system's player does not get along with, as one it
-//! does.
+//! A film in a wrapping the system's player does not get along with, or with sounds it
+//! has no decoder for, as one it plays.
 //!
 //! To get to a moment of a transport stream, Android's player reads everything
 //! up to there: over the network that never ends. It gives H.265 in one up, and
@@ -14,32 +14,28 @@
 //! film, from the keyframe there to the end, and each cluster on it has more
 //! room than it could need. What is left over is to be passed over. The whole
 //! would take up hundreds of terabytes, of which a player reads what it plays.
+//!
+//! No system's player lets another decoder in, and Android's knows neither AC-3 nor DTS
+//! in Matroska, in no version. That is what most films have. But it plays samples there:
+//! so the sounds are decoded on their way into the file ([`sounds`]).
 
 pub(crate) mod matroska;
+mod mkv;
+mod mp4;
+mod sounds;
 #[cfg(test)]
 mod tests;
+mod ts;
 
-use std::{
-    collections::{BTreeMap, HashMap},
-    fs::File,
-    ops::Range,
-    sync::{Arc, Mutex, MutexGuard},
+use std::{fs::File, ops::Range, sync::Arc};
+
+use self::{
+    matroska::{Entry, KEY, LEAST},
+    sounds::{Decoding, Line, Plan, Trial, Voice, Way as Along},
 };
-
-use self::matroska::{Entry, LEAST};
 use crate::{
     Descriptor, Error, Index, Result, Role, Session,
-    index::{
-        Keyframes, Point, Source, Track,
-        ts::{
-            Film, SECOND, Voice,
-            packets::{Packet, Packets, Unit, ticks},
-            pictures::{is_key, repack},
-            sounds::{First, Next, first_frame, frame},
-            tables::Coding,
-        },
-    },
-    plan::BLOCK,
+    index::{Container, Source},
 };
 
 /// The room of a cluster, and what is in one at the most: another begins then.
@@ -57,32 +53,13 @@ const APART: u64 = 250;
 /// How much of what was made is kept: picture and sound are not read at the same
 /// pace.
 const KEPT: usize = 16 * 1024 * 1024;
-/// Read at once, and at the most where more is needed.
+/// Read at once.
 const PIECE: u64 = 32 * 1024;
-const STRETCH: u64 = 2 * 1024 * 1024;
-/// How much film to read for one of its pictures, in seconds.
-const GLANCE: f64 = 0.1;
-/// How far behind a cluster the end of a sound in it may be.
-const TAIL: u64 = 4 * 1024 * 1024;
-/// A picture so long before a moment, in milliseconds, is close enough to go on
-/// from there: another step towards it would take as long. Each step aims at one
-/// so far before it.
-const NEAR: i64 = 1200;
-const AIMED: i64 = 400;
-/// The place of a moment is known about so well, in milliseconds.
-const ABOUT: i64 = 250;
-/// A picture for the seek bar is taken near a moment. How near a place has to be
-/// that is known, in parts of the film and in milliseconds: from there to the
-/// moment it goes by how far it is.
-const PARTS: i64 = 300;
-const SLACK: Range<i64> = NEAR..10_000;
-/// So many steps towards a moment go by how far it is. Where that does not help,
-/// the others halve the way.
-const STEPS: usize = 5;
-/// How far apart the places are that are kept in mind, in milliseconds.
-const MARKS: i64 = 400;
-/// The sound of a moment is not further behind its picture, in milliseconds.
-const BEHIND: i64 = 3000;
+/// How far to go into a film, in bytes and in milliseconds, to hear what its sounds are.
+const TRIED: u64 = 4 * 1024 * 1024;
+const TRIED_FOR: i64 = 10_000;
+/// Parts of a second in which sounds have their times, in a millisecond.
+const MS: i64 = kadro_sound::SECOND / 1000;
 
 /// Where a film is.
 #[derive(Clone)]
@@ -104,124 +81,230 @@ impl Place {
     }
 }
 
+/// What the player gets along with.
+#[derive(Clone, Copy, Debug)]
+pub struct Can {
+    /// It plays samples of 16 bits out of Matroska.
+    pub samples: bool,
+    /// It has a decoder for sounds of this format, by the name people have for it.
+    pub decodes: fn(&str) -> bool,
+    /// It finds VP9 in an MP4.
+    pub vp9_in_mp4: bool,
+}
+
+impl Can {
+    /// For who takes pictures, and does not listen.
+    pub const SEE: Can = Can { samples: false, decodes: |_| false, vp9_in_mp4: true };
+}
+
 /// A film that is given another wrapping.
 pub struct Remux {
     place: Place,
     film: Film,
-    /// The sounds that come along.
+    /// All its sounds, and how each comes along.
     voices: Vec<Voice>,
+    /// Those that do: decoded, or as they are.
+    lines: Vec<Option<Arc<Plan>>>,
     /// The beginning of the file it seems to be.
     header: Vec<u8>,
-    /// How far the moments of the index are apart, in milliseconds.
-    every: i64,
-    /// How many there are, and the clusters there is room for on the way from
-    /// each.
+    /// How many moments there are in the index, and the clusters there is room for on the
+    /// way from each.
     ways: u64,
     clusters: u64,
-    /// Bytes of the film as it is.
-    size: u64,
-    known: Mutex<Known>,
 }
 
-/// What is known of where the moments of a film are.
-struct Known {
-    /// Some of its pictures: when they are shown, and where they begin. The last
-    /// mark is the end of the film.
-    marks: BTreeMap<i64, u64>,
-    /// The keyframe each way begins with, as far as somebody asked.
-    starts: HashMap<u64, Start>,
-    /// The same for who wants a picture for the seek bar.
-    glimpses: HashMap<u64, Start>,
-    /// How far keyframes are apart, in milliseconds.
-    apart: i64,
-    /// How far the sound of a moment lies behind its picture, in milliseconds of
-    /// film.
-    behind: i64,
-    index: Option<Arc<Index>>,
+/// A film as it is.
+enum Film {
+    Ts(Box<ts::Film>),
+    Mkv(Box<mkv::Film>),
+    Mp4(Box<mp4::Film>),
 }
 
-/// A picture, a keyframe as a rule: when it is shown, in milliseconds, and where
-/// it is.
+/// The picture a way through the film begins with, a keyframe as a rule: when it is
+/// shown, in milliseconds, and where it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Start {
     time: i64,
     pos: u64,
 }
 
-impl Known {
-    /// The marks before and after a moment. Outside of the film, they are the
-    /// same.
-    fn around(&self, time: i64) -> (Start, Start) {
-        let start = |(time, pos): (&i64, &u64)| Start { time: *time, pos: *pos };
-        let before = self.marks.range(..=time).next_back().map(start);
-        let after = self.marks.range(time + 1..).next().map(start);
-        let one = before.or(after).expect("a film has a beginning");
-        (before.unwrap_or(one), after.unwrap_or(one))
+/// Where a cluster begins in the film. In the middle of one of a Matroska the time that
+/// others there count from has to be known, too. In an MP4 it is the number of a picture, and
+/// the time from which on the sounds are in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Mark {
+    pos: u64,
+    base: i64,
+}
+
+impl Mark {
+    fn at(pos: u64) -> Self {
+        Mark { pos, base: 0 }
+    }
+}
+
+impl Film {
+    async fn open(source: &Source, can: Can) -> Result<Option<(Self, Vec<Voice>)>> {
+        Ok(match Container::of(source).await? {
+            Some(Container::Ts) => {
+                ts::Film::open(source, can).await?.map(|(film, voices)| (Film::Ts(Box::new(film)), voices))
+            }
+            Some(Container::Mkv) if can.samples => {
+                mkv::Film::open(source).await?.map(|(film, voices)| (Film::Mkv(Box::new(film)), voices))
+            }
+            Some(Container::Mp4) => {
+                mp4::Film::open(source, can).await?.map(|(film, voices)| (Film::Mp4(Box::new(film)), voices))
+            }
+            _ => None,
+        })
     }
 
-    /// About where a moment is.
-    fn place(&self, time: i64) -> u64 {
-        let (before, after) = self.around(time);
-        let share = (time - before.time) as f64 / (after.time - before.time).max(1) as f64;
-        before.pos + ((after.pos - before.pos) as f64 * share.clamp(0.0, 1.0)) as u64
+    /// Whether the player gets along with the wrapping it has.
+    fn plays(&self) -> bool {
+        match self {
+            Film::Ts(_) => false,
+            Film::Mkv(_) => true,
+            Film::Mp4(film) => film.shows,
+        }
+    }
+
+    /// Leaves out the sounds that do not come along.
+    fn keep(&mut self, comes: impl FnMut(usize) -> bool) {
+        match self {
+            Film::Ts(film) => film.keep(comes),
+            Film::Mkv(film) => film.keep(comes),
+            Film::Mp4(film) => film.keep(comes),
+        }
+    }
+
+    /// In seconds.
+    fn duration(&self) -> f64 {
+        match self {
+            Film::Ts(film) => film.stream.duration,
+            Film::Mkv(film) => film.duration,
+            Film::Mp4(film) => film.duration,
+        }
+    }
+
+    /// The moments of the index, in milliseconds.
+    fn moments(&self) -> Vec<u64> {
+        match self {
+            Film::Ts(film) => film.moments(),
+            Film::Mkv(film) => film.moments(),
+            Film::Mp4(film) => film.moments(),
+        }
+    }
+
+    /// The entries of its picture and of a sound that comes along as it is, in the list of
+    /// tracks.
+    fn picture(&self) -> Vec<u8> {
+        match self {
+            Film::Ts(film) => film.picture(),
+            Film::Mkv(film) => film.picture(),
+            Film::Mp4(film) => film.picture(),
+        }
+    }
+
+    fn sound(&self, number: usize, id: u8) -> Vec<u8> {
+        match self {
+            Film::Ts(film) => film.sound(number, id),
+            Film::Mkv(film) => film.sound(number, id),
+            Film::Mp4(film) => film.sound(number, id),
+        }
+    }
+
+    /// Where a way begins.
+    async fn start(&self, source: &Source, way: u64, role: Role) -> Result<Start> {
+        match self {
+            Film::Ts(film) if role == Role::Glimpse => film.glimpse(source, way).await,
+            Film::Ts(film) => film.start(source, way).await,
+            Film::Mkv(film) => Ok(film.start(way)),
+            Film::Mp4(film) => Ok(film.start(way)),
+        }
+    }
+
+    /// The way through it that a `cluster` takes. It is the first one if it is told `from`
+    /// when it goes.
+    fn walk(&self, mark: Mark, from: Option<i64>, cluster: &mut Cluster) -> Walk {
+        match self {
+            Film::Ts(film) => Walk::Ts(Box::new(ts::Walk::new(film, mark))),
+            Film::Mkv(_) => Walk::Mkv(mkv::Walk::new(mark, from.is_some())),
+            Film::Mp4(film) => Walk::Mp4(mp4::Walk::new(film, mark, from, cluster)),
+        }
     }
 }
 
 impl Remux {
-    /// Finds out whether the film at `place` is one that needs another wrapping,
-    /// and gets one. `None` if not.
-    pub async fn open(place: Place) -> Result<Option<Self>> {
+    /// Finds out whether the film at `place` is one that needs another wrapping for a
+    /// player that `can` do so much, and gets one. `None` if not, or if less would be heard
+    /// of it then.
+    pub async fn open(place: Place, can: Can) -> Result<Option<Self>> {
         let source = place.source(Role::Index)?;
-        let Some(film) = Film::open(&source).await? else {
+        let Some((mut film, voices)) = Film::open(&source, can).await? else {
             return Ok(None);
         };
-        if !matches!(film.coding, Coding::H264 | Coding::H265) {
-            return Ok(None);
+        let mut plans = tried(&film, &voices, &source).await?;
+        let comes = |at: usize| voices[at].way == Along::Plain || plans[at].is_some();
+        if film.plays() {
+            // It is worth it for something that is not heard otherwise.
+            if !(0..voices.len()).any(|at| voices[at].lost && comes(at)) {
+                return Ok(None);
+            }
+        } else {
+            let heard = |along: bool| {
+                (0..voices.len()).any(|at| comes(at) == along && (along || (can.decodes)(&voices[at].format)))
+            };
+            if !heard(true) && heard(false) {
+                return Ok(None);
+            }
         }
-        Ok(Some(Remux::new(place, film, source.size())))
-    }
+        film.keep(comes);
+        let along: Vec<_> = (0..voices.len()).filter(|at| comes(*at)).collect();
+        let lines: Vec<_> = along.iter().map(|at| plans[*at].take().map(Arc::new)).collect();
 
-    fn new(place: Place, film: Film, size: u64) -> Self {
-        let voices: Vec<_> = film.sounds.iter().filter(|voice| matroska::carries(voice)).cloned().collect();
-        let length = ((film.duration * 1000.0) as u64).max(1);
-        let every = APART.max(length.div_ceil(ENTRIES));
-        let ways = length.div_ceil(every);
+        let duration = film.duration();
+        let moments = film.moments();
+        let ways = moments.len() as u64;
         // One ends when it is full, or lasted long enough.
-        let clusters = length / LASTS as u64 + size / FULL as u64 + 16;
-        let entries: Vec<_> =
-            (0..ways).map(|way| Entry { time: way * every, pos: way * clusters * ROOM }).collect();
-        let header = matroska::header(&film, &voices, &entries, ways * clusters * ROOM);
-        let ms = |seconds: f64| (seconds * 1000.0) as i64;
-        let marks = film.marks.iter().map(|point| (ms(point.time), point.pos));
-        let known = Known {
-            marks: marks.chain([(ms(film.duration), size)]).collect(),
-            starts: HashMap::from([(0, Start { time: 0, pos: film.marks[0].pos })]),
-            glimpses: HashMap::new(),
-            apart: ms(film.apart),
-            behind: ms(film.behind).min(BEHIND),
-            index: None,
-        };
-        Remux {
-            place,
-            voices,
-            header,
-            every: every as i64,
-            ways,
-            clusters,
-            size,
-            known: Mutex::new(known),
-            film,
+        let decoded: u64 = lines.iter().flatten().map(|plan| plan.bitrate()).sum();
+        let most = source.size() + (duration * decoded as f64) as u64;
+        let clusters = (duration * 1000.0) as u64 / LASTS as u64 + most / FULL as u64 + 16;
+        let entries: Vec<_> = moments
+            .iter()
+            .zip(0..)
+            .map(|(time, way)| Entry { time: *time, pos: way * clusters * ROOM })
+            .collect();
+        let mut tracks = vec![film.picture()];
+        for (number, (line, at)) in lines.iter().zip(&along).enumerate() {
+            let id = number as u8 + 2;
+            tracks.push(match line {
+                Some(plan) => plan.entry(id, voices[*at].language.as_deref()),
+                None => film.sound(number, id),
+            });
         }
-    }
-
-    /// What there is in the film, also what does not come along.
-    pub fn tracks(&self) -> &[Track] {
-        &self.film.tracks
+        let header = matroska::header(duration, &tracks, &entries, ways * clusters * ROOM);
+        let voices = voices.into_iter().enumerate();
+        let voices = voices.map(|(at, voice)| match along.contains(&at) {
+            true => voice,
+            false => Voice { way: Along::Not, ..voice },
+        });
+        Ok(Some(Remux { voices: voices.collect(), place, film, lines, header, ways, clusters }))
     }
 
     /// The formats of its sounds, and whether each of them comes along.
-    pub fn sounds(&self) -> impl Iterator<Item = (&'static str, bool)> {
-        self.film.sounds.iter().map(|voice| (voice.format(), matroska::carries(voice)))
+    pub fn sounds(&self) -> impl Iterator<Item = (&str, bool)> {
+        self.voices.iter().map(|voice| (&voice.format[..], voice.way != Along::Not))
+    }
+
+    /// Whether the sound with this number is decoded on its way.
+    pub fn decodes(&self, sound: usize) -> bool {
+        self.voices.get(sound).is_some_and(|voice| matches!(voice.way, Along::Decoded(_)))
+    }
+
+    /// Whether pictures are better taken out of this than out of the film as it is. Of an MP4
+    /// whoever does that reads no more than is needed.
+    pub fn is_for_looks(&self) -> bool {
+        !matches!(&self.film, Film::Mp4(film) if film.shows)
     }
 
     /// The size of the file it seems to be.
@@ -245,286 +328,29 @@ impl Remux {
         })
     }
 
-    fn lock(&self) -> MutexGuard<'_, Known> {
-        self.known.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// Milliseconds from the beginning to a time in the stream.
-    fn time_of(&self, time: u64) -> i64 {
-        (self.film.seconds(time) * 1000.0).round() as i64
-    }
-
-    /// The way a player takes to a moment, in milliseconds.
-    fn way_at(&self, time: i64) -> u64 {
-        ((time / self.every).max(0) as u64).min(self.ways - 1)
-    }
-
     /// Finds the place a player begins at to show `time`, in seconds.
     pub async fn find(&self, time: f64, role: Role) -> Result<()> {
-        let source = self.place.source(role)?;
-        self.start(&source, self.way_at((time * 1000.0) as i64)).await.map(drop)
+        match &self.film {
+            Film::Ts(film) => film.find(&self.place.source(role)?, time).await,
+            _ => Ok(()),
+        }
     }
 
     /// Finds out about where that is, which takes less. It is what
     /// [`find`](Self::find) begins with.
     pub async fn approach(&self, time: f64, role: Role) -> Result<()> {
-        let source = self.place.source(role)?;
-        let moment = self.way_at((time * 1000.0) as i64) as i64 * self.every;
-        self.before(&source, self.looks_from(moment)).await.map(drop)
-    }
-
-    /// From where on the keyframe for a moment is looked for, in milliseconds.
-    /// It may be anywhere between the one before it and the moment.
-    fn looks_from(&self, moment: i64) -> i64 {
-        moment - self.lock().apart / 2
+        match &self.film {
+            Film::Ts(film) => film.approach(&self.place.source(role)?, time).await,
+            _ => Ok(()),
+        }
     }
 
     /// Where the moments of the film are, as far as that is known by now.
     pub fn index(&self) -> Arc<Index> {
-        let mut known = self.lock();
-        if let Some(index) = &known.index {
-            return index.clone();
-        }
-        let point = |(time, pos): (&i64, &u64)| Point { time: *time as f64 / 1000.0, pos: *pos };
-        let starts = known.starts.iter().map(|(way, start)| (*way, point((&start.time, &start.pos))));
-        let keyframes = Keyframes::Found {
-            every: self.every as f64 / 1000.0,
-            count: self.ways,
-            starts: starts.collect(),
-            apart: known.apart as f64 / 1000.0,
-        };
-        let points = known.marks.iter().map(point).collect();
-        let index =
-            Index::found(self.film.duration, self.size, points, keyframes, known.behind as f64 / 1000.0);
-        known.index.insert(Arc::new(index)).clone()
-    }
-
-    /// Takes note of a picture.
-    fn met(&self, picture: Start) {
-        let Start { time, pos } = picture;
-        let mut known = self.lock();
-        let before = known.marks.range(..=time).next_back().map(|(time, pos)| (*time, *pos));
-        let after = known.marks.range(time..).next().map(|(time, pos)| (*time, *pos));
-        // Not when it is close to another one, or time ran backwards.
-        let new = before.is_none_or(|(at, before)| time - at >= MARKS && before < pos)
-            && after.is_none_or(|(at, after)| at - time >= MARKS && pos < after);
-        if new {
-            known.marks.insert(time, pos);
-            known.index = None;
-        }
-    }
-
-    /// Takes note of how far some sound lies behind its picture.
-    fn lags(&self, behind: i64) {
-        let mut known = self.lock();
-        if behind > known.behind && behind <= BEHIND {
-            known.behind = behind;
-            known.index = None;
-        }
-    }
-
-    /// The keyframe a way begins with: the first one from its moment on, if that
-    /// comes before the next moment. Else the last one before it.
-    async fn start(&self, source: &Source, way: u64) -> Result<Start> {
-        let moment = way as i64 * self.every;
-        let first = {
-            let known = self.lock();
-            if let Some(start) = known.starts.get(&way) {
-                return Ok(*start);
-            }
-            known.starts[&0]
-        };
-        // A player needs all from the keyframe on, but nothing before that. So
-        // it is looked for from the moment back, a little further each time. At
-        // first to where it is if keyframes are as far apart as elsewhere.
-        let mut from = self.before(source, self.looks_from(moment)).await?.pos;
-        let mut until = self.size;
-        let mut usual = {
-            let known = self.lock();
-            Some(known.place(moment - known.apart - ABOUT))
-        };
-        let start = loop {
-            let moments = moment..moment + self.every;
-            let about = self.lock().place(moments.end);
-            let (found, end) = self.key(source, from..until, about, moments).await?;
-            if let Some(start) = found {
-                break start;
-            }
-            if from <= first.pos {
-                break first;
-            }
-            until = from;
-            let back = from.saturating_sub(2 * (end - from).max(PIECE));
-            let usual = usual.take().filter(|usual| (back..from.saturating_sub(PIECE)).contains(usual));
-            from = self.film.layout.align(usual.unwrap_or(back)).max(first.pos);
-        };
-        let mut known = self.lock();
-        known.apart = known.apart.max(moment - start.time);
-        // It is the one for all moments in between as well, and for its own.
-        for way in self.way_at(start.time)..=way {
-            known.starts.entry(way).or_insert(start);
-        }
-        known.index = None;
-        Ok(start)
-    }
-
-    /// The keyframe whose picture stands for the moment of a way over the seek
-    /// bar: the first one from about there on. The one a player begins with
-    /// takes twice as much to find, as a rule.
-    async fn glimpse(&self, source: &Source, way: u64) -> Result<Start> {
-        let moment = way as i64 * self.every;
-        let known = |known: &Known| known.glimpses.get(&way).or_else(|| known.starts.get(&way)).copied();
-        let found = known(&self.lock());
-        let start = match found {
-            Some(start) => start,
-            None => {
-                let from = self.looks_from(moment);
-                let slack = (self.film.duration as i64 * 1000 / PARTS).clamp(SLACK.start, SLACK.end);
-                self.near(source, from, |low, high| (from - low.time).min(high.time - from) <= slack).await?;
-                let (from, about) = {
-                    let known = self.lock();
-                    (self.film.layout.align(known.place(from)), known.place(from + known.apart))
-                };
-                match self.key(source, from..self.size, about, i64::MIN..i64::MAX).await?.0 {
-                    Some(start) => start,
-                    // There is none up to the end.
-                    None => self.start(source, way).await?,
-                }
-            }
-        };
-        // What was read of the way has to stay what it is.
-        Ok(*self.lock().glimpses.entry(way).or_insert(start))
-    }
-
-    /// A picture shortly before `wanted`.
-    async fn before(&self, source: &Source, wanted: i64) -> Result<Start> {
-        self.near(source, wanted, |low, _| wanted - low.time <= NEAR).await
-    }
-
-    /// Looks for pictures around `wanted` until those known before and after it
-    /// are `enough`. Gives the one before.
-    async fn near(
-        &self,
-        source: &Source,
-        wanted: i64,
-        enough: impl Fn(Start, Start) -> bool,
-    ) -> Result<Start> {
-        let (mut low, mut high) = self.lock().around(wanted);
-        let mut step = 0;
-        while !enough(low, high) && high.pos.saturating_sub(low.pos) > 2 * PIECE {
-            let share = (wanted - AIMED - low.time) as f64 / (high.time - low.time).max(1) as f64;
-            let share = if step < STEPS { share } else { 0.5 };
-            step += 1;
-            let guess = low.pos + ((high.pos - low.pos) as f64 * share.max(0.0)) as u64;
-            let guess = guess.clamp(low.pos + PIECE, high.pos - PIECE);
-            // What is in front of it in its block would come first.
-            let guess = Some(guess / BLOCK * BLOCK).filter(|begins| *begins > low.pos).unwrap_or(guess);
-            match self.picture(source, guess..high.pos).await? {
-                Some(found) if found.pos > low.pos => {
-                    self.met(found);
-                    if found.time <= wanted {
-                        low = found;
-                    } else {
-                        high = Start { time: found.time, pos: guess };
-                    }
-                }
-                // None begins from there on.
-                _ => high.pos = guess,
-            }
-        }
-        Ok(low)
-    }
-
-    /// The first picture that begins in a stretch.
-    async fn picture(&self, source: &Source, stretch: Range<u64>) -> Result<Option<Start>> {
-        // Enough for one or two of them: on the network, several requests take
-        // as long as one.
-        let piece = (self.size as f64 / self.film.duration * GLANCE) as u64;
-        let mut pos = self.film.layout.align(stretch.start);
-        let mut packets = Packets::new(self.film.layout, pos);
-        while pos < stretch.end {
-            let data = source.bytes(pos, piece.clamp(PIECE, STRETCH)).await?;
-            if data.is_empty() {
-                break;
-            }
-            pos += data.len() as u64;
-            packets.feed(&data);
-            while let Some(packet) = packets.next() {
-                if packet.stream != self.film.pictures || !packet.begins {
-                    continue;
-                }
-                if packet.pos >= stretch.end {
-                    return Ok(None);
-                }
-                if let Some(time) = Unit::new(&packet).and_then(|unit| unit.time()) {
-                    return Ok(Some(Start { time: self.time_of(time), pos: packet.pos }));
-                }
-            }
-        }
-        Ok(None)
-    }
-
-    /// The first keyframe in a stretch that is one of those `moments`, or else the
-    /// last one before them. And how far the stretch was looked through: as a
-    /// rule, that takes it up to `about`.
-    async fn key(
-        &self,
-        source: &Source,
-        stretch: Range<u64>,
-        about: u64,
-        moments: Range<i64>,
-    ) -> Result<(Option<Start>, u64)> {
-        let mut pos = stretch.start;
-        let mut packets = Packets::new(self.film.layout, pos);
-        let mut coming: Option<(Unit, i64)> = None;
-        let mut found: Option<Start> = None;
-        let len = about.min(stretch.end).saturating_sub(pos).clamp(PIECE, STRETCH);
-        let mut ahead = (pos, None);
-        loop {
-            if pos >= ahead.0 {
-                // It comes side by side, and is looked through as it comes.
-                ahead = (pos + len, source.ahead(pos..pos + len));
-            }
-            let data = source.bytes(pos, PIECE).await?;
-            if data.is_empty() {
-                return Ok((found, pos));
-            }
-            pos += data.len() as u64;
-            packets.feed(&data);
-            while let Some(packet) = packets.next() {
-                if packet.stream != self.film.pictures {
-                    continue;
-                }
-                if packet.begins {
-                    if packet.pos >= stretch.end {
-                        return Ok((found, packet.pos));
-                    }
-                    let unit = Unit::new(&packet);
-                    coming = unit.and_then(|unit| unit.time().map(|time| (unit, self.time_of(time))));
-                    if let Some((unit, time)) = &coming {
-                        if *time >= moments.end {
-                            // Every keyframe from here on is shown later still.
-                            return Ok((found, unit.pos));
-                        }
-                        self.met(Start { time: *time, pos: unit.pos });
-                    }
-                } else if let Some((unit, _)) = &mut coming {
-                    unit.take(&packet);
-                }
-                let sort = coming.as_ref().and_then(|(unit, _)| is_key(self.film.coding, unit.data()));
-                let Some((unit, time)) = coming.take_if(|_| sort.is_some()) else {
-                    continue;
-                };
-                if sort == Some(true) {
-                    let start = Start { time, pos: unit.pos };
-                    if let Some(before) = found.replace(start) {
-                        self.lock().apart = (time - before.time).max(100);
-                    }
-                    if time >= moments.start {
-                        return Ok((found, unit.pos));
-                    }
-                }
-            }
+        match &self.film {
+            Film::Ts(film) => film.index(),
+            Film::Mkv(film) => film.index.clone(),
+            Film::Mp4(film) => film.index.clone(),
         }
     }
 
@@ -541,6 +367,46 @@ impl Remux {
             _ => Part::End,
         }
     }
+
+    /// The sounds on their way into a cluster, for one that is read by `role`.
+    fn lines(&self, role: Role) -> Vec<Line> {
+        let line = |plan: &Option<Arc<Plan>>| match plan {
+            None => Line::Plain,
+            Some(plan) if role == Role::Player => Line::Decoded(plan.clone(), Decoding::default()),
+            // Who takes pictures does not listen.
+            Some(_) => Line::Left,
+        };
+        self.lines.iter().map(line).collect()
+    }
+}
+
+/// Hears what the sounds are that are to be decoded, and how each will be. There is
+/// nothing for the others, and for those nothing can be made of.
+async fn tried(film: &Film, voices: &[Voice], source: &Source) -> Result<Vec<Option<Plan>>> {
+    let trial = |voice: &Voice| match &voice.way {
+        Along::Decoded(format) => Line::Tried(Trial::new(format)),
+        _ => Line::Left,
+    };
+    let lines: Vec<_> = voices.iter().map(trial).collect();
+    let start = film.start(source, 0, Role::Player).await?;
+    let mut maker = Maker::new(film, Mark::at(start.pos), Some(start.time), TRIED_FOR, lines);
+    let over = |cluster: &Cluster| {
+        cluster.lines.iter().all(|line| !matches!(line, Line::Tried(trial) if !trial.is_over()))
+    };
+    let begins = maker.walk.wants().start;
+    let _ahead = (!over(&maker.cluster)).then(|| source.ahead(begins..begins + TRIED / 4));
+    let mut read = 0;
+    while !maker.cluster.whole && !over(&maker.cluster) && read < TRIED {
+        let wanted = maker.walk.wants();
+        let data = source.bytes(wanted.start, wanted.end - wanted.start).await?;
+        read += wanted.end - wanted.start;
+        maker.walk.feed(film, &data, &mut maker.cluster);
+    }
+    let plan = |(line, voice): (Line, &Voice)| match line {
+        Line::Tried(trial) => trial.plan(voice.rate, voice.channels),
+        _ => None,
+    };
+    Ok(maker.cluster.lines.into_iter().zip(voices).map(plan).collect())
 }
 
 enum Part {
@@ -601,17 +467,16 @@ impl Reader {
 
     /// Fills `into` with what is in a cluster from `offset` on.
     async fn cluster(&mut self, way: u64, number: usize, offset: usize, into: &mut [u8]) -> Result<()> {
-        match self.ways.iter().position(|one| one.number == way) {
+        // On its own: what is borrowed for a `match` stays so, while the reader goes from one
+        // thread to another.
+        let known = self.ways.iter().position(|one| one.number == way);
+        match known {
             Some(at) => {
                 let way = self.ways.remove(at);
                 self.ways.push(way);
             }
             None => {
-                let source = &self.input.source;
-                let start = match self.role {
-                    Role::Glimpse => self.film.glimpse(source, way).await?,
-                    _ => self.film.start(source, way).await?,
-                };
+                let start = self.film.film.start(&self.input.source, way, self.role).await?;
                 if self.ways.len() == WAYS {
                     self.ways.remove(0);
                 }
@@ -622,10 +487,11 @@ impl Reader {
                 };
                 self.ways.push(Way {
                     number: way,
+                    role: self.role,
                     start,
                     clusters,
                     lasts,
-                    begins: vec![start.pos],
+                    begins: vec![Mark::at(start.pos)],
                     len: None,
                     made: Vec::new(),
                 });
@@ -651,27 +517,30 @@ struct Input {
 }
 
 impl Input {
-    /// Fills `into`. Tells with how much: less only at the end.
-    async fn read(&mut self, pos: u64, into: &mut [u8]) -> Result<usize> {
-        if let Some(file) = &mut self.file {
-            return file.read(pos, into).await;
-        }
-        let data = self.source.bytes(pos, into.len() as u64).await?;
-        into[..data.len()].copy_from_slice(&data);
-        Ok(data.len())
+    /// Reads a stretch. Gives less only at the end.
+    async fn read(&mut self, stretch: Range<u64>) -> Result<Vec<u8>> {
+        let len = stretch.end - stretch.start;
+        let Some(file) = &mut self.file else {
+            return self.source.bytes(stretch.start, len).await;
+        };
+        let mut data = vec![0; len as usize];
+        let read = file.read(stretch.start, &mut data).await?;
+        data.truncate(read);
+        Ok(data)
     }
 }
 
 /// The way from one keyframe to the end of the film.
 struct Way {
     number: u64,
+    role: Role,
     start: Start,
     /// The clusters there is room for, and how long each lasts, in milliseconds. One
     /// that does not last has the picture it begins with, and nothing else.
     clusters: u64,
     lasts: i64,
     /// Where in the film each of its clusters begins, as far as they were made.
-    begins: Vec<u64>,
+    begins: Vec<Mark>,
     /// How many there are, once the end was reached.
     len: Option<usize>,
     /// Those kept, by their number. The one read last is at the end.
@@ -681,13 +550,7 @@ struct Way {
 impl Way {
     /// What is in the cluster `number`, at least up to `until` if there is so
     /// much.
-    async fn made(
-        &mut self,
-        film: &Arc<Remux>,
-        input: &mut Input,
-        number: usize,
-        until: usize,
-    ) -> Result<&[u8]> {
+    async fn made(&mut self, film: &Remux, input: &mut Input, number: usize, until: usize) -> Result<&[u8]> {
         // There is no room for more.
         let last = number as u64 + 1 >= self.clusters;
         // Where it begins shows when the one before is complete.
@@ -707,18 +570,17 @@ impl Way {
 
     /// Makes the cluster `number`, at least up to `until`. It is the last of
     /// those kept then.
-    async fn make(
-        &mut self,
-        film: &Arc<Remux>,
-        input: &mut Input,
-        number: usize,
-        until: usize,
-    ) -> Result<()> {
+    async fn make(&mut self, film: &Remux, input: &mut Input, number: usize, until: usize) -> Result<()> {
         let one = match self.made.iter().position(|(made, _)| *made == number) {
             Some(at) => self.made.remove(at),
             None => {
+                let mut before = self.made.iter_mut().filter(|(made, _)| *made + 1 == number);
+                let lines = match before.next() {
+                    Some((_, before)) => before.cluster.go_on(),
+                    None => film.lines(self.role),
+                };
                 let from = (number == 0).then_some(self.start.time);
-                (number, Maker::new(film, self.begins[number], from, self.lasts))
+                (number, Maker::new(&film.film, self.begins[number], from, self.lasts, lines))
             }
         };
         self.made.push(one);
@@ -728,10 +590,9 @@ impl Way {
             self.made.remove(0);
         }
         let (_, maker) = self.made.last_mut().expect("the one just added");
-        let mut data = vec![0; PIECE as usize];
         while !maker.cluster.whole && maker.cluster.data.len() < until {
-            let len = input.read(maker.next, &mut data).await?;
-            maker.feed(film, &data[..len]);
+            let data = input.read(maker.walk.wants()).await?;
+            maker.walk.feed(&film.film, &data, &mut maker.cluster);
         }
         if maker.cluster.whole && self.begins.len() == number + 1 && self.len.is_none() {
             match maker.cluster.end {
@@ -745,246 +606,168 @@ impl Way {
 
 /// Makes a cluster out of a stretch of the film.
 struct Maker {
-    packets: Packets,
-    /// Where the bytes are that it needs next.
-    next: u64,
+    walk: Walk,
     cluster: Cluster,
 }
 
-impl Maker {
-    /// From `pos` on. What is shown before `from` is left out.
-    fn new(film: &Arc<Remux>, pos: u64, from: Option<i64>, lasts: i64) -> Self {
-        Maker {
-            packets: Packets::new(film.film.layout, pos),
-            next: pos,
-            cluster: Cluster {
-                data: matroska::cluster(ROOM),
-                base: None,
-                lasts,
-                from: from.unwrap_or(0),
-                picture: None,
-                last: 0,
-                latest: None,
-                sounds: film.voices.iter().map(|_| Coming::default()).collect(),
-                end: None,
-                whole: false,
-            },
+/// The way through that stretch.
+enum Walk {
+    Ts(Box<ts::Walk>),
+    Mkv(mkv::Walk),
+    Mp4(mp4::Walk),
+}
+
+impl Walk {
+    /// The bytes it needs next.
+    fn wants(&self) -> Range<u64> {
+        match self {
+            Walk::Ts(walk) => walk.wants(),
+            Walk::Mkv(walk) => walk.wants(),
+            Walk::Mp4(walk) => walk.wants(),
         }
     }
 
+    /// Takes them in, as many as there are. There are none at the end of the film.
+    fn feed(&mut self, film: &Film, bytes: &[u8], cluster: &mut Cluster) {
+        match (self, film) {
+            (Walk::Ts(walk), Film::Ts(film)) => walk.feed(film, bytes, cluster),
+            (Walk::Mkv(walk), Film::Mkv(film)) => walk.feed(film, bytes, cluster),
+            (Walk::Mp4(walk), Film::Mp4(film)) => walk.feed(film, bytes, cluster),
+            _ => cluster.close(),
+        }
+    }
+}
+
+impl Maker {
+    /// From `mark` on. The first one of a way leaves out what is shown before `from`.
+    fn new(film: &Film, mark: Mark, from: Option<i64>, lasts: i64, lines: Vec<Line>) -> Self {
+        let mut cluster = Cluster {
+            data: matroska::cluster(ROOM),
+            base: None,
+            lasts,
+            from: from.unwrap_or(0),
+            lines,
+            end: None,
+            whole: false,
+        };
+        Maker { walk: film.walk(mark, from, &mut cluster), cluster }
+    }
+
     /// Nothing at all, for so many bytes.
-    fn nothing(film: &Arc<Remux>, len: u64) -> Self {
-        let mut maker = Maker::new(film, 0, None, 0);
+    fn nothing(film: &Remux, len: u64) -> Self {
+        let mut maker = Maker::new(&film.film, Mark::at(0), None, 0, Vec::new());
         maker.cluster.data = matroska::void(len);
         maker.cluster.whole = true;
         maker
     }
-
-    /// Takes in the bytes that follow. There are none at the end of the film.
-    fn feed(&mut self, film: &Remux, bytes: &[u8]) {
-        if bytes.is_empty() {
-            self.cluster.close(film);
-            return;
-        }
-        self.next += bytes.len() as u64;
-        self.packets.feed(bytes);
-        while let Some(packet) = self.packets.next() {
-            self.cluster.take(film, &packet);
-            if self.cluster.whole {
-                return;
-            }
-        }
-    }
 }
 
-/// A cluster, as far as it is made. What begins in its stretch of the film
-/// belongs to it, and nothing else.
+/// A cluster, as far as it is made.
 struct Cluster {
     data: Vec<u8>,
     /// The time that others count from, in milliseconds.
     base: Option<i64>,
     /// How long it is to last.
     lasts: i64,
+    /// What is shown or heard before is left out.
     from: i64,
-    /// The picture that is coming in, and when the one before was shown.
-    picture: Option<Unit>,
-    last: i64,
-    /// The latest time at which one that came in is shown.
-    latest: Option<i64>,
-    /// By the number of the sound.
-    sounds: Vec<Coming>,
+    /// By the numbers of the sounds.
+    lines: Vec<Line>,
     /// Where the next one begins, once there is one.
-    end: Option<u64>,
+    end: Option<Mark>,
     whole: bool,
 }
 
-/// The sound that is coming in.
-#[derive(Default)]
-struct Coming {
-    unit: Option<Unit>,
-    /// The beginning of a frame that goes on in the next unit, and its time, in
-    /// ticks.
-    rest: Vec<u8>,
-    time: Option<f64>,
-    /// Where frames begin is known: one follows on the other.
-    found: bool,
-    /// Only the rest still belongs to the cluster.
-    ending: bool,
-}
-
 impl Cluster {
-    fn take(&mut self, film: &Remux, packet: &Packet<'_>) {
-        if packet.stream == film.film.pictures {
-            if packet.begins {
-                if let Some(unit) = self.picture.take() {
-                    self.show(film, &unit);
-                }
-                let unit = Unit::new(packet);
-                let time = unit.as_ref().and_then(Unit::time).map(|time| film.time_of(time));
-                if self.lasts == 0
-                    && let Some((base, time)) = self.base.zip(time)
-                    && (time - base).abs() >= FIELD
-                {
-                    self.close(film);
-                    return;
-                }
-                self.latest = self.latest.max(time);
-                if self.end.is_none() && !self.ends(time, self.lasts.max(FIELD), packet.pos) {
-                    self.picture = unit;
-                }
-            } else if let Some(unit) = &mut self.picture {
-                unit.take(packet);
-            }
-        } else if self.lasts > 0
-            && let Some(number) = film.voices.iter().position(|voice| voice.stream == packet.stream)
-        {
-            if packet.begins {
-                self.play(film, number);
-                let unit = Unit::new(packet);
-                // Where there are no pictures any more.
-                let time = unit.as_ref().and_then(Unit::time).map(|time| film.time_of(time));
-                if self.end.is_none() {
-                    self.ends(time, 2 * self.lasts, packet.pos);
-                }
-                let coming = &mut self.sounds[number];
-                coming.ending = self.end.is_some();
-                coming.unit = unit.filter(|_| !coming.ending || !coming.rest.is_empty());
-            } else if let Some(unit) = &mut self.sounds[number].unit {
-                unit.take(packet);
-            }
-            if self.sounds[number].unit.as_ref().is_some_and(Unit::is_whole) {
-                self.play(film, number);
-            }
-        }
-        if let Some(end) = self.end {
-            let through = |coming: &Coming| coming.unit.is_none() && coming.rest.is_empty();
-            if self.picture.is_none() && self.sounds.iter().all(through) || packet.pos > end + TAIL {
-                self.close(film);
-            }
-        }
+    /// The sounds on their way into the next one.
+    fn go_on(&mut self) -> Vec<Line> {
+        let whole = self.whole;
+        let line = |line: &mut Line| match line {
+            Line::Plain => Line::Plain,
+            Line::Decoded(plan, decoding) if whole => Line::Decoded(plan.clone(), decoding.go_on()),
+            Line::Decoded(plan, _) => Line::Decoded(plan.clone(), Decoding::default()),
+            Line::Tried(_) | Line::Left => Line::Left,
+        };
+        self.lines.iter_mut().map(line).collect()
     }
 
-    /// Whether it ends in front of what begins at `pos` and is shown at `time`.
-    fn ends(&mut self, time: Option<i64>, lasts: i64, pos: u64) -> bool {
+    /// Whether the sound with this number stays as it is.
+    fn keeps(&self, number: usize) -> bool {
+        matches!(self.lines[number], Line::Plain)
+    }
+
+    /// Whether it ends in front of what begins at `mark` and is shown at `time`.
+    fn ends(&mut self, time: Option<i64>, lasts: i64, mark: Mark) -> bool {
         let Some(base) = self.base else {
             return false;
         };
         let after = time.map_or(0, |time| time - base);
         if after >= lasts || after < -lasts || self.data.len() >= FULL {
-            self.end = Some(pos);
+            self.end = Some(mark);
         }
         self.end.is_some()
     }
 
-    fn close(&mut self, film: &Remux) {
-        if let Some(unit) = self.picture.take() {
-            self.show(film, &unit);
-        }
-        for number in 0..self.sounds.len() {
-            self.play(film, number);
+    fn close(&mut self) {
+        for number in 0..self.lines.len() {
+            self.decode(number, |plan, decoding, write| decoding.end(plan, write));
         }
         self.whole = true;
         self.data.extend(matroska::void(ROOM - self.data.len() as u64));
     }
 
-    /// Adds a picture.
-    fn show(&mut self, film: &Remux, unit: &Unit) {
-        let one = 1000.0 / film.film.rate.unwrap_or(25.0);
-        let time = unit.time().map_or(self.last + one as i64, |time| film.time_of(time));
-        self.last = time;
-        // Those that come behind the first keyframe, but are shown before it,
-        // are made from others that are not here.
-        if time < self.from {
-            return;
-        }
-        film.met(Start { time, pos: unit.pos });
-        let (coding, data) = (film.film.coding, unit.data());
-        self.add(1, time, is_key(coding, data) == Some(true), data.len() * 2, |made| {
-            repack(coding, data, made)
-        });
+    /// Adds a picture of up to `most` bytes, which `write` writes.
+    fn show(&mut self, time: i64, key: bool, most: usize, write: impl FnOnce(&mut Vec<u8>)) {
+        self.add(1, time, if key { KEY } else { 0 }, most, write);
     }
 
-    /// Adds the sound that came in, as far as its frames are complete.
-    fn play(&mut self, film: &Remux, number: usize) {
-        let coming = &mut self.sounds[number];
-        let Some(unit) = coming.unit.take() else {
+    /// Adds a packet of a sound, heard at `time` in parts of a [`kadro_sound::SECOND`]. One
+    /// without a time is behind the one before it.
+    fn hear(&mut self, number: usize, time: Option<i64>, packet: &[u8]) {
+        match &mut self.lines[number] {
+            Line::Plain => {
+                if let Some(time) = time.map(rounded) {
+                    self.copy(number, time, 0, packet);
+                }
+            }
+            Line::Decoded(..) => {
+                let from = self.from * MS;
+                self.decode(number, |plan, decoding, write| decoding.take(plan, packet, time, from, write));
+            }
+            Line::Tried(trial) => trial.take(packet),
+            Line::Left => {}
+        }
+    }
+
+    /// Adds what a block of a sound holds, which may be several packets in one of the ways
+    /// Matroska has for that. Its time is in milliseconds.
+    fn copy(&mut self, number: usize, time: i64, laced: u8, packets: &[u8]) {
+        if time >= self.from {
+            let write = |made: &mut Vec<u8>| made.extend_from_slice(packets);
+            self.add(number as u8 + 2, time, KEY | laced, packets.len(), write);
+        }
+    }
+
+    /// Has a sound that is decoded do so, and adds the blocks it writes.
+    fn decode(
+        &mut self,
+        number: usize,
+        with: impl FnOnce(&Plan, &mut Decoding, &mut dyn FnMut(i64, &[i16])),
+    ) {
+        let Line::Decoded(plan, decoding) = &mut self.lines[number] else {
             return;
         };
-        let (coding, known) = (film.voices[number].coding, &film.voices[number].frame);
-        let mut data = std::mem::take(&mut coming.rest);
-        let begins = data.len();
-        data.extend_from_slice(unit.data());
-        if let Some((shown, heard)) = self.latest.zip(unit.time()) {
-            film.lags(shown - film.time_of(heard));
-        }
-        // The time of a unit is that of the first frame that begins in it.
-        let mut told = unit.time().map(|time| ticks(film.film.zero, time) as f64);
-        let (mut at, mut time) = (0, coming.time);
-        let ending = coming.ending;
-        let mut found = Vec::new();
-        while at < data.len() && !(ending && at >= begins) {
-            if at >= begins && told.is_some() {
-                time = told.take();
-            }
-            match frame(coding, &data[at..]) {
-                Next::Frame(frame) if coming.found => {
-                    if data.len() < at + frame.len {
-                        // It goes on in the next unit.
-                        break;
-                    }
-                    found.push((time, at + frame.header..at + frame.len));
-                    time = time.map(|time| time + f64::from(frame.samples) / f64::from(frame.rate) * SECOND);
-                    at += frame.len;
-                }
-                Next::More if coming.found => break,
-                _ => {
-                    let first = first_frame(coding, &data[at..], Some(known));
-                    let (First::At(after, _) | First::Maybe(after, _)) = first;
-                    at += after;
-                    coming.found = matches!(first, First::At(..));
-                    if !coming.found {
-                        break;
-                    }
-                }
-            }
-        }
-        if !ending {
-            coming.rest = data.split_off(at.min(data.len()));
-            coming.time = if at >= begins && told.is_some() { told } else { time };
-        }
-        for (time, range) in found {
-            let Some(time) = time.map(|time| (time / SECOND * 1000.0).round() as i64) else {
-                continue;
-            };
-            let sound = &data[range];
-            if time >= self.from {
-                self.add(number as u8 + 2, time, true, sound.len(), |made| made.extend_from_slice(sound));
-            }
-        }
+        let (plan, mut decoding) = (plan.clone(), std::mem::take(decoding));
+        with(&plan, &mut decoding, &mut |time, samples| {
+            let write =
+                |made: &mut Vec<u8>| made.extend(samples.iter().flat_map(|sample| sample.to_le_bytes()));
+            self.add(number as u8 + 2, rounded(time), KEY, size_of_val(samples), write);
+        });
+        self.lines[number] = Line::Decoded(plan, decoding);
     }
 
     /// Adds a block of up to `most` bytes, unless there is no room for it.
-    fn add(&mut self, track: u8, time: i64, key: bool, most: usize, write: impl FnOnce(&mut Vec<u8>)) {
+    fn add(&mut self, track: u8, time: i64, flags: u8, most: usize, write: impl FnOnce(&mut Vec<u8>)) {
         if (self.data.len() + most) as u64 + 64 + LEAST > ROOM || time < 0 {
             return;
         }
@@ -993,7 +776,12 @@ impl Cluster {
             time
         });
         if let Ok(after) = i16::try_from(time - base) {
-            matroska::block(&mut self.data, track, after, key, write);
+            matroska::block(&mut self.data, track, after, flags, write);
         }
     }
+}
+
+/// A sound's time in milliseconds.
+fn rounded(time: i64) -> i64 {
+    (time + MS / 2).div_euclid(MS)
 }

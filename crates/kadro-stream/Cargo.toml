@@ -20,6 +20,7 @@ httpdate = "1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 kadro-aac = { path = "../kadro-aac" }
+kadro-sound = { path = "../kadro-sound" }
 log = "0.4"
 md-5 = "0.11"
 miniz_oxide = "0.9"

@@ -55,8 +55,6 @@ pub struct Film {
     pub coding: Coding,
     pub setup: Setup,
     pub sounds: Vec<Voice>,
-    /// All there is in it.
-    pub tracks: Vec<Track>,
     /// The time of its first keyframe, in ticks.
     pub zero: u64,
     /// In seconds.
@@ -183,7 +181,6 @@ async fn look(source: &Source) -> Result<Option<(Vec<Track>, Option<Film>)>> {
         coding,
         setup,
         sounds: beginning.voices(),
-        tracks: tracks.clone(),
         zero,
         duration,
         rate,
@@ -430,7 +427,11 @@ impl Beginning {
             }
         };
         let first = self.of(Sort::Picture).next().map(|one| one.stream);
-        let shown = |one: &&Listed| one.coding.sort() != Sort::Picture || Some(one.stream) == first;
+        let shown = |one: &&Listed| match one.coding {
+            // Subtitles may go by the same number.
+            Coding::Dts => self.sounds.contains_key(&one.stream),
+            coding => coding.sort() != Sort::Picture || Some(one.stream) == first,
+        };
         self.listed.iter().filter(shown).map(track).collect()
     }
 }

@@ -1,0 +1,542 @@
+//! Matroska with sounds Android's player does not know.
+
+use super::{
+    super::{
+        matroska::{element, float, number, text},
+        mkv::{laced, packets},
+    },
+    *,
+};
+use crate::index::mkv::{
+    AUDIO, BLOCK, BLOCK_GROUP, CLUSTER, CODEC_ID, CODEC_PRIVATE, ENCODINGS, LANGUAGE, SEGMENT, SIMPLE_BLOCK,
+    TIMESTAMP, TRACK, TRACK_NUMBER, TRACK_TYPE,
+};
+
+/// It plays samples, and none of the formats that can be decoded for it.
+const CAN: Can = Can { samples: true, ..Can::SEE };
+
+/// The numbers of the tracks: none of them is what it will be.
+const PICTURES: u64 = 9;
+const PLAIN: u64 = 300;
+const SAMPLES: u64 = 3;
+const UNKNOWN: u64 = 4;
+
+/// A sound that the tests of `kadro-sound` have: its codec, its file, and how many samples
+/// a packet of it has.
+type Clip = (&'static str, &'static str, i64);
+
+const EAC3: Clip = ("A_EAC3", "5.1.eac3", 1536);
+const TRUEHD: Clip = ("A_TRUEHD", "5.1.thd", 40);
+
+/// How the blocks of the film are packed.
+#[derive(Clone, Copy, PartialEq)]
+enum Packed {
+    Not,
+    Zlib,
+    /// What all have in front is said once.
+    Stripped,
+}
+
+struct Recipe {
+    /// The sounds in it, by their tracks.
+    sounds: &'static [u64],
+    /// What is repeated as the one to be decoded. Otherwise that is of samples that are
+    /// known.
+    clip: Option<Clip>,
+    /// Whether it has an index.
+    cued: bool,
+    seconds: i64,
+    /// Pictures from one keyframe to the next. There are 25 a second.
+    group: u64,
+    /// The last pictures of a group come behind the next keyframe: they are made of both.
+    open: bool,
+    /// How long a cluster is, in milliseconds.
+    cluster: i64,
+    /// Nanoseconds in a tick.
+    scale: i64,
+    /// In which way several packets of a sound are in a block.
+    lacing: u8,
+    packed: Packed,
+    /// Blocks are in groups, which say of what others a picture is made.
+    groups: bool,
+    /// Clusters do not say how long they are.
+    live: bool,
+    /// What a decoder gives first is not part of the sound, for so many nanoseconds.
+    early: i64,
+    /// Without any sound, in milliseconds.
+    silent: std::ops::Range<i64>,
+}
+
+impl Default for Recipe {
+    fn default() -> Self {
+        Recipe {
+            sounds: &[UNKNOWN, PLAIN, SAMPLES],
+            clip: None,
+            cued: true,
+            seconds: 12,
+            group: 50,
+            open: false,
+            cluster: 1300,
+            scale: 1_000_000,
+            lacing: 0,
+            packed: Packed::Not,
+            groups: false,
+            live: false,
+            early: 0,
+            silent: 0..0,
+        }
+    }
+}
+
+struct Made {
+    dir: TempDir,
+    pictures: Vec<Block>,
+    /// The packets of the sound that comes along as it is, by their blocks.
+    plain: Vec<(i64, Vec<Vec<u8>>)>,
+}
+
+/// The packets of a block in one of the ways there are.
+fn lace(packets: &[Vec<u8>], way: u8) -> Vec<u8> {
+    let sizes: Vec<_> = packets.iter().map(Vec::len).collect();
+    let mut made = vec![packets.len() as u8 - 1];
+    match way {
+        0 => return packets.concat(),
+        0x02 => return laced(packets),
+        0x04 => assert!(sizes.iter().all(|size| *size == sizes[0])),
+        _ => {
+            let two = |value: i64| (value as u16 | 0x4000).to_be_bytes();
+            made.extend(two(sizes[0] as i64));
+            for pair in sizes[..sizes.len() - 1].windows(2) {
+                made.extend(two(pair[1] as i64 - pair[0] as i64 + 0x1fff));
+            }
+        }
+    }
+    [made, packets.concat()].concat()
+}
+
+impl Recipe {
+    fn ticks(&self, nanoseconds: i64) -> i64 {
+        (nanoseconds + self.scale / 2) / self.scale
+    }
+
+    fn pack(&self, data: Vec<u8>, stripped: &[u8]) -> Vec<u8> {
+        match self.packed {
+            Packed::Not => data,
+            Packed::Zlib => miniz_oxide::deflate::compress_to_vec_zlib(&data, 1),
+            Packed::Stripped => data.strip_prefix(stripped).unwrap().to_vec(),
+        }
+    }
+
+    fn track(&self, id: u64, kind: u64, codec: &str, setup: &[u8], more: &[u8], stripped: &[u8]) -> Vec<u8> {
+        let mut parts = vec![number(TRACK_NUMBER, id), number(0x73c5, id), number(TRACK_TYPE, kind)];
+        parts.push(text(CODEC_ID, codec));
+        let compression = match self.packed {
+            Packed::Not => None,
+            Packed::Zlib => Some(number(0x4254, 0)),
+            Packed::Stripped => Some([number(0x4254, 3), element(0x4255, stripped)].concat()),
+        };
+        // Zlib is for the setup as well.
+        let scope = if self.packed == Packed::Zlib { 3 } else { 1 };
+        if !setup.is_empty() {
+            let setup = if scope == 3 { self.pack(setup.to_vec(), b"") } else { setup.to_vec() };
+            parts.push(element(CODEC_PRIVATE, &setup));
+        }
+        parts.extend(compression.map(|how| {
+            let encoding = [number(0x5032, scope), element(0x5034, &how)].concat();
+            element(ENCODINGS, &element(0x6240, &encoding))
+        }));
+        parts.push(more.to_vec());
+        element(TRACK, &parts.concat())
+    }
+
+    fn make(&self) -> Made {
+        // When each comes in the file, in milliseconds, its track, its time in ticks, whether one
+        // can begin with it, and how it is laced.
+        let mut parts: Vec<(i64, u64, i64, bool, u8, Vec<u8>)> = Vec::new();
+        let mut pictures = Vec::new();
+        let order = if self.open { open_order } else { order };
+        for (turn, picture) in (0..).zip(order(self.seconds as u64 * 25, self.group)) {
+            let (key, time) = (picture % self.group == 0, picture as i64 * 40);
+            let data = [&b"\0\0\x01"[..], &filler(picture, 400 + picture as usize * 37 % 3000)].concat();
+            pictures.push((1, time, if key { KEY } else { 0 }, data.clone()));
+            let data = self.pack(data, b"\0\0\x01");
+            parts.push((turn * 40, PICTURES, self.ticks(time * 1_000_000), key, 0, data));
+        }
+        let many = if self.lacing == 0 { 1 } else { 3 };
+        let mut plain = Vec::new();
+        for block in 0..self.seconds * 1000 / (24 * many) {
+            let time = block * 24 * many;
+            let packets: Vec<_> = (0..many)
+                .map(|at| {
+                    let seed = (block * many + at) as u64;
+                    let more = if self.lacing == 0x04 { 0 } else { seed as usize * 53 % 700 };
+                    [&b"\xff\xfb"[..], &filler(seed, 90 + more)].concat()
+                })
+                .collect();
+            plain.push((time, packets.clone()));
+            let packed: Vec<_> = packets.into_iter().map(|packet| self.pack(packet, b"\xff\xfb")).collect();
+            // Those packed are not alike any more.
+            let lacing = if self.packed == Packed::Zlib { self.lacing & 0x02 } else { self.lacing };
+            let data = lace(&packed, lacing);
+            parts.push((time, PLAIN, self.ticks(time * 1_000_000), true, lacing, data));
+        }
+        // 1000 samples a packet: they fit into neither ticks nor blocks.
+        let clip = self.clip.map(|(_, name, _)| cut(name)).unwrap_or_default();
+        let each = self.clip.map_or(1000, |(.., each)| each);
+        for block in 0..self.seconds * RATE / (each * many) {
+            let first = block * each * many;
+            let begins = first * 1_000_000_000 / RATE;
+            if self.silent.contains(&(begins / 1_000_000)) {
+                continue;
+            }
+            let packet = |number: i64| -> Vec<u8> {
+                if self.clip.is_some() {
+                    return clip[number as usize % clip.len()].clone();
+                }
+                let from = number * each;
+                let sound = (from..from + each).flat_map(|at| [0, 1].map(|channel| sample(at, channel)));
+                // Of 24 bits.
+                sound.flat_map(|sample| [0, sample as u8, (sample >> 8) as u8]).collect()
+            };
+            let packets: Vec<_> = (0..many).map(|at| self.pack(packet(block * many + at), b"\0")).collect();
+            let lacing = if self.packed == Packed::Zlib { self.lacing & 0x02 } else { self.lacing };
+            let data = lace(&packets, lacing);
+            parts.push((begins / 1_000_000, SAMPLES, self.ticks(begins), true, lacing, data));
+        }
+        for block in 0..self.seconds * 10 {
+            parts.push((block * 100, UNKNOWN, self.ticks(block * 100_000_000), true, 0, vec![7; 50]));
+        }
+        parts.retain(|(_, track, ..)| *track == PICTURES || self.sounds.contains(track));
+        parts.sort_by_key(|(turn, ..)| *turn);
+
+        let mut clusters = Vec::new();
+        let mut cues: Vec<(i64, u64)> = Vec::new();
+        let mut len = 0u64;
+        for some in parts.chunk_by(|a, b| a.0 / self.cluster == b.0 / self.cluster) {
+            let base = some[0].2;
+            let mut blocks = number(TIMESTAMP, base as u64);
+            if self.live {
+                // What some have as well.
+                blocks = [element(0xbf, &[1, 2, 3, 4]), blocks, number(0xa7, 5), element(0xec, &[0; 300])]
+                    .concat();
+            }
+            for (_, track, time, key, lacing, data) in some {
+                if *track == PICTURES && *key {
+                    cues.push((*time, len));
+                }
+                let id = if *track < 0x80 {
+                    vec![0x80 | *track as u8]
+                } else {
+                    (*track as u16 | 0x4000).to_be_bytes().to_vec()
+                };
+                let after = ((time - base) as i16).to_be_bytes();
+                let flags = if *key && !self.groups { KEY | lacing } else { *lacing };
+                let block = [&id[..], &after, &[flags], data].concat();
+                blocks.extend(if self.groups {
+                    // Those that are made of others say so.
+                    let other = if *key { Vec::new() } else { element(0xfb, &[0xd8]) };
+                    element(BLOCK_GROUP, &[element(BLOCK, &block), other].concat())
+                } else {
+                    element(SIMPLE_BLOCK, &block)
+                });
+            }
+            let cluster = if self.live {
+                [&CLUSTER.to_be_bytes()[..], &[1, 255, 255, 255, 255, 255, 255, 255], &blocks].concat()
+            } else {
+                element(CLUSTER, &blocks)
+            };
+            len += cluster.len() as u64;
+            clusters.push(cluster);
+        }
+
+        let audio = |rate: f64, channels, bits| {
+            element(AUDIO, &[float(0xb5, rate), number(0x9f, channels), number(0x6264, bits)].concat())
+        };
+        let video = element(0xe0, &[number(0xb0, 640), number(0xba, 360)].concat());
+        let delay = number(0x56aa, self.early as u64);
+        let (codec, channels) = self.clip.map_or(("A_PCM/INT/LIT", 2), |(codec, ..)| (codec, 6));
+        let more = [text(LANGUAGE, "chi"), delay, audio(48_000.0, channels, 24)].concat();
+        let mut tracks = vec![
+            (UNKNOWN, self.track(UNKNOWN, 2, "A_REAL/COOK", b"", &audio(44_100.0, 2, 16), b"")),
+            (PICTURES, self.track(PICTURES, 1, "V_MPEG4/ISO/AVC", &filler(1, 300), &video, b"\0\0\x01")),
+            (PLAIN, self.track(PLAIN, 2, "A_MPEG/L3", b"", &audio(48_000.0, 2, 16), b"\xff\xfb")),
+            (SAMPLES, self.track(SAMPLES, 2, codec, b"", &more, b"\0")),
+        ];
+        tracks.retain(|(id, _)| *id == PICTURES || self.sounds.contains(id));
+        let tracks: Vec<_> = tracks.into_iter().map(|(_, track)| track).collect();
+        let duration = float(0x4489, (self.seconds * 1_000_000_000 / self.scale) as f64);
+        let info = element(0x1549_a966, &[number(0x2a_d7b1, self.scale as u64), duration].concat());
+        let tracks = element(0x1654_ae6b, &tracks.concat());
+        let place = |at: u64| element(0xf1, &at.to_be_bytes());
+        let cues_by = |begins: u64| {
+            let points = cues.iter().flat_map(|(time, at)| {
+                let places = element(0xb7, &[number(0xf7, PICTURES), place(begins + at)].concat());
+                element(0xbb, &[number(0xb3, *time as u64), places].concat())
+            });
+            element(0x1c53_bb6b, &points.collect::<Vec<_>>())
+        };
+        let begins = info.len() + tracks.len() + cues_by(0).len();
+        let mut index = cues_by(begins as u64);
+        if !self.cued {
+            index = matroska::void(index.len() as u64);
+        }
+        let ebml = element(0x1a45_dfa3, &text(0x4282, "matroska"));
+        let segment = [&SEGMENT.to_be_bytes()[..], &[1, 255, 255, 255, 255, 255, 255, 255]].concat();
+        let file = [ebml, segment, info, tracks, index, clusters.concat()].concat();
+        let dir = tempdir().unwrap();
+        std::fs::write(dir.path().join("film.mkv"), file).unwrap();
+        Made { dir, pictures, plain }
+    }
+}
+
+impl Made {
+    fn path(&self) -> PathBuf {
+        self.dir.path().join("film.mkv")
+    }
+
+    fn place(&self) -> Place {
+        Place::File(Arc::new(File::open(self.path()).unwrap()))
+    }
+
+    async fn open(&self) -> Arc<Remux> {
+        Arc::new(Remux::open(self.place(), CAN).await.unwrap().expect("a film"))
+    }
+}
+
+/// Goes from every moment to the end, as a player does.
+async fn check(recipe: Recipe, what: &str) {
+    let made = recipe.make();
+    let film = made.open().await;
+    let formats: Vec<_> = film.sounds().map(|(format, comes)| (format.to_owned(), comes)).collect();
+    assert_eq!(
+        formats.iter().map(|(_, comes)| *comes).collect::<Vec<_>>(),
+        [false, true, true],
+        "{formats:?}"
+    );
+    assert!((0..3).map(|sound| film.decodes(sound)).eq([false, false, true]));
+    let mut player = player(&film, Role::Player);
+    let cues = cues(&mut player).await;
+    let group = recipe.group as i64 * 40;
+    let early = recipe.early * RATE / 1_000_000_000;
+    assert_eq!(cues.len() as i64, (recipe.seconds * 1000 + group - 1) / group, "{what}");
+    for (number, (moment, pos)) in cues.iter().enumerate().rev() {
+        assert_eq!(*moment, number as i64 * group);
+        let what = format!("{what}, from {moment}");
+        let found = blocks(&mut player, *pos).await;
+        assert!(found.iter().all(|block| (1..=3).contains(&block.0)));
+
+        // The pictures from the keyframe on, as they are.
+        let begins = made.pictures.iter().position(|(_, time, flags, _)| *flags == KEY && time == moment);
+        let shown = made.pictures[begins.unwrap()..].iter().filter(|(_, time, ..)| time >= moment);
+        let pictures: Vec<_> = found.iter().filter(|block| block.0 == 1).collect();
+        assert!(pictures.iter().copied().eq(shown), "{what}: {} pictures", pictures.len());
+
+        // The sound that needs nothing, however its packets are wrapped.
+        let plain = made.plain.iter().filter(|(time, _)| *time >= moment - 1);
+        let found_plain = found.iter().filter(|block| block.0 == 2).map(|(_, time, flags, data)| {
+            assert!(flags & KEY != 0);
+            let packets = packets(*flags, data).unwrap();
+            (*time, packets.into_iter().map(<[u8]>::to_vec).collect::<Vec<_>>())
+        });
+        assert!(found_plain.eq(plain.cloned()), "{what}: the sound as it is");
+
+        // The other one, sample after sample.
+        let mut next = None;
+        for (time, first, count) in heard(&found, early, &what) {
+            // Its time, but for what is rounded.
+            assert!((time * RATE / 1000 + early - first).abs() <= RATE / 1000, "{what}: {first} at {time}");
+            assert!(count <= 1024, "{what}: {count} in a block");
+            match next {
+                None => {
+                    // It goes on behind the silence.
+                    let silent = recipe.silent.contains(moment);
+                    let wanted = if silent { recipe.silent.end } else { *moment } * RATE / 1000 + early;
+                    let near = wanted - RATE / 500..=wanted + if silent { 1000 } else { 1 };
+                    assert!(near.contains(&first), "{what}: {first}, not {wanted}");
+                }
+                Some(next) if next != first => {
+                    let gap = [next, first].map(|at| at * 1000 / RATE);
+                    let silent = &recipe.silent;
+                    assert!(
+                        gap[0] >= silent.start - 25 && gap[1] <= silent.end + 65,
+                        "{what}: a gap at {gap:?}"
+                    );
+                    assert!(gap[1] - gap[0] > silent.end - silent.start - 65);
+                }
+                _ => {}
+            }
+            next = Some(first + count);
+        }
+        let each = if recipe.lacing == 0 { 1000 } else { 3000 };
+        assert_eq!(next, Some(recipe.seconds * RATE / each * each), "{what}");
+    }
+}
+
+#[tokio::test]
+async fn leads_from_every_cue_to_the_end() {
+    check(Recipe::default(), "plain").await;
+    check(Recipe { groups: true, ..Recipe::default() }, "in groups").await;
+    check(Recipe { open: true, ..Recipe::default() }, "with pictures made of two groups").await;
+    check(Recipe { live: true, cluster: 900, ..Recipe::default() }, "without lengths").await;
+    check(Recipe { scale: 100_000, cluster: 3000, ..Recipe::default() }, "in finer ticks").await;
+    let many = Recipe { group: 7, cluster: 5000, seconds: 6, ..Recipe::default() };
+    check(many, "many keyframes in a cluster").await;
+    check(Recipe { silent: 5000..7000, ..Recipe::default() }, "with a gap").await;
+    // As Opus has it.
+    check(Recipe { early: 6_500_000, ..Recipe::default() }, "with something in front").await;
+}
+
+#[tokio::test]
+async fn takes_blocks_apart() {
+    for lacing in [0x02, 0x04, 0x06] {
+        check(Recipe { lacing, ..Recipe::default() }, "laced").await;
+        check(Recipe { lacing, packed: Packed::Stripped, ..Recipe::default() }, "laced and stripped").await;
+    }
+    check(Recipe { packed: Packed::Zlib, ..Recipe::default() }, "zlib").await;
+    check(Recipe { packed: Packed::Zlib, lacing: 0x02, groups: true, ..Recipe::default() }, "zlib, laced")
+        .await;
+    check(Recipe { packed: Packed::Stripped, ..Recipe::default() }, "stripped").await;
+}
+
+async fn in_any_order(clip: Option<Clip>, warm: i64) {
+    let made = Recipe { clip, sounds: &[SAMPLES], ..Recipe::default() }.make();
+    same_in_any_order(&made.open().await, warm).await;
+}
+
+#[tokio::test]
+async fn gives_the_same_bytes_in_any_order() {
+    in_any_order(None, 0).await;
+}
+
+#[tokio::test]
+async fn gives_as_many_bytes_of_eac3_in_any_order() {
+    in_any_order(Some(EAC3), 12).await;
+}
+
+#[tokio::test]
+async fn gives_as_many_bytes_of_truehd_in_any_order() {
+    in_any_order(Some(TRUEHD), 110).await;
+}
+
+async fn damaged(clip: Option<Clip>, lacing: u8) {
+    let made = Recipe { clip, lacing, seconds: 6, ..Recipe::default() }.make();
+    let whole = std::fs::read(made.path()).unwrap();
+    let mut opened = 0;
+    for seed in 0..30 {
+        let mut noise = Noise(seed);
+        let mut file = whole.clone();
+        for _ in 0..1 + seed {
+            // Sometimes what comes before the clusters is hit as well.
+            noise.hit(&mut file, if seed % 4 == 0 { 40 } else { 1500 });
+        }
+        if seed % 5 == 0 {
+            file.truncate(2048 + noise.below(file.len() as u64 - 2048) as usize);
+        }
+        std::fs::write(made.path(), &file).unwrap();
+        let Some(film) = Remux::open(made.place(), CAN).await.unwrap().map(Arc::new) else {
+            continue;
+        };
+        opened += 1;
+        play_some(&film, &mut noise).await;
+    }
+    assert!(opened > 20, "{opened}");
+}
+
+#[tokio::test]
+async fn makes_do_with_a_damaged_film() {
+    damaged(None, 0x06).await;
+}
+
+#[tokio::test]
+async fn makes_do_with_damaged_eac3() {
+    damaged(Some(EAC3), 0x02).await;
+}
+
+#[tokio::test]
+async fn makes_do_with_damaged_truehd() {
+    damaged(Some(TRUEHD), 0).await;
+}
+
+/// Android's player reads Matroska well. Only what it cannot play is worth all this.
+#[tokio::test]
+async fn leaves_what_can_be_played() {
+    for (recipe, can, what) in [
+        (Recipe { sounds: &[PLAIN], ..Recipe::default() }, CAN, "a sound it knows"),
+        (Recipe { sounds: &[UNKNOWN], ..Recipe::default() }, CAN, "one that nobody knows"),
+        (Recipe { sounds: &[], ..Recipe::default() }, CAN, "silent"),
+        (Recipe { cued: false, ..Recipe::default() }, CAN, "without an index"),
+        (Recipe::default(), Can { samples: false, ..CAN }, "a player that takes no samples"),
+    ] {
+        assert!(Remux::open(recipe.make().place(), can).await.unwrap().is_none(), "{what}");
+    }
+}
+
+/// A film as it lies on a server: the player gets it with another wrapping, and pictures
+/// are still taken out of the film as it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn goes_over_the_network_to_where_it_is_sent() {
+    let made = Recipe { clip: Some(EAC3), seconds: 60, ..Recipe::default() }.make();
+    let line =
+        Conditions { delay: Duration::from_millis(50), total: Some(1_500_000), ..Conditions::default() };
+    let origin = Origin::start(Files::Folder(made.dir.path().to_owned()), line).await;
+    let streams = Streams::start(None, 0).await.unwrap();
+    let url = origin.url("/film.mkv").parse().unwrap();
+    let file = HttpFile::new(Http::new().unwrap(), url, Access::default()).unwrap();
+    let id = streams.open(file, None, Config::default()).await.unwrap().id;
+    assert!(streams.remux(id, CAN).await);
+    let Some(StreamFile::Remuxed(reader)) = streams.descriptor(id, Role::Player) else {
+        panic!("it has no other wrapping");
+    };
+    let mut player = Player { reader: *reader, pos: 0 };
+    let cues = cues(&mut player).await;
+    for (sent, from) in [(41.3, 40_000), (13.0, 12_000), (59.0, 58_000)] {
+        let begun = Instant::now();
+        streams.go(id, sent, 1.0);
+        let (time, pos) = cues.iter().rfind(|(time, _)| *time as f64 <= sent * 1000.0).unwrap();
+        assert_eq!(*time, from);
+        let found = blocks_until(&mut player, *pos, (sent * 1000.0) as i64 + 500).await;
+        let took = begun.elapsed();
+        assert!(took < Duration::from_millis(1200), "to {sent}: {took:?}");
+        let first = |track| found.iter().find(|block| block.0 == track).expect("something").1;
+        assert!(first(1) == from && (from - 1..from + 23).contains(&first(3)), "to {sent}");
+
+        // The same as from the file itself.
+        let film = made.open().await;
+        let mut here = super::player(&film, Role::Player);
+        assert!(blocks_until(&mut here, *pos, (sent * 1000.0) as i64 + 500).await == found, "to {sent}");
+    }
+    assert_eq!(streams.cuts(id).await, Some(60.0));
+    let still = streams.keyframe(id, 31.0, Role::Glimpse).await.unwrap().unwrap();
+    let picture = &made.pictures.iter().find(|(_, time, ..)| *time == 30_000).unwrap().3;
+    assert!(still.windows(picture.len()).any(|part| part == *picture));
+    streams.close(id);
+    drop(origin);
+
+    // One on this device.
+    let id = streams.remux_file(File::open(made.path()).unwrap(), CAN).await.unwrap();
+    assert!(matches!(streams.descriptor(id, Role::Player), Some(StreamFile::Remuxed(_))));
+    assert_eq!(streams.cuts(id).await, Some(60.0));
+    assert_eq!(streams.keyframe(id, 31.0, Role::Glimpse).await, Ok(Some(still)));
+    streams.close(id);
+}
+
+/// The examples of the standard (RFC 9559, 10.3).
+#[test]
+fn knows_the_ways_packets_are_laced() {
+    let sound: Vec<u8> = (0..2300).map(|at| (at % 251) as u8).collect();
+    let parts = [&sound[..800], &sound[800..1300], &sound[1300..]];
+    let ogg = [&[2, 255, 255, 255, 35, 255, 245], &sound[..]].concat();
+    assert_eq!(packets(0x82, &ogg).unwrap(), parts);
+    assert_eq!(laced(&parts.map(<[u8]>::to_vec)), ogg);
+    let own = [&[2, 0x43, 0x20, 0x5e, 0xd3], &sound[..]].concat();
+    assert_eq!(packets(0x86, &own).unwrap(), parts);
+    let alike = [&[2], &sound[..2100]].concat();
+    assert_eq!(packets(0x84, &alike).unwrap(), sound[..2100].chunks(700).collect::<Vec<_>>());
+    assert_eq!(packets(0x80, &sound).unwrap(), [&sound]);
+    // What says more than there is.
+    for (flags, data) in [(0x82, &ogg), (0x86, &own)] {
+        for len in [0, 1, 3, 6, 500, 1200] {
+            assert_eq!(packets(flags, &data[..len]), None, "{flags:x} {len}");
+        }
+    }
+}

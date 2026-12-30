@@ -19,8 +19,8 @@
 //! - [`server`]: the loopback server players read from.
 //! - [`descriptor`]: the same as a file, for players that take one.
 //! - [`index`]: what the video is made of, and which byte a moment of it is at.
-//! - [`remux`]: a film in a wrapping a player does not get along with, as one it
-//!   does.
+//! - [`remux`]: a film in a wrapping a player does not get along with, or with
+//!   sounds it does not know, as one it can play.
 //! - [`drive`]: a server with folders to look into, whatever it speaks:
 //!   [`webdav`], [`smb`] or [`nfs`].
 //! - `pieces`: a file read over one connection that takes several questions at

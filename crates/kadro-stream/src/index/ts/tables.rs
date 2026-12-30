@@ -230,7 +230,8 @@ fn coding(kind: u8, about: &[u8], bluray: bool) -> Option<Coding> {
         0xea => Vc1,
         0x80 if bluray => Pcm,
         0x81 => Ac3,
-        0x82 if bluray => Dts,
+        // Where it is no Blu-ray, the first of them may be something else: see `tracks`.
+        0x82 | 0x8a => Dts,
         0x83 if bluray => TrueHd,
         0x84 | 0xa1 if bluray => Eac3,
         0x85 | 0x86 | 0xa2 if bluray => DtsHd,
@@ -317,7 +318,7 @@ pub mod tests {
                 (0x06, 0x104, b"\x59\x08deu\x10\0\x01\0\x01"),
                 // Known to nobody.
                 (0x06, 0x105, b"\x05\x04WHAT"),
-                (0x82, 0x106, b""),
+                (0x80, 0x106, b""),
             ],
         );
         let found = tables.take(true, &streams);
@@ -337,9 +338,9 @@ pub mod tests {
         );
         // The same number means something else on a Blu-ray.
         let found =
-            tables.take(true, &of_streams(b"\x05\x04HDMV", &[(0x82, 0x1100, b""), (0x90, 0x1200, b"")]));
+            tables.take(true, &of_streams(b"\x05\x04HDMV", &[(0x80, 0x1100, b""), (0x90, 0x1200, b"")]));
         let listed = program(&found[0]).unwrap();
-        assert_eq!(listed.iter().map(|one| one.coding).collect::<Vec<_>>(), [Coding::Dts, Coding::Pgs]);
+        assert_eq!(listed.iter().map(|one| one.coding).collect::<Vec<_>>(), [Coding::Pcm, Coding::Pgs]);
     }
 
     #[test]

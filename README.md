@@ -80,7 +80,7 @@ Kadro 是一个开源的视频播放器，Linux、Android、Windows、macOS 和 
 | 平台 | 播放和解码 | 做到哪里 |
 | --- | --- | --- |
 | Linux（GTK 4.14、GStreamer 1.24 以上） | GStreamer，由 `crates/kadro-gst` 接到 GTK。NVIDIA、Intel 和 AMD 显卡硬解；HDR 影片转换到普通屏幕 | 在 Ubuntu 26.04 上用 NVIDIA 显卡运行，在 Ubuntu 24.04 上通过全部测试。没有在 Intel 和 AMD 显卡上试过 |
-| Android 8.0 以上 | 系统的 `MediaPlayer`，硬解由它决定 | 在 Android 16 和 Android 11 的模拟器上运行，没有在真机上试过 |
+| Android 8.0 以上 | 系统的 `MediaPlayer`，硬解由它决定。它不会解的声音从 Android 10 起由 `crates/kadro-sound` 解 | 在 Android 16 和 Android 11 的模拟器上运行，没有在真机上试过 |
 | iOS 15、macOS 14 以上 | 系统的 `AVPlayer`，硬解由它决定 | 没有构建过。Rust 部分通过了这两个系统的编译检查，界面只跑过不开窗口的测试 |
 | Windows 10 1809 以上 | 系统的 Media Foundation，硬解由它决定。它不会解的声音由 `crates/kadro-sound` 解 | 在 Windows 11 的虚拟机里运行。虚拟机没有显卡，所以没有见过它硬解 |
 
@@ -105,14 +105,17 @@ AV1 用处理器解码的部分编在 Kadro 里，不用另装。
 其他系统上由系统的播放器决定：
 
 - **Windows** 认 MKV、WebM、MP4、TS、AVI、WMV 和 MPEG。DTS、TrueHD、FLAC、Opus、Vorbis 这些它不会解或解不全的声音由 Kadro 解。H.265、AV1、VP9 和 MPEG-2 的画面有时要到 Microsoft Store 装微软的扩展，Kadro 会说缺哪一个，并带你过去。FLV、RMVB 和 10 bit 的 H.264 放不了。
-- **Android** 的 `MediaPlayer` 不认 AVI、WMV 和 MPEG-2，多数手机也没有 DTS 和 AC-3。
+- **Android** 的 `MediaPlayer` 不认 AVI、WMV 和 MPEG-2。它不会解或者放不对的声音从 Android 10 起由 Kadro 解：AC-3、E-AC-3、DTS、TrueHD，5.1 以上的 Opus 和 Vorbis，24 位的 PCM，还有一种会让它连影片都打不开的 5.1 AAC。
 - **iOS 和 macOS** 的 `AVPlayer` 不认 MKV、WebM 和 AVI。
 
 遇到放不了的，Kadro 会说出缺的是哪一种格式。只缺声音或只缺画面时，剩下的照样放。
 
-TS（`.ts`、`.m2ts`，录下来的电视和蓝光）在 Android 上多一道工序。系统的播放器在 TS 里往后跳，要把中间的部分全部读一遍，里面的 H.265 它也不认。所以 Kadro 边读边把 TS 换成 MKV 的封装再交给它，画面和声音原样不动，也不占额外的空间。AC-3 和 DTS 的声音换不过去：片子里还有 AAC、MP3 或 MP2 时只带上这些；只有 AC-3 或 DTS、而手机又能解码时，就把 TS 原样交给系统，往后跳会慢。
+有些影片在 Android 上多一道工序：Kadro 边读边把它们换成 MKV 的封装再交给系统的播放器，画面原样不动，也不占额外的空间。
 
-没有索引的 MKV（例如没录完就断掉的）在 Android 上要等系统读完整个文件才开始放。
+- TS（`.ts`、`.m2ts`，录下来的电视和蓝光）。系统的播放器在 TS 里往后跳，要把中间的部分全部读一遍，里面的 H.265 它也不认。
+- 带着系统放不了的声音的 MKV、MP4 和 MOV。声音在途中解成 PCM，几条音轨照样可以切换。Android 8 和 9 的播放器不收 MKV 里的 PCM，这些声音在那里没有，Kadro 会说出缺的是哪一种。
+
+没有索引的 MKV（例如没录完就断掉的）在 Android 上要等系统读完整个文件才开始放，里面的 AC-3 和 DTS 也没有声音。
 
 字幕不依赖系统。外挂的认 SRT、ASS、SSA、WebVTT、SAMI、MicroDVD 和 LRC，自动识别编码；影片自带的认 SRT、ASS、WebVTT、MP4 的文字字幕和蓝光的 PGS。
 
@@ -214,7 +217,6 @@ tools/test.sh --desktop               # 在本机真实的窗口和播放器里�
 
 - iOS 和 macOS 上的构建和试用，三个系统上的签名
 - iOS 和 macOS 上的封面、进度条预览、保存画面和切换音轨
-- Android 上的 AC-3、DTS 和 TrueHD 声音
 - 媒体键和系统的播放控件上的「上一部」「下一部」：NSH 现在只传播放、暂停和停止
 - DVD 的 VobSub 字幕，和单独的 `.sup` 文件
 - Linux 上杜比视界 profile 5 的颜色

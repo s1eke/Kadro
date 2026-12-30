@@ -300,7 +300,7 @@ pub mod tests {
             assert_eq!(picture.pos, 188 * 6);
         }
         assert_eq!(Unit::default().time(), None);
-        assert_eq!(Unit::default().data(), &[][..]);
+        assert!(Unit::default().data().is_empty());
     }
 
     #[test]

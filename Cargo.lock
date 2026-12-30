@@ -2483,6 +2483,7 @@ dependencies = [
  "hyper-util",
  "kadro-aac",
  "kadro-origin",
+ "kadro-sound",
  "log",
  "md-5",
  "miniz_oxide",
