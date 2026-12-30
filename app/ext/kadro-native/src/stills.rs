@@ -208,8 +208,14 @@ pub fn address_of(path: &Path) -> Result<String, Failure> {
         }
         return Err(error.into());
     }
-    let address = url::Url::from_file_path(path);
-    address.map(String::from).map_err(|()| Failure::new("address", "no such path"))
+    // Of an address, Windows' player reads English letters alone. `Video` makes
+    // one of the path in which the others stand as they are.
+    let address = if cfg!(windows) {
+        path.to_str().map(str::to_owned)
+    } else {
+        url::Url::from_file_path(path).ok().map(String::from)
+    };
+    address.ok_or_else(|| Failure::new("address", "no such path"))
 }
 
 #[cfg(test)]
@@ -232,6 +238,21 @@ mod tests {
         // What is no JPEG, or only half of one, is left to who shows it.
         assert!(!is_empty(b"RIFF"));
         assert!(!is_empty(&jpeg(0)[..12]));
+    }
+
+    #[test]
+    fn players_are_told_where_a_file_is() {
+        let folder = std::env::temp_dir().join(format!("kadro-address-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let film = folder.join("第 1 集 #2 100%.mkv");
+        assert!(address_of(&film).is_err());
+        fs::write(&film, "").unwrap();
+        let address = address_of(&film).unwrap();
+        match cfg!(windows) {
+            true => assert_eq!(Path::new(&address), film),
+            false => assert_eq!(url::Url::parse(&address).unwrap().to_file_path(), Ok(film)),
+        }
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

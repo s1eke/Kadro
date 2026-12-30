@@ -71,16 +71,14 @@ export async function playPaths(paths: readonly string[]) {
 
 /**
  * Plays what a command line names beyond files, which come by themselves: addresses on the network, and folders.
- * Anybody may start the app with anything.
+ * Anybody may start the app with anything, and on Windows `nsh run` starts it with the `ws:` address of its server.
  */
 export function playArguments({ args, cwd }: ApplicationSecondInstance) {
-  const addresses = args.filter((arg) => isAddress(arg) && !/^file:/i.test(arg));
+  const named = args.filter((arg) => !/^(?:-|wss?:)/i.test(arg));
+  const addresses = named.filter((arg) => isAddress(arg) && !/^file:/i.test(arg));
   if (addresses.length > 0) return play(addresses.map(fromAddress));
   const whole = (path: string) => (/^(?:[/\\]|[a-z]:[/\\])/i.test(path) || !cwd ? path : `${cwd}/${path}`);
-  const paths = args.flatMap((arg) => {
-    if (arg.startsWith("-")) return [];
-    return isAddress(arg) ? pathsOf([arg]) : [whole(arg)];
-  });
+  const paths = named.flatMap((arg) => (isAddress(arg) ? pathsOf([arg]) : [whole(arg)]));
   void playPaths(paths.filter((path) => !isFilm(path)));
   // Of the files that come by themselves, those that are gone do not. This says so.
   const films = paths.filter(isFilm);
