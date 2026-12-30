@@ -15,7 +15,8 @@ use oxideav_dts::{
     joint_source_channel, scan_hf_vq_indices_at, transient_scale_index,
 };
 
-use super::codes::{self, Bits};
+use super::codes;
+use crate::bits::Bits;
 
 type Failed = Box<dyn std::error::Error>;
 

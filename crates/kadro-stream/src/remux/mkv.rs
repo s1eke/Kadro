@@ -149,6 +149,7 @@ fn way(entry: &[u8], setup: &[u8], sound: Sound) -> Way {
             }
         }
         "A_MPEG/L3" | "A_MPEG/L2" | "A_FLAC" => return Way::Plain,
+        "A_ALAC" => Format::Alac(setup.to_vec()),
         _ if is("A_AC3") || is("A_EAC3") => Format::Ac3,
         _ if is("A_DTS") => Format::Dts,
         _ if is("A_TRUEHD") || is("A_MLP") => Format::TrueHd,

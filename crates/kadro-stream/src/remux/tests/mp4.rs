@@ -33,6 +33,7 @@ enum Sound {
 const LONG: Sound = Sound::Samples(b"in24", 24, false);
 const EAC3: Sound = Sound::Clip(b"ec-3", "5.1.eac3", 1536);
 const TRUEHD: Sound = Sound::Clip(b"mlpa", "5.1.thd", 40);
+const ALAC: Sound = Sound::Clip(b"alac", "5.1.caf", 4096);
 
 struct Recipe {
     picture: &'static [u8; 4],
@@ -254,6 +255,11 @@ impl Recipe {
             }
             Sound::Samples(code, bits, lower) => {
                 (code, 2, bits, atom(b"wave", &[&atom(b"enda", &[&[0, lower.into()]])]))
+            }
+            // FFmpeg tells how many bits there are a second as well, and that behind it.
+            Sound::Clip(code @ b"alac", name, _) => {
+                let more = [atom(code, &[&[0; 4], &setup(name)]), atom(b"btrt", &[&[0; 12]])];
+                (code, 6, 16, more.concat())
             }
             Sound::Clip(code, ..) => (code, 6, 16, Vec::new()),
         };
@@ -512,6 +518,11 @@ async fn gives_the_same_bytes_in_any_order() {
 }
 
 #[tokio::test]
+async fn gives_the_same_bytes_of_alac_in_any_order() {
+    in_any_order(&[ALAC], 0).await;
+}
+
+#[tokio::test]
 async fn gives_as_many_bytes_of_eac3_in_any_order() {
     in_any_order(&[EAC3], 12).await;
 }
@@ -598,6 +609,16 @@ async fn shows_a_picture_that_the_player_does_not_find() {
     }
     // What a player of MP4 finds is taken out of that.
     assert!(!Recipe::default().make().open().await.is_for_looks());
+}
+
+/// Whoever does that on Android ends all that is played there.
+#[tokio::test]
+async fn nobody_reads_alac_out_of_an_mp4() {
+    let made = Recipe { sounds: &[Sound::Plain, ALAC], ..Recipe::default() }.make();
+    for (can, along) in [(Can::SEE, [true, false]), (CAN, [true, true])] {
+        let film = Remux::open(made.place(), can).await.unwrap().unwrap();
+        assert!(film.is_for_looks() && film.sounds().map(|(_, comes)| comes).eq(along));
+    }
 }
 
 /// What the tables say of the picture is told in the words of Matroska.

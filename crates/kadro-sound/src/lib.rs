@@ -1,6 +1,6 @@
 //! The sounds of films that not every system can play by itself, or plays badly:
-//! Dolby Digital (AC-3, E-AC-3), Dolby TrueHD, DTS, and others where they have more
-//! channels than the system can do.
+//! Dolby Digital (AC-3, E-AC-3), Dolby TrueHD, DTS, Apple's ALAC, and others where they
+//! have more channels than the system can do.
 //!
 //! A player plays what its system has decoders for, and may refuse the whole film
 //! for a sound it knows none for: Windows' does. A [`Decoder`] makes samples of
@@ -12,6 +12,8 @@
 
 mod aac;
 mod ac3;
+mod alac;
+mod bits;
 mod counter;
 mod dts;
 mod flac;
@@ -80,6 +82,8 @@ pub enum Format {
     Flac {
         rate: u32,
     },
+    /// ALAC, with what its file has for the decoder (its "magic cookie").
+    Alac(Vec<u8>),
     /// Samples as they are.
     Pcm(Pcm),
 }
@@ -93,6 +97,7 @@ impl Format {
         let speakers = match self {
             Format::Opus(_) | Format::Vorbis { .. } => opus::speakers(channels),
             Format::Flac { .. } | Format::Pcm(_) => wave(channels),
+            Format::Alac(_) => alac::speakers(channels),
             Format::Ac3 | Format::Dts | Format::TrueHd | Format::Aac { .. } => usual(channels),
         };
         speakers.iter().fold(0, |all, one| all | one)
@@ -320,6 +325,7 @@ fn coded(format: &Format) -> Option<Box<dyn Coded>> {
         Format::Opus(head) => Box::new(opus::Opus::new(head)?),
         Format::Vorbis { head, setup } => Box::new(vorbis::Vorbis::new(head, setup)?),
         Format::Flac { rate } => Box::new(flac::Flac::new(*rate)),
+        Format::Alac(told) => Box::new(alac::Alac::new(told)?),
         Format::Pcm(pcm) => Box::new(pcm.known().then_some(*pcm)?),
     })
 }

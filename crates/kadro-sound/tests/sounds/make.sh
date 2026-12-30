@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 tone() { # speaker
 	case $1 in
 	FL) hz=400 ;; FR) hz=500 ;; FC) hz=600 ;; LFE) hz=60 ;; BL) hz=700 ;;
-	BR) hz=800 ;; BC) hz=900 ;; SL) hz=1000 ;; SR) hz=1100 ;;
+	BR) hz=800 ;; BC) hz=900 ;; SL) hz=1000 ;; SR) hz=1100 ;; FLC) hz=1200 ;; FRC) hz=1300 ;;
 	esac
 	printf '0.25*sin(2*PI*%s*t)' $hz
 }
@@ -57,3 +57,12 @@ make 5.1.ogg 0.2 48000 FL+FR+FC+LFE+BL+BR -c:a libvorbis -q:a 4
 make 7.1.ogg 0.2 48000 FL+FR+FC+LFE+BL+BR+SL+SR -c:a libvorbis -q:a 4
 make 5.1.flac 0.096 48000 FL+FR+FC+LFE+BL+BR -c:a flac -frame_size 512 -sample_fmt s16
 make 7.1.flac 0.064 96000 FL+FR+FC+LFE+BL+BR+SL+SR -c:a flac -frame_size 1024 -sample_fmt s32 -bits_per_raw_sample 24
+
+make mono.caf 0.3 48000 FC -c:a alac -sample_fmt s16p
+make stereo.caf 0.3 44100 FL+FR -c:a alac -sample_fmt s32p
+make 5.1.caf 0.3 48000 FL+FR+FC+LFE+BL+BR -c:a alac -sample_fmt s16p
+(
+	# The only eight speakers it knows have none at the sides.
+	tones=FL+FR+FC+LFE+BL+BR+FLC+FRC
+	make wide.caf 0.6 16000 '7.1(wide)' -c:a alac -sample_fmt s16p
+)

@@ -7,38 +7,7 @@ use oxideav_dts::{
     decode_audio_huff_at, decode_block_code,
 };
 
-/// Reads a frame bit by bit. Behind its end there are zeros.
-pub struct Bits<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl<'a> Bits<'a> {
-    pub fn new(bytes: &'a [u8], at: usize) -> Self {
-        Bits { bytes, at }
-    }
-
-    /// The place of the next bit; nothing when it is behind the frame's end.
-    pub fn place(&self) -> Option<usize> {
-        (self.at <= self.bytes.len() * 8).then_some(self.at)
-    }
-
-    fn next(&self) -> u32 {
-        let rest = self.bytes.get(self.at / 8..).unwrap_or_default();
-        let next = match rest.first_chunk::<8>() {
-            Some(next) => *next,
-            None => std::array::from_fn(|at| rest.get(at).copied().unwrap_or(0)),
-        };
-        (u64::from_be_bytes(next) << (self.at % 8) >> 32) as u32
-    }
-
-    /// The next bits, 1 to 32 of them.
-    pub fn take(&mut self, count: u32) -> u32 {
-        let next = self.next() >> (32 - count);
-        self.at += count as usize;
-        next
-    }
-}
+use crate::bits::Bits;
 
 /// Reads `levels` of a subband whose samples were given so many steps (`ABITS`), with
 /// the code the frame chose for that (`SEL`). Nothing for what is no code.
@@ -139,7 +108,7 @@ impl Book {
                 return None;
             }
         }
-        bits.at += usize::from(len);
+        bits.skip(len.into());
         Some(level.into())
     }
 }
@@ -160,19 +129,13 @@ mod tests {
                     let bytes = [0xff, (next >> 8) as u8, next as u8, 0];
                     let mut bits = Bits::new(&bytes, 8);
                     let mut level = [0];
-                    let read = read(&mut bits, steps, chosen, &mut level).map(|()| (level[0], bits.at - 8));
+                    let read = read(&mut bits, steps, chosen, &mut level);
+                    let read = read.map(|()| (level[0], bits.place().unwrap() - 8));
                     let told = decode_audio_huff_at(&bytes, 8, codes).ok();
                     assert_eq!(read, told.map(|(level, len)| (level.into(), len)), "{codes:?} {next:016b}");
                 }
             }
         }
         assert_eq!(books, 48);
-    }
-
-    #[test]
-    fn a_frame_that_ends_too_early_is_noticed() {
-        let mut bits = Bits::new(&[0b1010_0101, 0xff], 3);
-        assert_eq!((bits.take(5), bits.take(8), bits.place()), (0b00101, 0xff, Some(16)));
-        assert_eq!((bits.take(32), bits.place()), (0, None));
     }
 }

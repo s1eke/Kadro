@@ -13,13 +13,15 @@ use std::{
 use kadro_sound::{Counter, Decoder, Format, Pcm, SECOND, Sound};
 
 /// The bits of the speakers, their names in the files, and their tones.
-const SPEAKERS: [(&str, u32, f64); 9] = [
+const SPEAKERS: [(&str, u32, f64); 11] = [
     ("FL", 1, 400.0),
     ("FR", 1 << 1, 500.0),
     ("FC", 1 << 2, 600.0),
     ("LFE", 1 << 3, 60.0),
     ("BL", 1 << 4, 700.0),
     ("BR", 1 << 5, 800.0),
+    ("FLC", 1 << 6, 1200.0),
+    ("FRC", 1 << 7, 1300.0),
     ("BC", 1 << 8, 900.0),
     ("SL", 1 << 9, 1000.0),
     ("SR", 1 << 10, 1100.0),
@@ -100,6 +102,7 @@ fn film(name: &'static str, speakers: &str, rate: u32, samples: i64) -> Film {
             drop(heads);
             (Format::Vorbis { head, setup }, packets)
         }
+        "caf" => (Format::Alac(part(&bytes, b"kuki").to_vec()), caf(&bytes)),
         _ => {
             let mut packets = ogg(&bytes);
             let head = packets.remove(0);
@@ -110,15 +113,25 @@ fn film(name: &'static str, speakers: &str, rate: u32, samples: i64) -> Film {
     };
     let times = (0..=packets.len() as i64).map(|at| at * samples * SECOND / rate as i64).collect();
     let mut film = Film { name, format, speakers: bits(speakers), rate, packets, times };
-    if let Format::Vorbis { .. } = film.format {
+    let last = film.packets.len();
+    match film.format {
         // Its packets are longer and shorter, and the first has no sound of its own.
-        let mut decoder = film.decoder();
-        let mut end = 0;
-        for (at, packet) in film.packets.iter().enumerate() {
-            film.times[at] = end;
-            end += decoder.decode(packet, Some(end)).iter().map(Sound::length).sum::<i64>();
+        Format::Vorbis { .. } => {
+            let mut decoder = film.decoder();
+            let mut end = 0;
+            for (at, packet) in film.packets.iter().enumerate() {
+                film.times[at] = end;
+                end += decoder.decode(packet, Some(end)).iter().map(Sound::length).sum::<i64>();
+            }
+            film.times[last] = end;
         }
-        film.times[film.packets.len()] = end;
+        // The last one is shorter, and says how many samples it has.
+        Format::Alac(_) => {
+            let head = u64::from_be_bytes(*film.packets[last - 1].first_chunk().unwrap());
+            let count = (last as i64 - 1) * samples + (head >> 9 & 0xffff_ffff) as i64;
+            film.times[last] = count * SECOND / rate as i64;
+        }
+        _ => {}
     }
     film
 }
@@ -208,6 +221,35 @@ fn ogg(mut bytes: &[u8]) -> Vec<Vec<u8>> {
     packets
 }
 
+/// A part of a CAF, by its name.
+fn part<'a>(bytes: &'a [u8], name: &[u8; 4]) -> &'a [u8] {
+    let mut rest = &bytes[8..];
+    loop {
+        let (head, others) = rest.split_at(12);
+        let len = u64::from_be_bytes(*head[4..].first_chunk().unwrap()) as usize;
+        let part;
+        (part, rest) = others.split_at(len);
+        if head.starts_with(name) {
+            return part;
+        }
+    }
+}
+
+/// The packets of a CAF, whose sizes are in a part of their own.
+fn caf(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let mut data = &part(bytes, b"data")[4..];
+    let (mut packets, mut len) = (Vec::new(), 0);
+    for byte in &part(bytes, b"pakt")[24..] {
+        len = len << 7 | usize::from(byte & 0x7f);
+        if byte >> 7 == 0 {
+            let (packet, rest) = data.split_at(len);
+            packets.push(packet.to_vec());
+            (data, len) = (rest, 0);
+        }
+    }
+    packets
+}
+
 fn films() -> Vec<Film> {
     let mut films = Vec::new();
     for name in [
@@ -250,6 +292,10 @@ fn films() -> Vec<Film> {
         film("7.1.ogg", "FL+FR+FC+LFE+BL+BR+SL+SR", 48_000, 0),
         film("5.1.flac", "FL+FR+FC+LFE+BL+BR", 48_000, 512),
         film("7.1.flac", "FL+FR+FC+LFE+BL+BR+SL+SR", 96_000, 1024),
+        film("mono.caf", "FC", 48_000, 4096),
+        film("stereo.caf", "FL+FR", 44_100, 4096),
+        film("5.1.caf", "FL+FR+FC+LFE+BL+BR", 48_000, 4096),
+        film("wide.caf", "FL+FR+FC+LFE+BL+BR+FLC+FRC", 16_000, 4096),
     ]);
     let plain = |channels, bits| Pcm { rate: 48_000, channels, bits, float: false, big: false };
     films.extend([
@@ -441,6 +487,7 @@ fn nothing_comes_of_nothing() {
     for format in [
         Format::Opus(b"OpusHead".to_vec()),
         Format::Vorbis { head: Vec::new(), setup: Vec::new() },
+        Format::Alac(vec![0; 24]),
         Format::Pcm(no_bits),
     ] {
         assert!(Decoder::new(format).is_none());
@@ -494,6 +541,7 @@ fn two_speakers_hear_all_of_it() {
                 "FC" => (half, half),
                 "LFE" => (0.0, 0.0),
                 "BC" => (LOUD / 2.0, LOUD / 2.0),
+                "FLC" => (half, 0.0),
                 _ if name.ends_with('L') => (half, 0.0),
                 _ => (0.0, half),
             };

@@ -27,6 +27,7 @@ type Clip = (&'static str, &'static str, i64);
 
 const EAC3: Clip = ("A_EAC3", "5.1.eac3", 1536);
 const TRUEHD: Clip = ("A_TRUEHD", "5.1.thd", 40);
+const ALAC: Clip = ("A_ALAC", "5.1.caf", 4096);
 
 /// How the blocks of the film are packed.
 #[derive(Clone, Copy, PartialEq)]
@@ -255,12 +256,13 @@ impl Recipe {
         let video = element(0xe0, &[number(0xb0, 640), number(0xba, 360)].concat());
         let delay = number(0x56aa, self.early as u64);
         let (codec, channels) = self.clip.map_or(("A_PCM/INT/LIT", 2), |(codec, ..)| (codec, 6));
+        let told = self.clip.map(|(_, name, _)| setup(name)).unwrap_or_default();
         let more = [text(LANGUAGE, "chi"), delay, audio(48_000.0, channels, 24)].concat();
         let mut tracks = vec![
             (UNKNOWN, self.track(UNKNOWN, 2, "A_REAL/COOK", b"", &audio(44_100.0, 2, 16), b"")),
             (PICTURES, self.track(PICTURES, 1, "V_MPEG4/ISO/AVC", &filler(1, 300), &video, b"\0\0\x01")),
             (PLAIN, self.track(PLAIN, 2, "A_MPEG/L3", b"", &audio(48_000.0, 2, 16), b"\xff\xfb")),
-            (SAMPLES, self.track(SAMPLES, 2, codec, b"", &more, b"\0")),
+            (SAMPLES, self.track(SAMPLES, 2, codec, &told, &more, b"\0")),
         ];
         tracks.retain(|(id, _)| *id == PICTURES || self.sounds.contains(id));
         let tracks: Vec<_> = tracks.into_iter().map(|(_, track)| track).collect();
@@ -406,6 +408,11 @@ async fn in_any_order(clip: Option<Clip>, warm: i64) {
 #[tokio::test]
 async fn gives_the_same_bytes_in_any_order() {
     in_any_order(None, 0).await;
+}
+
+#[tokio::test]
+async fn gives_the_same_bytes_of_alac_in_any_order() {
+    in_any_order(Some(ALAC), 0).await;
 }
 
 #[tokio::test]

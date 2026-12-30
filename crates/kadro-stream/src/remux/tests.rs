@@ -103,8 +103,10 @@ fn filler(seed: u64, len: usize) -> Vec<u8> {
 
 /// The packets of a sound that the tests of `kadro-sound` have.
 fn cut(name: &str) -> Vec<Vec<u8>> {
-    let sounds = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kadro-sound/tests/sounds");
-    let bytes = std::fs::read(sounds.join(name)).unwrap();
+    let bytes = clip(name);
+    if name.ends_with(".caf") {
+        return cut_caf(&bytes);
+    }
     let (mut packets, mut rest) = (Vec::new(), &bytes[..]);
     while let [first, second, third, fourth, ..] = *rest {
         let two = |high: u8, low: u8| usize::from(high) << 8 | usize::from(low);
@@ -119,6 +121,44 @@ fn cut(name: &str) -> Vec<Vec<u8>> {
         rest = others;
     }
     packets
+}
+
+fn clip(name: &str) -> Vec<u8> {
+    let sounds = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kadro-sound/tests/sounds");
+    std::fs::read(sounds.join(name)).unwrap()
+}
+
+/// The packets of a CAF, but for the last one, which is shorter. How long they are is in a part
+/// of its own.
+fn cut_caf(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let mut data = &part_of_caf(bytes, b"data")[4..];
+    let (mut packets, mut len) = (Vec::new(), 0);
+    for byte in &part_of_caf(bytes, b"pakt")[24..] {
+        len = len << 7 | usize::from(byte & 0x7f);
+        if byte >> 7 == 0 {
+            let packet;
+            (packet, data) = data.split_at(len);
+            packets.push(packet.to_vec());
+            len = 0;
+        }
+    }
+    packets.pop();
+    packets
+}
+
+fn part_of_caf<'a>(bytes: &'a [u8], name: &[u8; 4]) -> &'a [u8] {
+    let head = bytes.windows(8).position(|head| head.starts_with(name) && head[4..] == [0; 4]).unwrap();
+    let len = u64::from_be_bytes(*bytes[head + 4..].first_chunk().unwrap());
+    &bytes[head + 12..][..len as usize]
+}
+
+/// What a decoder of one of them has to know beforehand, if there is something.
+fn setup(name: &str) -> Vec<u8> {
+    match name.ends_with(".caf") {
+        // In front are two boxes.
+        true => part_of_caf(&clip(name), b"kuki")[24..].to_vec(),
+        false => Vec::new(),
+    }
 }
 
 fn ms(ticks: u64) -> i64 {

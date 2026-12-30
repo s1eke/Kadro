@@ -36,7 +36,7 @@ pub struct Film {
     /// The keyframes a player can go to: their moments, and their numbers.
     starts: Vec<Start>,
     pub index: Arc<Index>,
-    /// Whether the player finds its picture in an MP4.
+    /// Whether the player finds its picture in an MP4, and gets as far as that.
     pub shows: bool,
 }
 
@@ -67,7 +67,7 @@ impl Film {
         let traks = || boxes(moov).filter(|(kind, _)| kind == b"trak").map(|(_, trak)| trak);
         let shown = traks().find(|trak| handler(trak) == Some(b"vide")).filter(|trak| is_upright(trak))?;
         let (code, entry) = entry(shown)?;
-        let shows = &code != b"vp09" || can.vp9_in_mp4;
+        let shows = (&code != b"vp09" || can.vp9_in_mp4) && !traks().any(has_alac);
         let sounds = traks().filter_map(|trak| sound(trak, scale, can));
         let (sounds, voices): (Vec<_>, Vec<_>) = sounds.unzip();
         if shows && !voices.iter().any(|voice| voice.lost && voice.way != Way::Not) {
@@ -116,6 +116,14 @@ impl Track {
 fn entry(trak: &[u8]) -> Option<([u8; 4], &[u8])> {
     let entries = find(trak, &[b"mdia", b"minf", b"stbl", b"stsd"])?;
     (word(entries, 4)? == 1).then(|| boxes(&entries[8..]).next())?
+}
+
+/// Whether a track is ALAC. Android's reader ends right away, and with it all that is played
+/// on the device, if there is something behind the box for its decoder: FFmpeg writes how many
+/// bits it has a second there.
+fn has_alac(trak: &[u8]) -> bool {
+    let entries = find(trak, &[b"mdia", b"minf", b"stbl", b"stsd"]).and_then(|entries| entries.get(8..));
+    boxes(entries.unwrap_or_default()).any(|(kind, _)| &kind == b"alac")
 }
 
 fn half(data: &[u8], at: usize) -> Option<u32> {
@@ -288,6 +296,7 @@ impl Coded {
                 Some(Coded { early, ..plain("A_OPUS", head)? })
             }
             b"fLaC" => plain("A_FLAC", [b"fLaC", part(b"dfLa")?.get(4..)?].concat()),
+            b"alac" => decoded(Format::Alac(part(b"alac")?.get(4..)?.to_vec())),
             _ => {
                 let pcm = pcm(code, entry, parts, rate, channels)?;
                 // One it knows, by either name.
