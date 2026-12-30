@@ -16,7 +16,7 @@ use std::{
 use kadro_stream::{Error, Role, StreamFile, remux::Can};
 use nsh::{
     jni::{
-        JNIEnv, NativeMethod,
+        JNIEnv,
         objects::{JByteArray, JClass, JString},
         sys::{jint, jlong},
     },
@@ -24,7 +24,7 @@ use nsh::{
 };
 use tokio::{runtime::Runtime, select, sync::SetOnce};
 
-use super::{class, facts, parse, resolver, text, version};
+use super::{class, facts, native, parse, resolver, text, version};
 use crate::core::{Core, core};
 
 /// The provider's name in the manifest.
@@ -47,16 +47,11 @@ struct Film {
 pub fn addresses(stream: u32) -> Option<(String, String)> {
     static READY: OnceLock<bool> = OnceLock::new();
     let ready = READY.get_or_init(|| {
-        let method = |name: &str, what: &str, function: *mut c_void| NativeMethod {
-            name: name.into(),
-            sig: what.into(),
-            fn_ptr: function,
-        };
         let methods = [
-            method("open", "(Ljava/lang/String;)J", open as *mut c_void),
-            method("size", "(J)J", size as *mut c_void),
-            method("read", "(JJI[B)I", read as *mut c_void),
-            method("close", "(J)V", close as *mut c_void),
+            native("open", "(Ljava/lang/String;)J", open as *mut c_void),
+            native("size", "(J)J", size as *mut c_void),
+            native("read", "(JJI[B)I", read as *mut c_void),
+            native("close", "(J)V", close as *mut c_void),
         ];
         let registered = with_env(|env| {
             let provider = class(env, "app.kadro.FilmProvider")?;

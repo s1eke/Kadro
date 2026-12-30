@@ -130,7 +130,7 @@ async function mounted(address: string): Promise<string | null> {
 /** Android: plays what other apps opened with Kadro. */
 export async function playHandedOver() {
   const found = await attempt(() => Browser.handedOver());
-  if (!found || found.length === 0) return;
+  if (!found) return;
   await attempt(loadServers);
   const items = found.map((entry) => (isLocal(entry.place) ? fromEntry(entry) : fromAddress(tidyAddress(entry.place.path))));
   playItems(items);

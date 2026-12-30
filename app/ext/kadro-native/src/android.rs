@@ -12,16 +12,18 @@ pub mod sounds;
 pub mod stills;
 
 use std::{
+    ffi::c_void,
     fs::{self, File},
     io,
     path::{Path, PathBuf},
     pin::Pin,
+    sync::LazyLock,
 };
 
 use nsh::{
     activity::{self, ActivityError, ActivityResult},
     jni::{
-        JNIEnv,
+        JNIEnv, NativeMethod,
         errors::{Error, Result as Jni},
         objects::{JClass, JObject, JObjectArray, JString},
     },
@@ -30,11 +32,13 @@ use nsh::{
 };
 use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
+use tokio::sync::watch;
 use url::Url;
 
 use crate::{
     browser::{Asking, DeviceVideos, FolderUse, UsualFolder, entry_of_file, known},
     core::core,
+    library::changed,
     system::{Levels, joined},
     values::{Entry, Failure, Place},
 };
@@ -97,6 +101,11 @@ fn class<'a>(env: &mut JNIEnv<'a>, name: &str) -> Jni<JClass<'a>> {
     let name = env.new_string(name)?;
     let what = "(Ljava/lang/String;)Ljava/lang/Class;";
     Ok(env.call_method(&loader, "loadClass", what, &[(&name).into()])?.l()?.into())
+}
+
+/// What Java finds behind a method of one of these classes that it calls `native`.
+fn native(name: &str, what: &str, function: *mut c_void) -> NativeMethod {
+    NativeMethod { name: name.into(), sig: what.into(), fn_ptr: function }
 }
 
 /// An address as a `Uri`.
@@ -564,9 +573,37 @@ fn addresses(env: &mut JNIEnv, intent: &JObject) -> Jni<Vec<String>> {
     Ok(found)
 }
 
-/// What other apps opened with Kadro, or shared to it, since the last call
-/// (`OpenActivity.java`).
-pub fn handed_over() -> Result<Vec<Entry>, Failure> {
+/// How often `OpenActivity.java` had something for Kadro.
+static GIVEN: LazyLock<watch::Sender<u32>> = LazyLock::new(|| watch::Sender::new(0));
+
+extern "system" fn given(_: JNIEnv, _: JClass) {
+    GIVEN.send_modify(|times| *times += 1);
+}
+
+/// From now on tells the interface, which has just started, when other apps open
+/// something with Kadro or share it. It is to look at once too: that may be why it
+/// started.
+pub fn listen() {
+    let mut told = GIVEN.subscribe();
+    // Without it, films given while Kadro is in front stay with Java: NSH's log says why.
+    let _ = with_env(|env| {
+        let activity = class(env, "app.kadro.OpenActivity")?;
+        env.register_native_methods(activity, &[native("given", "()V", given as *mut c_void)])
+    });
+    let telling = async move {
+        loop {
+            changed(|changes| changes.given += 1);
+            if told.changed().await.is_err() {
+                return;
+            }
+        }
+    };
+    Owner::detached().run(|| drop(spawn(telling)));
+}
+
+/// What other apps opened with Kadro, or shared to it, since the last call: what of
+/// it are videos. `None` if there was nothing.
+pub fn handed_over() -> Result<Option<Vec<Entry>>, Failure> {
     let addresses = with_env(|env| {
         let activity = class(env, "app.kadro.OpenActivity")?;
         let taken = env.call_static_method(activity, "take", "()[Ljava/lang/String;", &[])?;
@@ -578,7 +615,10 @@ pub fn handed_over() -> Result<Vec<Entry>, Failure> {
         }
         Ok(addresses)
     })?;
-    known(&*core()?, addresses.into_iter().filter_map(entry_of).collect())
+    if addresses.is_empty() {
+        return Ok(None);
+    }
+    known(&*core()?, addresses.into_iter().filter_map(entry_of).collect()).map(Some)
 }
 
 /// A video at an address another app gave.

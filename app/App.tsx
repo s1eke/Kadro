@@ -2,7 +2,7 @@
 import "./assets/fonts/MartianMono-CnMd.ttf";
 import "./assets/fonts/MartianMono-CnRg.ttf";
 import { Player, System } from "kadro-native";
-import { effect, lifecycle, mount, platform, setColorScheme, View } from "nsh";
+import { effect, lifecycle, mount, setColorScheme, View } from "nsh";
 import { NavStack } from "nsh/base";
 import { Application, Window } from "nsh/desktop";
 import { setLocale, t } from "nsh/i18n";
@@ -12,7 +12,7 @@ import { playerShown } from "./src/player/queue";
 import { Forms } from "./src/shell/Forms";
 import { Shell } from "./src/shell/Shell";
 import { speaking } from "./src/store/language";
-import { broken, start, started } from "./src/store/library";
+import { broken, given, start, started } from "./src/store/library";
 import { playArguments, playHandedOver, playPaths } from "./src/store/open";
 import { settings } from "./src/store/settings";
 import { Questions } from "./src/ui/dialog";
@@ -65,8 +65,9 @@ function App() {
     queueMicrotask(() => void playArguments(Application.launch()));
     return Application.on("secondInstance", (start) => void playArguments(start));
   });
+  // It comes to the front for that, or is there already.
   effect(() => {
-    if (platform.os === "android" && lifecycle() === "active" && started()) void playHandedOver();
+    if (given() > 0 && lifecycle() === "active" && started()) void playHandedOver();
   });
   return (
     <View class="flex-1 bg-background text-body text-foreground">

@@ -197,11 +197,13 @@ pub struct Entry {
     pub media: Option<Media>,
 }
 
-/// What videos have changed, so that lists of them read them again: numbers
-/// that only ever grow.
+/// What there is anew, so that the interface asks for it again: numbers that only
+/// ever grow.
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
 pub struct Changes {
     pub history: u32,
     pub playlists: u32,
     pub sources: u32,
+    /// What other apps give Kadro to play: `Browser.handedOver` has it (Android).
+    pub given: u32,
 }

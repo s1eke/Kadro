@@ -29,8 +29,10 @@ export const allFiles = signal<boolean | null>(null);
 /** Android: goes up when the user may have let Kadro see more videos. */
 export const allowed = signal(0);
 
-const watched = signal<() => Changes>(() => ({ history: 0, playlists: 0, sources: 0 }));
+const watched = signal<() => Changes>(() => ({ history: 0, playlists: 0, sources: 0, given: 0 }));
 export const changes = computed(() => watched()());
+/** Android: goes up when other apps give Kadro something to play. */
+export const given = computed(() => changes().given);
 
 /** Opens the library. Before it resolved nothing else of the core works. */
 export async function start() {

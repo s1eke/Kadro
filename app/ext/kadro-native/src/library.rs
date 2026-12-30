@@ -86,8 +86,11 @@ pub fn changed(change: impl FnOnce(&mut Changes)) {
 
 #[module]
 impl Library {
-    /// What changed, for lists to read again: read it where they are loaded.
+    /// What changed, for lists to read again: read it where they are loaded. To be
+    /// asked once, when the interface starts.
     pub fn changes(_cx: &mut ModuleCx) -> Signal<Changes> {
+        #[cfg(target_os = "android")]
+        crate::android::listen();
         global::<Changes>()
     }
 

@@ -207,13 +207,13 @@ impl Browser {
         }
     }
 
-    /// The videos other apps opened with Kadro since the last call (Android;
-    /// elsewhere NSH tells of them).
-    pub async fn handed_over() -> Result<Vec<Entry>, JsError> {
+    /// What other apps opened with Kadro since the last call (Android; elsewhere NSH
+    /// tells of it): the videos of it. `null` if there was nothing.
+    pub async fn handed_over() -> Result<Option<Vec<Entry>>, JsError> {
         #[cfg(target_os = "android")]
         return Ok(joined(blocking(crate::android::handed_over).await)?);
         #[cfg(not(target_os = "android"))]
-        Ok(Vec::new())
+        Ok(None)
     }
 }
 
