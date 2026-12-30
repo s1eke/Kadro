@@ -34,6 +34,8 @@ const LONG: Sound = Sound::Samples(b"in24", 24, false);
 const EAC3: Sound = Sound::Clip(b"ec-3", "5.1.eac3", 1536);
 const TRUEHD: Sound = Sound::Clip(b"mlpa", "5.1.thd", 40);
 const ALAC: Sound = Sound::Clip(b"alac", "5.1.caf", 4096);
+const MP2: Sound = Sound::Clip(b"mp4a", "stereo.mp2", 1152);
+const MP2_BY_NAME: Sound = Sound::Clip(b".mp2", "stereo.mp2", 1152);
 
 struct Recipe {
     picture: &'static [u8; 4],
@@ -261,6 +263,11 @@ impl Recipe {
                 let more = [atom(code, &[&[0; 4], &setup(name)]), atom(b"btrt", &[&[0; 12]])];
                 (code, 6, 16, more.concat())
             }
+            // It says no more than that it is one of MPEG's.
+            Sound::Clip(code @ b"mp4a", ..) => {
+                (code, 2, 16, atom(b"esds", &[&[0, 0, 0, 0, 3, 18, 0, 1, 0, 4, 13, 0x6b], &[0; 12]]))
+            }
+            Sound::Clip(code @ b".mp2", ..) => (code, 2, 16, Vec::new()),
             Sound::Clip(code, ..) => (code, 6, 16, Vec::new()),
         };
         let numbers = [[0, channels], [0, bits as u8], [0; 2], [0; 2], [0xbb, 0x80], [0; 2]];
@@ -520,6 +527,35 @@ async fn gives_the_same_bytes_in_any_order() {
 #[tokio::test]
 async fn gives_the_same_bytes_of_alac_in_any_order() {
     in_any_order(&[ALAC], 0).await;
+}
+
+#[tokio::test]
+async fn gives_the_same_bytes_of_mp2_in_any_order() {
+    in_any_order(&[MP2], 0).await;
+}
+
+/// In an MP4 it goes by the number of MP3, which every device plays: only its packets tell. Nor is
+/// it found there by a device that has a decoder for it.
+#[tokio::test]
+async fn tells_mp2_from_mp3() {
+    let knows = Can { decodes: |name| name == "MP2", ..CAN };
+    for sound in [MP2, MP2_BY_NAME] {
+        let made = Recipe { sounds: vec![sound].leak(), ..Recipe::default() }.make();
+        for (can, decodes) in [(CAN, true), (knows, false)] {
+            let film = Remux::open(made.place(), can).await.unwrap().unwrap();
+            assert_eq!(film.sounds().collect::<Vec<_>>(), [("MP2", true)]);
+            assert_eq!(film.decodes(0), decodes);
+        }
+    }
+    // With other heads in front of its packets it is MP3, and nothing has to be done.
+    let made = Recipe { sounds: &[MP2], ..Recipe::default() }.make();
+    let mut file = std::fs::read(made.path()).unwrap();
+    let heads: Vec<_> = file.windows(3).zip(0..).filter(|(head, _)| *head == [0xff, 0xfd, 0xa4]).collect();
+    let heads: Vec<usize> = heads.into_iter().map(|(_, at)| at).collect();
+    assert_eq!(heads.len(), 500);
+    heads.into_iter().for_each(|at| file[at + 1] = 0xfb);
+    std::fs::write(made.path(), file).unwrap();
+    assert!(Remux::open(made.place(), CAN).await.unwrap().is_none());
 }
 
 #[tokio::test]

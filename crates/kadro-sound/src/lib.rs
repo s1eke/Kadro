@@ -1,6 +1,6 @@
 //! The sounds of films that not every system can play by itself, or plays badly:
-//! Dolby Digital (AC-3, E-AC-3), Dolby TrueHD, DTS, Apple's ALAC, and others where they
-//! have more channels than the system can do.
+//! Dolby Digital (AC-3, E-AC-3), Dolby TrueHD, DTS, Apple's ALAC, the MP2 of television,
+//! and others where they have more channels than the system can do.
 //!
 //! A player plays what its system has decoders for, and may refuse the whole film
 //! for a sound it knows none for: Windows' does. A [`Decoder`] makes samples of
@@ -18,6 +18,7 @@ mod counter;
 mod dts;
 mod flac;
 mod frames;
+mod mp2;
 mod opus;
 mod pcm;
 mod truehd;
@@ -84,6 +85,8 @@ pub enum Format {
     },
     /// ALAC, with what its file has for the decoder (its "magic cookie").
     Alac(Vec<u8>),
+    /// MP2, the second layer of MPEG audio. Its packets are whole frames.
+    Mp2,
     /// Samples as they are.
     Pcm(Pcm),
 }
@@ -92,13 +95,17 @@ impl Format {
     /// The speakers a sound of so many channels is most likely for, as in
     /// [`Sound::speakers`]. What is decoded may say otherwise.
     pub fn speakers(&self, channels: u32) -> u32 {
-        let most = if matches!(self, Format::Ac3 | Format::Dts) { 6 } else { 8 };
+        let most = match self {
+            Format::Mp2 => 2,
+            Format::Ac3 | Format::Dts => 6,
+            _ => 8,
+        };
         let channels = channels.clamp(1, most) as usize;
         let speakers = match self {
             Format::Opus(_) | Format::Vorbis { .. } => opus::speakers(channels),
             Format::Flac { .. } | Format::Pcm(_) => wave(channels),
             Format::Alac(_) => alac::speakers(channels),
-            Format::Ac3 | Format::Dts | Format::TrueHd | Format::Aac { .. } => usual(channels),
+            Format::Ac3 | Format::Dts | Format::TrueHd | Format::Aac { .. } | Format::Mp2 => usual(channels),
         };
         speakers.iter().fold(0, |all, one| all | one)
     }
@@ -326,6 +333,7 @@ fn coded(format: &Format) -> Option<Box<dyn Coded>> {
         Format::Vorbis { head, setup } => Box::new(vorbis::Vorbis::new(head, setup)?),
         Format::Flac { rate } => Box::new(flac::Flac::new(*rate)),
         Format::Alac(told) => Box::new(alac::Alac::new(told)?),
+        Format::Mp2 => Box::new(mp2::Mp2::default()),
         Format::Pcm(pcm) => Box::new(pcm.known().then_some(*pcm)?),
     })
 }

@@ -66,3 +66,10 @@ make 5.1.caf 0.3 48000 FL+FR+FC+LFE+BL+BR -c:a alac -sample_fmt s16p
 	tones=FL+FR+FC+LFE+BL+BR+FLC+FRC
 	make wide.caf 0.6 16000 '7.1(wide)' -c:a alac -sample_fmt s16p
 )
+
+make stereo.mp2 0.2 48000 FL+FR -c:a mp2 -b:a 192k
+# So few bits have tables of their own, and so has half the rate.
+make mono.mp2 0.2 32000 FC -c:a mp2 -b:a 48k
+make half.mp2 0.2 24000 FL+FR -c:a mp2 -b:a 64k
+# Both channels have the higher bands in common, and every frame has a checksum.
+make joint.mp2 0.2 44100 FL+FR -c:a libtwolame -mode joint_stereo -error_protection 1 -b:a 96k

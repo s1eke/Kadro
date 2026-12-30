@@ -18,7 +18,7 @@ use crate::{
     Index, Result,
     index::{
         Source,
-        mp4::{At, Samples, boxes, describe, descriptor, find, handler, movie, scale_of, tables},
+        mp4::{At, MP2, Samples, boxes, describe, descriptor, find, handler, movie, scale_of, tables},
         tracks::Kind,
     },
 };
@@ -267,6 +267,11 @@ impl Coded {
             let lost = !(can.decodes)(name);
             Some(Coded { way: Way::Decoded(Format::Ac3), lost, ..Coded::default() })
         };
+        // It takes this for MP3 in any case.
+        let mp2 = || match can.plays_mp2() {
+            true => Some(Coded { lost: true, ..plain("A_MPEG/L2", Vec::new())? }),
+            false => decoded(Format::Mp2),
+        };
         match code {
             b"mp4a" => match descriptor(part(b"esds")?)? {
                 (0x40 | 0x66..=0x68, setup) => match kadro_aac::setting(setup) {
@@ -276,12 +281,14 @@ impl Coded {
                     Some(7..) => decoded(Format::Aac { setup: setup.to_vec(), heads: false }),
                     _ => plain("A_AAC", setup.to_vec()),
                 },
+                (MP2, _) => mp2(),
                 (0x69 | 0x6b, _) => plain("A_MPEG/L3", Vec::new()),
                 (0xa5, _) => ac3("AC-3"),
                 (0xa6, _) => ac3("E-AC-3"),
                 (0xa9..=0xac, _) => decoded(Format::Dts),
                 _ => None,
             },
+            b".mp2" => mp2(),
             b".mp3" | b"ms\0\x55" => plain("A_MPEG/L3", Vec::new()),
             b"ac-3" => ac3("AC-3"),
             b"ec-3" => ac3("E-AC-3"),

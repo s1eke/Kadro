@@ -71,7 +71,11 @@ fn way(voice: &stream::Voice, can: Can) -> Way {
             Format::Aac { setup: voice.setup.clone(), heads: false }
         }
         Coding::Aac | Coding::AacLatm => return Way::Plain,
-        Coding::Mpeg if voice.frame.sort > 1 => return Way::Plain,
+        Coding::Mpeg => match voice.frame.sort {
+            2 if !can.plays_mp2() => Format::Mp2,
+            2 | 3 => return Way::Plain,
+            _ => return Way::Not,
+        },
         // On Blu-rays TrueHD has the same as AC-3 beside it.
         Coding::Ac3 | Coding::Eac3 | Coding::TrueHd => Format::Ac3,
         Coding::Dts | Coding::DtsHd => Format::Dts,

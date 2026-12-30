@@ -111,7 +111,7 @@ AV1 用处理器解码的部分编在 Kadro 里，不用另装。
 其他系统上由系统的播放器决定：
 
 - **Windows** 认 MKV、WebM、MP4、TS、AVI、WMV 和 MPEG。DTS、TrueHD、FLAC、Opus、Vorbis 这些它不会解或解不全的声音由 Kadro 解。H.265、AV1、VP9 和 MPEG-2 的画面有时要到 Microsoft Store 装微软的扩展，Kadro 会说缺哪一个，并带你过去。FLV、RMVB 和 10 bit 的 H.264 放不了。
-- **Android** 的 `MediaPlayer` 不认 AVI、WMV 和 MPEG-2。它不会解或者放不对的声音从 Android 10 起由 Kadro 解：AC-3、E-AC-3、DTS、TrueHD、ALAC，5.1 以上的 Opus 和 Vorbis，24 位的 PCM，还有一种会让它连影片都打不开的 5.1 AAC。
+- **Android** 的 `MediaPlayer` 不认 AVI 和 WMV，也不会解 MPEG-2 的画面。它不会解或者放不对的声音从 Android 10 起由 Kadro 解：AC-3、E-AC-3、DTS、TrueHD、ALAC，欧洲电视常用的 MP2，5.1 以上的 Opus 和 Vorbis，24 位的 PCM，还有一种会让它连影片都打不开的 5.1 AAC。
 - **iOS 和 macOS** 的 `AVPlayer` 不认 MKV、WebM 和 AVI。
 
 遇到放不了的，Kadro 会说出缺的是哪一种格式。只缺声音或只缺画面时，剩下的照样放。
@@ -199,7 +199,7 @@ nsh package App.tsx --target windows       # .nsh\out\Kadro.zip，装了 Inno Se
 | `crates/kadro-subtitle/` | 字幕：各种格式、编码识别、和影片配对 |
 | `crates/kadro-gst/` | Linux 的播放后端 |
 | `crates/kadro-mf/` | Windows 上补给 Media Foundation 的部分：声音、音轨、取画面 |
-| `crates/kadro-sound/` | 声音解码：AC-3、DTS、TrueHD、AAC、ALAC、FLAC、Opus、Vorbis、PCM |
+| `crates/kadro-sound/` | 声音解码：AC-3、DTS、TrueHD、AAC、MP2、ALAC、FLAC、Opus、Vorbis、PCM |
 | `crates/kadro-aac/` | 读 AAC 的头：声道怎么排 |
 | `crates/kadro-origin/` | 测试用的服务器：可以限速、断线、不响应 |
 | `crates/kadro-viewer/` | 测播放器在坏网络上停多久 |

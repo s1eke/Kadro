@@ -48,6 +48,13 @@ type Block = (u64, i64, u8, Vec<u8>);
 /// What a frame in LATM says of itself, by its number.
 type Says = fn(u64) -> Option<&'static [u8]>;
 
+/// A sound that the tests of `kadro-sound` have: its number in a list of streams, its file, and
+/// how many ticks a packet lasts.
+type Clip = (u8, &'static str, u64);
+
+const AC3: Clip = (0x81, "FL+FR+FC+LFE+SL+SR.ac3", 2880);
+const MP2: Clip = (0x03, "stereo.mp2", 2160);
+
 /// A film made up for a test.
 struct Made {
     dir: TempDir,
@@ -65,8 +72,8 @@ struct Recipe {
     sounds: usize,
     /// Whether they are in LATM.
     latm: Option<Says>,
-    /// Whether there is one in AC-3 as well.
-    ac3: bool,
+    /// One more, over and over.
+    clip: Option<Clip>,
     /// When it begins, in ticks.
     begins: u64,
     /// Bytes in front of each packet.
@@ -83,7 +90,7 @@ impl Default for Recipe {
             picture: |number| 500 + number as usize * 37 % 3000,
             sounds: 1,
             latm: None,
-            ac3: false,
+            clip: None,
             begins: 126_000,
             before: 0,
             late: 0,
@@ -114,6 +121,7 @@ fn cut(name: &str) -> Vec<Vec<u8>> {
         let len = match name.rsplit_once('.').unwrap().1 {
             // By how many bits it has a second, which is 192,000.
             "ac3" => 768,
+            "mp2" => 576,
             "eac3" => ((two(third, fourth) & 0x7ff) + 1) * 2,
             _ => (two(first, second) & 0xfff) * 2,
         };
@@ -269,11 +277,11 @@ impl Recipe {
             }
             sounds.push(blocks);
         }
-        if self.ac3 {
-            let frames = cut("FL+FR+FC+LFE+SL+SR.ac3");
-            for (at, frame) in (0..self.seconds * 90_000 / 2880).zip(frames.iter().cycle()) {
-                let time = self.begins + 2 * PICTURE + at * 2880;
-                parts.push((at * 2880, packets(0x110, &unit(0xbd, time, frame))));
+        if let Some((_, name, each)) = self.clip {
+            let frames = cut(name);
+            for (at, frame) in (0..self.seconds * 90_000 / each).zip(frames.iter().cycle()) {
+                let time = self.begins + 2 * PICTURE + at * each;
+                parts.push((at * each, packets(0x110, &unit(0xbd, time, frame))));
             }
         }
         parts.sort_by_key(|(time, _)| *time);
@@ -281,7 +289,7 @@ impl Recipe {
         let mut streams: Vec<(u8, u16, &[u8])> = vec![(0x1b, 0x100, b"")];
         let aac = if self.latm.is_some() { 0x11 } else { 0x0f };
         streams.extend((0..self.sounds).map(|sound| (aac, 0x101 + sound as u16, &b"\x0a\x04chi\0"[..])));
-        streams.extend(self.ac3.then_some((0x81, 0x110, &b"\x0a\x04eng\0"[..])));
+        streams.extend(self.clip.map(|(kind, ..)| (kind, 0x110, &b"\x0a\x04eng\0"[..])));
         let tables =
             [packets(0, &of_programs(&[0x1000])), packets(0x1000, &of_streams(b"", &streams))].concat();
         let mut file = tables.clone();
@@ -558,16 +566,24 @@ async fn leads_from_every_moment_to_the_end() {
     check(latm, "in LATM").await;
 }
 
-/// Android's player knows no AC-3 in a Matroska. It gets samples, if it takes those.
+/// Android's player knows no AC-3 in a Matroska, and most have no decoder for MP2. It gets samples,
+/// if it takes those.
 #[tokio::test]
 async fn decodes_what_the_player_does_not_know() {
-    let made = Recipe { ac3: true, ..Recipe::default() }.make();
+    decodes(AC3, "AC-3", 6).await;
+    decodes(MP2, "MP2", 2).await;
+}
+
+async fn decodes(clip: Clip, name: &str, channels: usize) {
+    let made = Recipe { clip: Some(clip), ..Recipe::default() }.make();
     let told = |film: &Remux| film.sounds().map(|(name, comes)| (name.to_owned(), comes)).collect::<Vec<_>>();
-    assert_eq!(told(&*made.open().await), [("AAC".into(), true), ("AC-3".into(), false)]);
+    assert_eq!(told(&*made.open().await), [("AAC".into(), true), (name.into(), false)]);
 
     let film = Remux::open(made.place(), Can { samples: true, ..CAN }).await.unwrap().map(Arc::new).unwrap();
-    assert_eq!(told(&film), [("AAC".into(), true), ("AC-3".into(), true)]);
+    assert_eq!(told(&film), [("AAC".into(), true), (name.into(), true)]);
     assert!(!film.decodes(0) && film.decodes(1));
+    // Milliseconds in a packet.
+    let each = clip.2 as i64 / 90;
     let mut player = player(&film, Role::Player);
     let cues = cues(&mut player).await;
     for way in [0, 30, 77, 110] {
@@ -577,7 +593,7 @@ async fn decodes_what_the_player_does_not_know() {
             blocks(&mut player, pos).await.into_iter().partition(|block| block.0 == 3);
         compare(&others, made.from(from), &format!("beside it, from {moment}"));
         // One behind the other to the end, from the first packet that begins behind the keyframe.
-        let first = from.div_euclid(32) * 32 + if from % 32 == 0 { 0 } else { 32 };
+        let first = from.div_euclid(each) * each + if from % each == 0 { 0 } else { each };
         let mut next = first * 48;
         let mut loud = 0.0;
         for (_, time, _, data) in &decoded {
@@ -585,13 +601,27 @@ async fn decodes_what_the_player_does_not_know() {
             let samples =
                 data.as_chunks().0.iter().map(|bytes| f64::from(i16::from_le_bytes(*bytes)) / 32768.0);
             loud += samples.map(|sample| sample * sample).sum::<f64>();
-            next += data.len() as i64 / 12;
+            next += (data.len() / 2 / channels) as i64;
         }
-        assert_eq!(next, 30_000 / 32 * 32 * 48, "{moment}");
+        assert_eq!(next, 30_000 / each * each * 48, "{moment}");
         // Every speaker has a tone, a quarter as loud as can be.
-        let loud = (loud / ((next - first * 48) * 6) as f64).sqrt();
+        let loud = (loud / ((next - first * 48) as f64 * channels as f64)).sqrt();
         assert!((0.12..0.18).contains(&loud), "{moment}: {loud}");
     }
+}
+
+/// Some devices have a decoder for it.
+#[tokio::test]
+async fn leaves_mp2_to_who_knows_it() {
+    let made = Recipe { clip: Some(MP2), ..Recipe::default() }.make();
+    let can = Can { samples: true, decodes: |name| name == "MP2", ..CAN };
+    let film = Remux::open(made.place(), can).await.unwrap().map(Arc::new).unwrap();
+    assert!(film.sounds().all(|(_, comes)| comes) && !film.decodes(1));
+    let mut player = player(&film, Role::Player);
+    let first = cues(&mut player).await[0].1;
+    let found = blocks(&mut player, first).await.into_iter().filter(|block| block.0 == 3);
+    let frames = cut(MP2.1).into_iter().cycle().zip(0..30_000 / 24);
+    assert!(found.eq(frames.map(|(frame, at)| (3, at * 24, KEY, frame))));
 }
 
 /// Whoever looks for pictures goes through the beginning first.

@@ -7,11 +7,15 @@ use super::{
     Cursor, Found, LARGEST, Point, Source,
     texts::{Coding, Subtitle},
     tracks::{self, Kind, Picture, Sound},
+    ts::sounds::is_mp2,
 };
 use crate::Result;
 
 /// Boxes at the top of a file. More than a few means fragments.
 const MOST_BOXES: usize = 64;
+
+/// What the `esds` box of an MP2 says here. In files it says the same as that of an MP3.
+pub(crate) const MP2: u8 = 0xfe;
 
 pub async fn read(source: &Source) -> Result<Option<Found>> {
     let mut pos = 0;
@@ -26,7 +30,7 @@ pub async fn read(source: &Source) -> Result<Option<Found>> {
         };
         match &kind {
             b"moov" if len <= LARGEST => {
-                let moov = source.bytes(pos + header, len - header).await?;
+                let moov = tables_at(source, pos + header, len - header).await?;
                 let found = movie(&moov);
                 if found.as_ref().is_some_and(|found| found.points.len() > 1) {
                     return Ok(found);
@@ -64,9 +68,40 @@ pub async fn length(source: &Source) -> Result<Option<f64>> {
 /// What a file says of its tracks, with all their tables, unless it is in fragments.
 pub(crate) async fn tables(source: &Source) -> Result<Option<Vec<u8>>> {
     match moov(source).await?.filter(|(_, len)| *len <= LARGEST) {
-        Some((pos, len)) => source.bytes(pos, len).await.map(Some),
+        Some((pos, len)) => tables_at(source, pos, len).await.map(Some),
         None => Ok(None),
     }
+}
+
+async fn tables_at(source: &Source, pos: u64, len: u64) -> Result<Vec<u8>> {
+    let mut moov = source.bytes(pos, len).await?;
+    for (at, first) in mpeg_sounds(&moov) {
+        if first < source.size() && is_mp2(&source.bytes(first, 4).await?) {
+            moov[at] = MP2;
+        }
+    }
+    Ok(moov)
+}
+
+/// Where it says of a sound that it is one of MPEG's, and where the first packet of that is: only
+/// there it says of which layer it is.
+fn mpeg_sounds(moov: &[u8]) -> Vec<(usize, u64)> {
+    let sound = |trak: &[u8]| {
+        let entries = find(trak, &[b"mdia", b"minf", b"stbl", b"stsd"])?.get(8..)?;
+        let kind = from_type(esds(boxes(entries).next()?.1)?)?;
+        let at = kind.as_ptr().addr() - moov.as_ptr().addr();
+        matches!(kind, [0x69 | 0x6b, ..]).then_some((at, Samples::of(trak, 1.0, None)?.at(0)?.pos))
+    };
+    let traks = boxes(moov).filter(|(kind, trak)| kind == b"trak" && handler(trak) == Some(b"soun"));
+    traks.filter_map(|(_, trak)| sound(trak)).collect()
+}
+
+/// The box that says what an `mp4a` really is, in the entry of a sound.
+fn esds(entry: &[u8]) -> Option<&[u8]> {
+    // QuickTime has longer ones, and puts what is for the decoder into a box of its own.
+    let start = [28, 44, 64].get(Cursor(entry.get(8..)?).number(2)? as usize).copied().unwrap_or(28);
+    let parts = entry.get(start..)?;
+    find(parts, &[b"esds"]).or_else(|| find(parts, &[b"wave", b"esds"]))
 }
 
 /// Where that is, and how long.
@@ -199,15 +234,10 @@ pub(crate) fn describe(trak: &[u8], scale: f64) -> Option<tracks::Track> {
         }
         b"soun" => {
             let number = |at: usize, len: usize| Cursor(entry.get(at..)?).number(len);
-            // QuickTime has longer ones.
-            let version = number(8, 2)?;
-            let start = [28, 44, 64].get(version as usize).copied().unwrap_or(28);
-            let parts = entry.get(start..).unwrap_or_default();
-            let known = find(parts, &[b"esds"]).or_else(|| find(parts, &[b"wave", b"esds"]));
-            if let Some(known) = known.and_then(of_descriptor) {
+            if let Some(known) = esds(entry).and_then(of_descriptor) {
                 format = known.to_owned();
             }
-            let (channels, sample_rate) = match version {
+            let (channels, sample_rate) = match number(8, 2)? {
                 2 => (number(40, 4)? as u32, f64::from_bits(number(32, 8)?) as u32),
                 _ => (number(16, 2)? as u32, number(24, 2)? as u32),
             };
@@ -293,6 +323,7 @@ fn of_descriptor(esds: &[u8]) -> Option<&'static str> {
         0x6a => "MPEG-1",
         0x6c => "Motion JPEG",
         0x40 | 0x66..=0x68 => "AAC",
+        MP2 => "MP2",
         0x69 | 0x6b => "MP3",
         0xa5 => "AC-3",
         0xa6 => "E-AC-3",
@@ -306,19 +337,29 @@ fn of_descriptor(esds: &[u8]) -> Option<&'static str> {
 
 /// The type in an `esds` box, and what is there for the decoder.
 pub(crate) fn descriptor(esds: &[u8]) -> Option<(u8, &[u8])> {
-    /// Goes into the descriptor `tag`, past its length of up to four bytes, which it gives.
-    fn enter(cursor: &mut Cursor, tag: u64) -> Option<usize> {
-        (cursor.number(1)? == tag).then_some(())?;
-        let mut len = 0;
-        for _ in 0..4 {
-            let part = cursor.number(1)? as usize;
-            len = len << 7 | part & 0x7f;
-            if part & 0x80 == 0 {
-                break;
-            }
+    let mut cursor = Cursor(from_type(esds)?);
+    let kind = cursor.number(1)? as u8;
+    // How it is sent comes in between.
+    let setup = cursor.take(12).and_then(|_| enter(&mut cursor, 5)).and_then(|len| cursor.0.get(..len));
+    Some((kind, setup.unwrap_or_default()))
+}
+
+/// Goes into the descriptor `tag`, past its length of up to four bytes, which it gives.
+fn enter(cursor: &mut Cursor, tag: u64) -> Option<usize> {
+    (cursor.number(1)? == tag).then_some(())?;
+    let mut len = 0;
+    for _ in 0..4 {
+        let part = cursor.number(1)? as usize;
+        len = len << 7 | part & 0x7f;
+        if part & 0x80 == 0 {
+            break;
         }
-        Some(len)
     }
+    Some(len)
+}
+
+/// What is in an `esds` box from the type on.
+fn from_type(esds: &[u8]) -> Option<&[u8]> {
     let mut cursor = Cursor(esds.get(4..)?);
     enter(&mut cursor, 3)?;
     cursor.take(2)?;
@@ -334,10 +375,7 @@ pub(crate) fn descriptor(esds: &[u8]) -> Option<(u8, &[u8])> {
         cursor.take(2)?;
     }
     enter(&mut cursor, 4)?;
-    let kind = cursor.number(1)? as u8;
-    // How it is sent comes in between.
-    let setup = cursor.take(12).and_then(|_| enter(&mut cursor, 5)).and_then(|len| cursor.0.get(..len));
-    Some((kind, setup.unwrap_or_default()))
+    Some(cursor.0)
 }
 
 /// The time scale and duration in an `mvhd` or `mdhd` box.

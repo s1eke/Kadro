@@ -74,6 +74,11 @@ pub fn frame(coding: Coding, data: &[u8], known: Option<&Frame>) -> Next {
     }
 }
 
+/// Whether a packet of MPEG audio is MP2, by the four bytes it begins with.
+pub fn is_mp2(head: &[u8]) -> bool {
+    matches!(frame(Coding::Mpeg, head, None), Next::Frame(Frame { sort: 2, .. }))
+}
+
 /// Where the first frame begins among some bytes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum First {

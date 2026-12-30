@@ -49,8 +49,8 @@ impl Film {
 
     /// From where to where it has all its tones as loud as they are.
     fn settled(&self) -> std::ops::Range<usize> {
-        // Encoders of AAC put some silence before the first sound.
-        let from = if matches!(self.format, Format::Aac { .. }) { 50 } else { 10 };
+        // These begin with some silence.
+        let from = if matches!(self.format, Format::Aac { .. } | Format::Mp2) { 50 } else { 10 };
         let thousandth = self.rate as usize / 1000;
         from * thousandth..(from + 35) * thousandth
     }
@@ -103,6 +103,7 @@ fn film(name: &'static str, speakers: &str, rate: u32, samples: i64) -> Film {
             (Format::Vorbis { head, setup }, packets)
         }
         "caf" => (Format::Alac(part(&bytes, b"kuki").to_vec()), caf(&bytes)),
+        "mp2" => (Format::Mp2, alike(&bytes, &bytes[..2])),
         _ => {
             let mut packets = ogg(&bytes);
             let head = packets.remove(0);
@@ -296,6 +297,10 @@ fn films() -> Vec<Film> {
         film("stereo.caf", "FL+FR", 44_100, 4096),
         film("5.1.caf", "FL+FR+FC+LFE+BL+BR", 48_000, 4096),
         film("wide.caf", "FL+FR+FC+LFE+BL+BR+FLC+FRC", 16_000, 4096),
+        film("stereo.mp2", "FL+FR", 48_000, 1152),
+        film("mono.mp2", "FC", 32_000, 1152),
+        film("half.mp2", "FL+FR", 24_000, 1152),
+        film("joint.mp2", "FL+FR", 44_100, 1152),
     ]);
     let plain = |channels, bits| Pcm { rate: 48_000, channels, bits, float: false, big: false };
     films.extend([
@@ -495,7 +500,7 @@ fn nothing_comes_of_nothing() {
     for film in films() {
         let mut decoder = film.decoder();
         assert!(decoder.decode(&[], Some(0)).is_empty(), "{}", film.name);
-        if film.marked() || matches!(film.format, Format::Flac { .. }) {
+        if film.marked() || matches!(film.format, Format::Flac { .. } | Format::Mp2) {
             assert!(decoder.decode(&[0; 4000], Some(0)).is_empty(), "{}", film.name);
         }
         let first = film.packets.iter().take(2).flat_map(|packet| decoder.decode(packet, Some(0)));
@@ -607,7 +612,7 @@ fn a_packet_tells_how_long_it_is() {
             let count: usize = sounds.iter().map(|sound| sound.samples.len() / sound.channels()).sum();
             assert_eq!(counter.count(packet), count, "{}, packet {at}", film.name);
         }
-        if film.marked() {
+        if film.marked() || film.format == Format::Mp2 {
             let two = film.packets[..2].concat();
             let each = [0, 1].map(|at| counter.count(&film.packets[at]));
             assert_eq!(counter.count(&two), each[0] + each[1], "{}", film.name);

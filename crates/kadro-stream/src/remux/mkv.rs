@@ -134,7 +134,7 @@ impl Track {
 
 /// How a sound comes along. Android's player plays it as it is if it knows the format and
 /// has the channels in the right order.
-fn way(entry: &[u8], setup: &[u8], sound: Sound) -> Way {
+fn way(entry: &[u8], setup: &[u8], sound: Sound, can: Can) -> Way {
     let Sound { channels, sample_rate: rate, .. } = sound;
     let codec = find(entry, CODEC_ID).and_then(text).unwrap_or_default();
     let is =
@@ -168,6 +168,7 @@ fn way(entry: &[u8], setup: &[u8], sound: Sound) -> Way {
         "A_MS/ACM" => {
             let word = |at: usize| Some(u16::from_le_bytes(*setup.get(at..)?.first_chunk()?));
             match word(0).filter(|tag| *tag != 0xfffe).or_else(|| word(24)) {
+                Some(0x50) if !can.plays_mp2() => Format::Mp2,
                 Some(0x2000) => Format::Ac3,
                 Some(0x2001) => Format::Dts,
                 Some(tag @ (1 | 3)) => {
@@ -177,6 +178,7 @@ fn way(entry: &[u8], setup: &[u8], sound: Sound) -> Way {
                 _ => return Way::Plain,
             }
         }
+        "A_MPEG/L2" if !can.plays_mp2() => Format::Mp2,
         "A_MPEG/L3" | "A_MPEG/L2" | "A_FLAC" => return Way::Plain,
         "A_ALAC" => Format::Alac(setup.to_vec()),
         _ if is("A_AC3") || is("A_EAC3") => Format::Ac3,
@@ -278,8 +280,11 @@ impl Film {
                 continue;
             };
             let track = Track::new(entry);
-            let way =
-                if track.packing == Packing::Unknown { Way::Not } else { way(entry, &track.setup, sound) };
+            let way = if track.packing == Packing::Unknown {
+                Way::Not
+            } else {
+                way(entry, &track.setup, sound, can)
+            };
             voices.push(Voice {
                 format: told.format,
                 lost: way != Way::Plain,

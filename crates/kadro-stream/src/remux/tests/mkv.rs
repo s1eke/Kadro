@@ -30,6 +30,7 @@ type Clip = (&'static str, &'static str, i64);
 const EAC3: Clip = ("A_EAC3", "5.1.eac3", 1536);
 const TRUEHD: Clip = ("A_TRUEHD", "5.1.thd", 40);
 const ALAC: Clip = ("A_ALAC", "5.1.caf", 4096);
+const MP2: Clip = ("A_MPEG/L2", "stereo.mp2", 1152);
 
 /// Where the index of the film is.
 #[derive(Clone, Copy, PartialEq)]
@@ -281,7 +282,8 @@ impl Recipe {
         };
         let video = element(0xe0, &[number(0xb0, 640), number(0xba, 360)].concat());
         let delay = number(0x56aa, self.early as u64);
-        let (codec, channels) = self.clip.map_or(("A_PCM/INT/LIT", 2), |(codec, ..)| (codec, 6));
+        let (codec, name) = self.clip.map_or(("A_PCM/INT/LIT", ""), |(codec, name, _)| (codec, name));
+        let channels = if name.starts_with("5.1") { 6 } else { 2 };
         let told = self.clip.map(|(_, name, _)| setup(name)).unwrap_or_default();
         let more = [text(LANGUAGE, "chi"), delay, audio(48_000.0, channels, 24)].concat();
         let mut tracks = vec![
@@ -531,6 +533,20 @@ async fn gives_the_same_bytes_without_an_index_in_any_order() {
 #[tokio::test]
 async fn gives_the_same_bytes_of_alac_in_any_order() {
     in_any_order(Some(ALAC), 0).await;
+}
+
+#[tokio::test]
+async fn gives_the_same_bytes_of_mp2_in_any_order() {
+    in_any_order(Some(MP2), 0).await;
+}
+
+/// Android's player knows it, but not every device has a decoder for it.
+#[tokio::test]
+async fn leaves_mp2_to_who_knows_it() {
+    let made = Recipe { clip: Some(MP2), sounds: &[SAMPLES], ..Recipe::default() }.make();
+    let knows = Can { decodes: |name| name == "MP2", ..CAN };
+    assert!(Remux::open(made.place(), knows).await.unwrap().is_none());
+    assert!(made.open().await.decodes(0));
 }
 
 #[tokio::test]

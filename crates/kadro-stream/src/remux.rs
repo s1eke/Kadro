@@ -117,6 +117,12 @@ impl Can {
     pub const SEE: Can = Can { samples: false, decodes: |_| false, vp9_in_mp4: true, as_it_is: false };
     /// For who gets it with an index in [front](front::Front), if it has none.
     pub const PLAY: Can = Can { as_it_is: true, ..Can::SEE };
+
+    /// Whether it plays MP2 out of a Matroska. Whoever takes samples out of one knows it there,
+    /// but few devices have a decoder for it.
+    fn plays_mp2(self) -> bool {
+        self.samples && (self.decodes)("MP2")
+    }
 }
 
 /// A film that is given another wrapping.

@@ -6,7 +6,7 @@ use lewton::{
 };
 use oxideav_ac3::container::parse_sync_frame;
 
-use crate::{Format, alac::Alac, dts, vorbis};
+use crate::{Format, alac::Alac, dts, mp2, vorbis};
 
 /// Tells how many samples a packet has, by nothing but the packet: it is not decoded.
 /// What a [`Decoder`](crate::Decoder) gives for the same packet is as long, unless the
@@ -26,6 +26,7 @@ enum Way {
     Opus,
     Vorbis(Box<(IdentHeader, SetupHeader)>),
     Alac(Alac),
+    Mp2,
     /// So many bytes are one sample of all channels.
     Pcm(usize),
 }
@@ -42,6 +43,7 @@ impl Counter {
             Format::Opus(_) => Way::Opus,
             Format::Vorbis { head, setup } => Way::Vorbis(Box::new(vorbis::heads(head, setup)?)),
             Format::Alac(told) => Way::Alac(Alac::new(told)?),
+            Format::Mp2 => Way::Mp2,
             Format::Pcm(pcm) => Way::Pcm(pcm.known().then_some((pcm.channels * pcm.bits / 8) as usize)?),
             Format::Aac { heads: true, .. } | Format::Flac { .. } => return None,
         };
@@ -84,6 +86,7 @@ impl Counter {
             Way::Opus => opus(packet).unwrap_or(0),
             Way::Vorbis(heads) => get_decoded_sample_count(&heads.0, &heads.1, packet).unwrap_or(0),
             Way::Alac(alac) => alac.count(packet),
+            Way::Mp2 => mp2::samples(packet),
             Way::Pcm(size) => packet.len() / size,
         }
     }
