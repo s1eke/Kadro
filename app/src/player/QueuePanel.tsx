@@ -33,7 +33,7 @@ export function QueueStrip() {
 
 function Piece(props: { item: Item; index: number }) {
   const on = () => props.index === at();
-  const still = () => stillOf(props.item.place, props.item.media);
+  const still = () => stillOf(props.item);
   let piece: ViewRef | undefined;
   return (
     <ContextMenu

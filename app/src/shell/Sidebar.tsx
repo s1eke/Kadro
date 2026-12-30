@@ -1,14 +1,16 @@
+import type { Place } from "kadro-native";
 import { type JSX, platform, Scroll, Text, View, type ViewRef, windowSize } from "nsh";
 import { TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import { layout, nav, open, type Route, touch } from "../nav";
-import { newPlaylist } from "../store/actions";
+import { startPlaylist } from "../store/actions";
 import { addressAsk, serverAsk } from "../store/asks";
-import { allFiles, type Folder, folders, playlists, samePlace, servers } from "../store/library";
+import { allFiles, folders, playlists, samePlace, servers, topOf } from "../store/library";
 import { addFolder, lookIntoFolders, openFiles } from "../store/open";
 import { iconOf, nameOf } from "../store/places";
+import { labelOf } from "../store/format";
 import { listEntries } from "../store/playlists";
-import { removeFolder, serverEntries } from "../store/sources";
+import { foldersOn, isKept, keepEntry, placeOf, serverEntries } from "../store/sources";
 import { Button, RING, Tip, Trigger } from "../ui/button";
 import { Icon, type IconName } from "../ui/icon";
 import { ContextMenu, type Entry, Menu } from "../ui/menu";
@@ -20,13 +22,14 @@ export function Sidebar() {
   // A phone on its side has no height to spare for the mark.
   const low = () => touch && windowSize().height < 480;
   const at = () => nav.routes()[0]!;
-  const inFolder = (folder: Folder) => {
+  const inFolder = (place: Place) => {
     const route = at();
-    return route.name === "folder" && samePlace(route.place, folder.place);
+    return route.name === "folder" && samePlace(route.place, place);
   };
-  const inServer = (id: number) => {
+  /** On the server, and in none of its folders that are listed by themselves. */
+  const onServer = (id: number) => {
     const route = at();
-    return route.name === "folder" && route.place.source === id;
+    return route.name === "folder" && route.place.source === id && !isKept(route.place);
   };
   const inList = (id: number) => {
     const route = at();
@@ -77,7 +80,7 @@ export function Sidebar() {
                 label: t("menu.asks", { label: t("open.address") }),
                 icon: "link",
                 keys: "mod+u",
-                run: () => addressAsk.set(true),
+                run: () => addressAsk.set({}),
               },
               // With names, these are beside the title of what they add to.
               rail() && "-",
@@ -86,7 +89,7 @@ export function Sidebar() {
                 icon: "server",
                 run: () => serverAsk.set({}),
               },
-              rail() && { label: t("playlist.newMenu"), icon: "list-plus", run: () => void newPlaylist() },
+              rail() && { label: t("playlist.newMenu"), icon: "list-plus", run: () => void startPlaylist() },
             ]}
           />
         </View>
@@ -117,10 +120,8 @@ export function Sidebar() {
                   to={{ name: "folder", place: folder().place, title: nameOf(folder()) }}
                   icon={iconOf(folder())}
                   text={nameOf(folder())}
-                  current={inFolder(folder())}
-                  entries={() => [
-                    { label: t("folder.remove"), icon: "x", run: () => removeFolder(folder()) },
-                  ]}
+                  current={inFolder(folder().place)}
+                  entries={() => [keepEntry(folder().place, nameOf(folder()))]}
                 />
               )}
             </Each>
@@ -137,13 +138,28 @@ export function Sidebar() {
           >
             <Each of={servers()} key={(server) => server.id}>
               {(server) => (
-                <Way
-                  to={{ name: "folder", place: { kind: "dav", source: server().id, path: "/" }, title: server().name }}
-                  icon="server"
-                  text={server().name}
-                  current={inServer(server().id)}
-                  entries={() => serverEntries(server())}
-                />
+                <>
+                  <Way
+                    to={{ name: "folder", place: topOf(server()), title: server().name }}
+                    icon="server"
+                    text={server().name}
+                    current={onServer(server().id)}
+                    entries={() => serverEntries(server())}
+                  />
+                  <Each of={foldersOn(server())} key={(folder) => folder.path}>
+                    {(folder) => (
+                      <Way
+                        inner
+                        to={{ name: "folder", place: placeOf(folder()), title: folder().name }}
+                        icon="folder"
+                        text={folder().name}
+                        label={labelOf(folder().name, server().name)}
+                        current={inFolder(placeOf(folder()))}
+                        entries={() => [keepEntry(placeOf(folder()), folder().name)]}
+                      />
+                    )}
+                  </Each>
+                </>
               )}
             </Each>
           </Group>
@@ -151,7 +167,7 @@ export function Sidebar() {
           <Group
             title={t("nav.playlists")}
             add={t("playlist.newMenu")}
-            onAdd={() => void newPlaylist()}
+            onAdd={() => void startPlaylist()}
             empty={playlists().length === 0}
           >
             <Each of={playlists()} key={(list) => list.id}>
@@ -213,6 +229,10 @@ function Way(props: {
   to?: Route;
   icon: IconName;
   text: string;
+  /** What icons alone are called, and what screen readers say, when the text is not enough. */
+  label?: string;
+  /** It belongs to the one above it. */
+  inner?: boolean;
   current: boolean;
   entries?: () => Entry[];
   /** For one that leads to no page. */
@@ -225,10 +245,10 @@ function Way(props: {
       <View
         ref={(view) => (way = view)}
         role="link"
-        accessibilityLabel={props.text}
+        accessibilityLabel={props.label ?? props.text}
         accessibilityState={{ selected: props.current }}
-        tooltip={rail() ? <Tip text={props.text} placement="right" /> : undefined}
-        class={`group h-(--control) flex-row items-center gap-2.5 rounded-control transition-colors duration-75 hover:bg-hover active:bg-press selected:bg-accent ${RING} ${rail() ? "justify-center" : "px-2.5"}`}
+        tooltip={rail() ? <Tip text={props.label ?? props.text} placement="right" /> : undefined}
+        class={`group h-(--control) flex-row items-center gap-2.5 rounded-control transition-colors duration-75 hover:bg-hover active:bg-press selected:bg-accent ${RING} ${rail() ? "justify-center" : props.inner ? "pl-6 pr-2.5" : "px-2.5"}`}
         onPress={() => (props.to ? open(props.to) : props.onPress?.())}
       >
         <Icon name={props.icon} class="tint-muted-foreground group-selected:tint-foreground" />

@@ -3,14 +3,13 @@
 //!
 //! What waits for a disk, a decoder or a server is `async` here and runs off
 //! the interface's thread. What fails rejects with an error whose `code` the
-//! app has words for (`locales/app.yml`, `error.*`).
+//! app has words for (`error.*` in `locales/`).
 
-#[cfg(target_os = "linux")]
-mod above;
 #[cfg(target_os = "android")]
 mod android;
 mod browser;
 mod core;
+mod covers;
 mod facts;
 mod glimpses;
 mod inside;
@@ -22,6 +21,8 @@ mod stills;
 mod subtitles;
 mod system;
 mod values;
+#[cfg(target_os = "linux")]
+mod window;
 
 use nsh_core::prelude::*;
 

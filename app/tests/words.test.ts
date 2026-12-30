@@ -2,10 +2,11 @@
 import { setLocale } from "nsh/i18n";
 import { afterEach, describe, expect, test } from "nsh/test";
 import { titleOf } from "../src/player/queue";
-import { folderAt, isAddress, nameAt, tidyAddress } from "../src/store/address";
+import { isAddress, nameAt, plainAddress, serverAt, splitLogin, tidyAddress } from "../src/store/address";
 import { bytes, clock, labelOf, pace, span, speed, timecode } from "../src/store/format";
 import { markOf } from "../src/store/library";
 import { folderName, pathsOf } from "../src/store/open";
+import { codeOf, ofGuest, ofServer } from "../src/store/words";
 
 /** A test for each line of a table: what goes in, and what comes out. */
 function each<T>(name: string, does: (given: T) => unknown, table: readonly (readonly [T, unknown])[]) {
@@ -23,10 +24,31 @@ each("an address as it was meant", tidyAddress, [
   ["", ""],
 ]);
 
-each("the folder of what is at an address", folderAt, [
+// `crates/kadro-stream/src/drive.rs` writes them the same way.
+each("an address of a shared folder", tidyAddress, [
+  ["\\\\NAS\\films\\影片\\a #1.mkv", "smb://nas/films/%E5%BD%B1%E7%89%87/a%20%231.mkv"],
+  ['"\\\\nas\\films\\a b.mkv"', "smb://nas/films/a%20b.mkv"],
+  ["、、192。168。1。5、films", "smb://192.168.1.5/films"],
+  ["smb：／／nas／电影", "smb://nas/%E7%94%B5%E5%BD%B1"],
+  ["CIFS://nas:445//films/影片/a%20%231.mkv", "smb://nas/films/%E5%BD%B1%E7%89%87/a%20%231.mkv"],
+  ["smb://nas/films/%e5%bd%b1/What? 100% (1).mkv", "smb://nas/films/%E5%BD%B1/What%3F%20100%25%20(1).mkv"],
+  ["smb://NAS", "smb://nas/"],
+  ["smb://nas:4450/films/", "smb://nas:4450/films/"],
+  ["smb://HOME;me:p w@nas/films/a.mkv", "smb://HOME%3Bme:p%20w@nas/films/a.mkv"],
+  // As `mount` has it.
+  ["nfs://nas:/volume1/films", "nfs://nas/volume1/films"],
+  ["nfs://nas:2049/films/%b5%E7.mkv", "nfs://nas/films/%B5%E7.mkv"],
+  ["smb:///films", "smb:///films"],
+  ["smb://nas/a\nsmb://nas/b", "smb://nas/a\nsmb://nas/b"],
+]);
+
+each("the server something is on", serverAt, [
   ["https://nas.local/dav/films/a%20b.mkv?key=1", "https://nas.local/dav/films/"],
   ["webdavs://nas.local/dav/a.mkv", "https://nas.local/dav/"],
   ["https://me:secret@nas.local", "https://nas.local/"],
+  ["smb://me@nas:4450/films/2024/a.mkv", "smb://nas:4450/films/"],
+  ["smb://nas/films", "smb://nas/"],
+  ["nfs://nas/volume1/films/a.mkv", "nfs://nas/volume1/films/"],
   ["rtsp://camera.local/1", null],
   ["no address", null],
 ]);
@@ -34,10 +56,31 @@ each("the folder of what is at an address", folderAt, [
 each("what is an address", isAddress, [
   ["https://example.com/a.mp4", true],
   ["rtsp://camera.local/1", true],
+  ["file:///home/me/a.mp4", true],
   ["example.com/a.mp4", false],
   ["/home/me/a film.mp4", false],
   ["C:\\Films\\a.mp4", false],
   ["https://", false],
+  ["smb:///films", false],
+]);
+
+each("an address as people read it", plainAddress, [
+  ["smb://nas/films/%E5%BD%B1%E7%89%87%20%231/", "smb://nas/films/影片 #1/"],
+  ["https://nas.local/dav/%E5%BD%B1%E7%89%87%20%26%20b/", "https://nas.local/dav/影片 & b/"],
+  ["nfs://nas/films/%B5%E7/", "nfs://nas/films/%B5%E7/"],
+  // These would lead elsewhere.
+  ["https://nas.local/dav/a%3Fb/", "https://nas.local/dav/a%3Fb/"],
+  ["smb://nas/films/a%2Fb/", "smb://nas/films/a%2Fb/"],
+  ["smb://nas/films/%2541/", "smb://nas/films/%2541/"],
+]);
+
+each("the login in an address", splitLogin, [
+  ["smb://nas/films/", null],
+  [
+    "smb://HOME%3Bme:secret%20%40@nas/films/",
+    { address: "smb://nas/films/", user: "HOME;me", password: "secret @" },
+  ],
+  ["https://me@nas.local/dav/", { address: "https://nas.local/dav/", user: "me", password: "" }],
 ]);
 
 each("the name at the end of an address", nameAt, [
@@ -83,7 +126,16 @@ each("folders by their last part", folderName, [
 each("dropped files", pathsOf, [
   [["file:///home/me/a%20film%23.mp4", "https://example.com/b.mp4"], ["/home/me/a film#.mp4"]],
   [["file:///C:/Films/a.mp4"], ["C:\\Films\\a.mp4"]],
+  [["file://nas/films/a%20b.mp4"], ["\\\\nas\\films\\a b.mp4"]],
 ]);
+
+test("who gave no login is asked for one, and not told that it is wrong", () => {
+  expect(codeOf(ofGuest({ code: "unauthorized" }))).toBe("loginNeeded");
+  expect(codeOf(ofGuest({ code: "forbidden" }))).toBe("forbidden");
+  // Another login may mend it. That does not bring back a server that is off.
+  expect(ofServer({ code: "unauthorized" })).toBe(true);
+  expect(ofServer({ code: "unreachable" })).toBe(false);
+});
 
 test("a clock", () => {
   expect(clock(null)).toBe("–:––");

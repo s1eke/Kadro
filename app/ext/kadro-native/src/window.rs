@@ -1,6 +1,8 @@
-//! Linux: the window above the others. GTK has no say in it any more. An X11
-//! window manager can be asked. Under Wayland the desktop hears the user
-//! alone, in the menu it has for every window.
+//! Linux: what NSH leaves open about the window.
+//!
+//! To keep it above the others: GTK has no say in that any more. An X11 window
+//! manager can be asked. Under Wayland the desktop hears the user alone, in the
+//! menu it has for every window.
 
 use std::{cell::RefCell, error::Error, time::Duration};
 
@@ -26,8 +28,29 @@ fn window() -> Option<gtk::Window> {
     app?.active_window()
 }
 
-/// Whether [`keep`] works here. If not, [`show_menu`] does from now on.
-pub fn can_keep() -> bool {
+/// Where nothing blends windows together, NSH puts a line around them instead of
+/// a shadow. The size it keeps for the next start is without that line, so the
+/// window got smaller with every start. As an outline it takes no room.
+pub fn draw_edge() {
+    const STYLE: &str = "
+        window.nsh-window.solid-csd {
+            border: none; outline: 1px solid alpha(currentColor, 0.16); outline-offset: -1px;
+        }
+        window.nsh-window.solid-csd.maximized, window.nsh-window.solid-csd.fullscreen,
+        window.nsh-window.solid-csd.tiled { outline: none; }
+    ";
+    /// Above what NSH says of it.
+    const PRIORITY: u32 = gtk::STYLE_PROVIDER_PRIORITY_USER + 2;
+
+    let style = gtk::CssProvider::new();
+    style.load_from_string(STYLE);
+    if let Some(display) = gdk::Display::default() {
+        gtk::style_context_add_provider_for_display(&display, &style, PRIORITY);
+    }
+}
+
+/// Whether [`keep_above`] works here. If not, [`show_menu`] does from now on.
+pub fn can_keep_above() -> bool {
     let x11 = gdk::Display::default().and_downcast::<gdk_x11::X11Display>();
     if x11.is_some_and(|x11| x11.screen().supports_net_wm_hint("_NET_WM_STATE_ABOVE")) {
         return true;
@@ -48,7 +71,7 @@ pub fn can_keep() -> bool {
 }
 
 /// Has the window stay above the others, or no longer.
-pub fn keep(on: bool) {
+pub fn keep_above(on: bool) {
     let surface = window().and_then(|window| window.surface());
     let Some(surface) = surface.and_downcast::<gdk_x11::X11Surface>() else {
         return;

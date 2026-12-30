@@ -21,12 +21,13 @@ import { AppSettings } from "nsh/mobile";
 import { root, roomy, touch } from "../nav";
 import { clock, pace, speed } from "../store/format";
 import { serverAsk } from "../store/asks";
-import { folderAt, readAddress } from "../store/address";
+import { readAddress, serverAt } from "../store/address";
 import { keyOf, markOf, serverOf, stillOf } from "../store/library";
-import { pathsOf, playPaths } from "../store/open";
+import { type Dropped, filesOf, playDropped } from "../store/open";
 import { whereOf } from "../store/places";
 import { countOf } from "../store/playlists";
 import { settings } from "../store/settings";
+import { ofGuest, ofServer } from "../store/words";
 import { Busy } from "../ui/busy";
 import { Button } from "../ui/button";
 import { Leader, Still } from "../ui/film";
@@ -102,11 +103,11 @@ export function PlayerPage() {
     return unseen(session) ? { ...shown, below: above() + card() + 12 } : shown;
   };
 
-  async function dropped(uris: readonly string[]) {
-    const paths = pathsOf(uris);
+  async function dropped(given: Dropped) {
+    const paths = await filesOf(given.uris);
     // One file is a subtitle, or a video.
     if (paths.length === 1 && (await subtitles.add(paths[0]!))) return;
-    void playPaths(paths);
+    void playDropped(given);
   }
 
   return (
@@ -133,7 +134,7 @@ export function PlayerPage() {
         class={`flex-1 overflow-hidden bg-black ${stage.shown() || touch ? "" : "cursor-none"}`}
         onMouseMove={(event) => stage.moved(event.pagePosition)}
         onMouseLeave={stage.sleep}
-        onFileDrop={({ uris }) => void dropped(uris)}
+        onFileDrop={(given) => void dropped(given)}
       >
         <ContextMenu entries={commands.menu} disabled={touch} fill>
           <Surface {...parts} />
@@ -200,7 +201,7 @@ function Picture(props: { session: Session }) {
   const { session } = props;
   const still = () => {
     const item = session.item();
-    return item ? stillOf(item.place, session.opened()?.media ?? item.media) : null;
+    return item ? stillOf({ ...item, media: session.opened()?.media ?? item.media }) : null;
   };
   /** The film's own picture is there. */
   const seen = () => session.rolling() && session.pictured() && !session.lacking()?.picture;
@@ -260,8 +261,9 @@ function Centre(props: PlayerParts) {
   /** Nobody gave a login for it yet: where to add the server. */
   const locked = () => {
     const { kind, path } = session.item()?.place ?? {};
-    return kind === "url" && !server() && !readAddress(path!)?.username ? folderAt(path!) : null;
+    return kind === "url" && !server() && !readAddress(path!)?.username ? serverAt(path!) : null;
   };
+  const guest = () => !!locked() || server()?.user === "";
   /** What it would take to play it, when that is known to be missing. */
   const undecoded = () => {
     const { picture, sound } = session.lacking() ?? {};
@@ -294,7 +296,7 @@ function Centre(props: PlayerParts) {
           <View class="absolute inset-0 justify-center bg-background">
             <Failed
               title={session.rolling() ? t("player.brokeOff") : undefined}
-              error={{ code: code() === "unauthorized" && locked() ? "loginNeeded" : code() }}
+              error={guest() ? ofGuest({ code: code() }) : { code: code() }}
               note={code() === "unplayable" ? undecoded() : undefined}
               onRetry={session.retry}
             >
@@ -307,7 +309,7 @@ function Centre(props: PlayerParts) {
                   />
                 )}
               </If>
-              <If when={code() === "unauthorized" || code() === "certificate" ? server() : null}>
+              <If when={ofServer({ code: code() }) ? server() : null}>
                 {(server) => (
                   <Button
                     text={t("server.edit")}

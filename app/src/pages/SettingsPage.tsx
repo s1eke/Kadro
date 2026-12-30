@@ -1,13 +1,14 @@
-import { System } from "kadro-native";
-import { appInfo, type JSX, Scroll, signal, Text, View } from "nsh";
+import { type Storage, System } from "kadro-native";
+import { appInfo, type JSX, platform, resource, Scroll, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import { nav, touch } from "../nav";
 import { KEYS } from "../player/keys";
-import { attempt } from "../store/actions";
+import { attempt, reveal } from "../store/actions";
+import { plainAddress } from "../store/address";
 import { serverAsk } from "../store/asks";
-import { bytes, speed } from "../store/format";
+import { bytes, labelOf, speed } from "../store/format";
 import { languages } from "../store/language";
-import { servers, started } from "../store/library";
+import { forgetCovers, servers, started } from "../store/library";
 import { change, settings } from "../store/settings";
 import { removeServer } from "../store/sources";
 import { Button, Trigger } from "../ui/button";
@@ -29,7 +30,8 @@ export function SettingsPage() {
         <View class="w-full max-w-[640px] gap-9">
           <Playing />
           <Subtitles />
-          <Cloud />
+          <Network />
+          <Kept />
           <Look />
           <If when={touch} else={<Shortcuts />}>
             <Gestures />
@@ -55,7 +57,7 @@ function Part(props: { title: string; aside?: JSX.Element; children: JSX.Element
   );
 }
 
-type Toggle = "resume" | "playNext" | "keepSpeed" | "hardware" | "subtitles" | "subtitleShade";
+type Toggle = "resume" | "playNext" | "keepSpeed" | "hardware" | "subtitles" | "subtitleShade" | "serverCovers";
 
 function Toggled(props: { of: Toggle; title: string; note?: string }) {
   return (
@@ -145,14 +147,7 @@ function Subtitles() {
   );
 }
 
-function Cloud() {
-  const use = signal(System.cache());
-  const budgets = [1, 2, 5, 10, 20, 50];
-  const clear = async () => {
-    await attempt(() => System.clearCache());
-    use.set(System.cache());
-    say(t("settings.cacheCleared"), { icon: "check" });
-  };
+function Network() {
   return (
     <Part
       title={t("settings.cloud")}
@@ -160,7 +155,7 @@ function Cloud() {
     >
       <Each of={servers()} key={(server) => server.id}>
         {(server) => (
-          <Line title={server().name} note={server().address}>
+          <Line title={server().name} note={plainAddress(server().address)}>
             <View class="flex-row gap-1">
               <Button
                 kind="ghost"
@@ -186,29 +181,95 @@ function Cloud() {
           onChange={(value) => change("connections", value)}
         />
       </Line>
-      <Line title={t("settings.cache")} note={t("settings.cacheUsed", { used: bytes(use().used) })}>
-        <View class="flex-row gap-2">
-          <Button text={t("settings.cacheClear")} disabled={use().used === 0} onPress={() => void clear()} />
-          <Menu
-            align="end"
-            trigger={<Trigger icon="hard-drive" text={bytes(use().budget)} label={t("settings.cacheBudget")} />}
-            entries={() =>
-              budgets.map((size) => ({
-                label: bytes(size * GB),
-                checked: Math.round(use().budget / GB) === size,
-                run: () =>
-                  void attempt(async () => {
-                    await System.setCacheBudget(size * GB);
-                    use.set(System.cache());
-                  }),
-              }))
-            }
-          />
-        </View>
-      </Line>
+      <If when={started()?.stills}>
+        <Toggled of="serverCovers" title={t("settings.serverCovers")} note={t("settings.serverCoversNote")} />
+      </If>
     </Part>
   );
 }
+
+/** What Kadro keeps on this device: how much room it takes, and where it is. */
+function Kept() {
+  const kept = resource(() => System.storage());
+  const clear = (films: boolean, covers: boolean) =>
+    attempt(async () => {
+      await System.clearStorage(films, covers);
+      if (covers) forgetCovers();
+      kept.refetch();
+      say(t("settings.cacheCleared"), { icon: "check" });
+    });
+  const Clear = (props: { of: string; none: boolean; run: () => void }) => (
+    <Button
+      text={t("settings.cacheClear")}
+      label={labelOf(t("settings.cacheClear"), props.of)}
+      disabled={props.none}
+      onPress={props.run}
+    />
+  );
+  const Where = (props: { title: string; path: string | null }) => (
+    <If when={platform.desktop ? props.path : null}>
+      {(path) => (
+        <Line title={props.title} note={path()}>
+          <Button kind="ghost" icon="folder-open" label={t("action.reveal")} onPress={() => reveal(path())} />
+        </Line>
+      )}
+    </If>
+  );
+  return (
+    // Without a folder nothing is kept.
+    <If when={kept()?.cache ? kept() : null}>
+      {(now) => (
+        <Part
+          title={t("settings.storage")}
+          aside={
+            <Button
+              size="sm"
+              icon="trash-2"
+              text={t("settings.clearAll")}
+              disabled={now().films + now().covers === 0}
+              onPress={() => void clear(true, true)}
+            />
+          }
+        >
+          <Line title={t("settings.cache")} note={t("settings.cacheNote", { used: bytes(now().films) })}>
+            <View class="flex-row gap-2">
+              <Clear of={t("settings.cache")} none={now().films === 0} run={() => void clear(true, false)} />
+              <Menu
+                align="end"
+                trigger={<Trigger icon="hard-drive" text={bytes(now().budget)} label={t("settings.cacheBudget")} />}
+                entries={() =>
+                  BUDGETS.map((size) => ({
+                    label: bytes(size * GB),
+                    checked: Math.round(now().budget / GB) === size,
+                    run: () =>
+                      void attempt(async () => {
+                        await System.setCacheBudget(size * GB);
+                        kept.refetch();
+                      }),
+                  }))
+                }
+              />
+            </View>
+          </Line>
+          {/* How full it is: what is here already is blue, as on the seek bar. */}
+          <View class="mb-2 h-1 overflow-hidden rounded-full bg-input">
+            <View class="h-full rounded-full bg-cloud" style={{ width: `${full(now())}%` }} />
+          </View>
+          <Line title={t("settings.covers")} note={t("settings.coversNote", { used: bytes(now().covers) })}>
+            <Clear of={t("settings.covers")} none={now().covers === 0} run={() => void clear(false, true)} />
+          </Line>
+          <Line title={t("settings.left")} note={t("settings.leftNote", { used: bytes(now().left) })} />
+          <Where title={t("settings.cacheFolder")} path={now().cache} />
+          <Where title={t("settings.dataFolder")} path={now().data} />
+        </Part>
+      )}
+    </If>
+  );
+}
+
+const BUDGETS = [1, 2, 5, 10, 20, 50];
+
+const full = ({ films, budget }: Storage) => (budget > 0 ? Math.min(100, (films / budget) * 100) : 0);
 
 function Look() {
   return (

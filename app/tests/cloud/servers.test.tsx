@@ -1,9 +1,10 @@
-// Servers, from the form to their films. `tools/test.sh` starts the two of them, with the sample films on both:
-// one is open to everybody, the other wants a login.
-import { describe, expect, open, test } from "nsh/test";
+// Servers, from the form to their films. `tools/test.sh` starts them, with the sample films on each: one is open to
+// everybody, another wants a login, and one shares them over NFS.
+import { type App, describe, expect, open, test } from "nsh/test";
 
 const FREE = "http://127.0.0.1:18391";
 const LOCKED = "http://127.0.0.1:18392";
+const SHARED = "127.0.0.1:18394";
 
 async function start() {
   const app = await open("../../App.tsx", { platform: "linux", width: 1180, height: 760, locale: "en-US" });
@@ -133,5 +134,127 @@ describe("a server", () => {
     await app.press("role:button[Remove]");
     await app.waitFor("role:link[Cellar]", { state: "gone" });
     await app.waitFor("id:library");
+  });
+});
+
+describe("shared folders", () => {
+  const NUMBERS = "label:User and group number (optional)";
+
+  test("are all there for who knows the name of the server", async () => {
+    const app = await start();
+    await app.press("role:button[Add server] >> nth=0");
+    await app.press("role:radio[NFS]");
+    expect(app.shows("label:Password")).toBe(false);
+    await app.type("label:Address", SHARED);
+    await app.type(NUMBERS, "kadro");
+    await app.press("Connect");
+    await app.waitFor("This takes numbers, such as 1000:100.");
+    await app.clear(NUMBERS);
+    await app.type(NUMBERS, "1000:100");
+    await app.press("Connect");
+    await app.waitFor("Added 127.0.0.1", { timeout: 20_000 });
+    await app.press("films");
+    await app.press("Lighthouse");
+    await app.waitFor("Lighthouse E10");
+    await app.press("Play all");
+    await app.waitFor("1/4");
+    await app.waitUntil(() => app.texts().some((text) => text.endsWith("B/s")), { timeout: 20_000 });
+    await app.press("id:subtitles-open");
+    await app.waitFor("role:radio[English]", { timeout: 20_000 });
+  });
+
+  test("tell by their address how to get to them", async () => {
+    const app = await start();
+    await app.press("role:button[Add server] >> nth=0");
+    const speaks = async (address: string) => {
+      await app.clear("label:Address");
+      await app.type("label:Address", address);
+      const all = ["SMB", "NFS", "WebDAV"];
+      return all.filter((name) => app.accessibility(`role:radio[${name}]`)?.checked === "true").join();
+    };
+    expect(await speaks("nas/films")).toBe("SMB");
+    expect(await speaks("nfs://nas/films")).toBe("NFS");
+    expect(await speaks("\\\\nas\\films")).toBe("SMB");
+    expect(await speaks("https://nas/films")).toBe("WebDAV");
+    // What contradicts the choice goes.
+    await app.press("role:radio[SMB]");
+    expect(app.value("label:Address")).toBe("nas/films");
+    expect(app.accessibility("role:radio[SMB]")?.checked).toBe("true");
+  });
+
+  test("open from an address, once their server is added", async () => {
+    const app = await start();
+    const openAddress = async () => {
+      await app.keyboard.press("mod+u");
+      await app.clear("label:Address");
+      await app.type("label:Address", `nfs://${SHARED}/films/Lighthouse`);
+      await app.submit("label:Address");
+    };
+    await openAddress();
+    await app.waitFor("label:Name (optional)");
+    expect(app.value("label:Address")).toBe(`nfs://${SHARED}/films/Lighthouse`);
+    await app.press("Connect");
+    // It is called what the folder is called.
+    await app.waitFor("Added Lighthouse", { timeout: 20_000 });
+    await app.waitFor("Lighthouse E10");
+    await app.press("role:link[Library]");
+    await app.waitFor("id:library");
+    await openAddress();
+    await app.waitFor("Lighthouse E10", { timeout: 20_000 });
+  });
+});
+
+describe("a folder on a server", () => {
+  test("stays at hand beside it", async () => {
+    const app = await added(FREE, "Attic");
+    await app.rightClick("Lighthouse");
+    await app.press("role:menuitem[Keep in the sidebar]");
+    // The one in the sidebar: the page's own way here has it too.
+    const server = "role:link[Attic] >> nth=0";
+    const way = "role:link[Lighthouse, Attic]";
+    await app.press("role:link[Library]");
+    await app.press(way);
+    await app.waitFor("Lighthouse E10");
+    expect(app.accessibility(way)?.selected).toBe(true);
+    expect(app.accessibility(server)?.selected).toBe(false);
+    await app.press("role:button[Remove from the sidebar]");
+    await app.waitFor(way, { state: "gone" });
+    // Its page is still there, and has it back with a press.
+    await app.press("role:button[Keep in the sidebar]");
+    await app.waitFor(way);
+    // It goes with its server.
+    await app.rightClick(server);
+    await app.press("role:menuitem[Remove server]");
+    await app.press("role:button[Remove]");
+    await app.waitFor(way, { state: "gone" });
+  });
+});
+
+describe("a playlist", () => {
+  const titles = (app: App) => app.texts().filter((text) => text.startsWith("Lighthouse E"));
+
+  test("takes the films of a shared folder, and single ones by their address", async () => {
+    const app = await start();
+    await app.press("role:button[/New playlist/]");
+    await app.type("label:Name", "Evenings");
+    await app.submit("label:Name");
+    // It opens by itself: filling it comes next.
+    await app.press("role:button[Add address…]");
+    await app.type("label:Address", `nfs://${SHARED}/films/Lighthouse/`);
+    await app.press("role:button[Add]");
+    await app.waitUntil(() => titles(app).length === 4, { timeout: 20_000 });
+    expect(titles(app)).toEqual(["Lighthouse E01", "Lighthouse E02", "Lighthouse E03", "Lighthouse E10"]);
+    await app.rightClick("Lighthouse E02");
+    await app.press("role:menuitem[Copy address]");
+    expect(app.clipboard()).toBe(`nfs://${SHARED}/films/Lighthouse/Lighthouse%20E02.mkv`);
+    // The form has at once what was copied.
+    await app.rightClick("role:link[Evenings]");
+    await app.press("role:menuitem[Add address…]");
+    await app.waitUntil(() => app.value("label:Address")?.startsWith("nfs:") ?? false);
+    await app.press("role:button[Add]");
+    await app.waitUntil(() => titles(app).length === 5, { timeout: 20_000 });
+    await app.press("Play all");
+    await app.waitFor("1/5");
+    await app.waitUntil(() => app.texts().some((text) => text.endsWith("B/s")), { timeout: 20_000 });
   });
 });

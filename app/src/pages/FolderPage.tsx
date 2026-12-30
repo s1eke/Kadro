@@ -6,10 +6,21 @@ import { fromEntry, play, playerShown } from "../player/queue";
 import { entriesOf, frameOf, noteOf } from "../store/actions";
 import { serverAsk } from "../store/asks";
 import { bytes, clock, date } from "../store/format";
-import { changes, keyOf, lengthOf, markOf, samePlace, seenOf, serverOf, servers, stillOf } from "../store/library";
-import { keepFolder } from "../store/open";
+import {
+  changes,
+  isTop,
+  keyOf,
+  lengthOf,
+  markOf,
+  samePlace,
+  seenOf,
+  serverOf,
+  servers,
+  stillOf,
+} from "../store/library";
 import { change, settings, type Settings } from "../store/settings";
-import { codeOf } from "../store/words";
+import { isKept, keepEntry } from "../store/sources";
+import { ofGuest, ofServer } from "../store/words";
 import { Button, RING, Trigger } from "../ui/button";
 import { Search } from "../ui/field";
 import { Seen } from "../ui/film";
@@ -23,7 +34,7 @@ import { Proof } from "../ui/strip";
 import { useTable } from "../ui/table";
 
 /** The folders and videos at a place, on this device or on a server. */
-export function FolderPage(props: { place: Place; title: string }) {
+export function FolderPage(props: { place: Place; title: string; way?: Crumb[] }) {
   // While the player is open the page is out of sight: a server need not be
   // asked again for each change of the history.
   const played = computed<number>((before) => (playerShown() ? (before ?? 0) : changes().history));
@@ -37,22 +48,28 @@ export function FolderPage(props: { place: Place; title: string }) {
     <Page
       title={props.title}
       testID="folder"
-      way={layout() === "narrow" ? undefined : () => <Way of={listing()?.way ?? []} title={props.title} />}
+      way={layout() === "narrow" ? undefined : () => <Way of={listing()?.way ?? props.way ?? []} title={props.title} />}
+      actions={isTop(props.place) ? undefined : () => <Pin place={props.place} name={props.title} />}
     >
       <If when={listing()} else={<NotYet error={listing.error()} place={props.place} retry={() => listing.refetch()} />}>
-        {(found) => <Videos entries={found().entries} />}
+        {(found) => <Videos entries={found().entries} way={found().way} />}
       </If>
     </Page>
   );
 }
 
+/** Keeps the folder at hand, or no longer. */
+function Pin(props: { place: Place; name: string }) {
+  const entry = () => keepEntry(props.place, props.name);
+  return <Button kind="ghost" icon="pin" on={isKept(props.place)} label={entry().label} onPress={() => entry().run()} />;
+}
+
 function NotYet(props: { error: unknown; place: Place; retry: () => void }) {
   const server = () => serverOf(props.place);
-  const refused = () => ["unauthorized", "passwordNeeded", "certificate", "address"].includes(codeOf(props.error) ?? "");
   return (
     <If when={props.error} else={<Waiting />}>
-      <Failed error={props.error} onRetry={props.retry}>
-        <If when={refused() ? server() : null}>
+      <Failed error={server()?.user ? props.error : ofGuest(props.error)} onRetry={props.retry}>
+        <If when={ofServer(props.error) ? server() : null}>
           {(server) => (
             <Button icon="settings" text={t("server.edit")} onPress={() => serverAsk.set({ server: server() })} />
           )}
@@ -69,7 +86,7 @@ function Way(props: { of: Crumb[]; title: string }) {
     const routes = nav.routes();
     const at = routes.findLastIndex((route) => route.name === "folder" && samePlace(route.place, crumb.place));
     if (at >= 0) nav.pop(routes.length - 1 - at);
-    else nav.push({ name: "folder", place: crumb.place, title: crumb.name });
+    else nav.push({ name: "folder", place: crumb.place, title: crumb.name, way: props.of.slice(0, props.of.indexOf(crumb) + 1) });
   };
   return (
     <View class="flex-row items-center gap-1">
@@ -129,7 +146,7 @@ const FOLDERS = orderOf("sortBy", "sortDown");
 export const DEVICE = orderOf("deviceSortBy", "deviceSortDown");
 
 /** What a folder holds: as rows, or as a proof sheet. */
-export function Videos(props: { entries: Entry[]; order?: Order }) {
+export function Videos(props: { entries: Entry[]; way?: Crumb[]; order?: Order }) {
   const order = untracked(() => props.order) ?? FOLDERS;
   const search = signal("");
   const shown = computed(() => {
@@ -145,7 +162,8 @@ export function Videos(props: { entries: Entry[]; order?: Order }) {
   const videos = computed(() => shown().filter((entry) => !entry.folder));
   const grid = () => settings.browseAs() === "grid" && videos().length > 0;
 
-  const enter = (entry: Entry) => nav.push({ name: "folder", place: entry.place, title: entry.name });
+  const enter = ({ place, name }: Entry) =>
+    nav.push({ name: "folder", place, title: name, way: props.way && [...props.way, { name, place }] });
   const press = (entry: Entry) => {
     if (entry.folder) return enter(entry);
     const items = videos();
@@ -155,11 +173,7 @@ export function Videos(props: { entries: Entry[]; order?: Order }) {
     entry.folder
       ? [
           { label: t("action.open"), icon: "folder-open", run: () => enter(entry) },
-          entry.place.kind === "file" && {
-            label: t("folder.keep"),
-            icon: "pin",
-            run: () => keepFolder(entry.place.path),
-          },
+          keepEntry(entry.place, entry.name),
         ]
       : entriesOf(fromEntry(entry));
 
@@ -256,7 +270,13 @@ export function Videos(props: { entries: Entry[]; order?: Order }) {
               empty={nothing()}
             >
               {(entry, _index, ref) => (
-                <EntryRow entry={entry()} ref={ref} entries={() => entries(entry())} onPress={() => press(entry())} />
+                <EntryRow
+                  entry={entry()}
+                  pictures={videos().length > 0}
+                  ref={ref}
+                  entries={() => entries(entry())}
+                  onPress={() => press(entry())}
+                />
               )}
             </Rows>
           </>
@@ -319,6 +339,8 @@ function Heads(props: { order: Order }) {
 
 function EntryRow(props: {
   entry: Entry;
+  /** There are rows with pictures, whose names a folder's lines up with. */
+  pictures: boolean;
   entries: () => MenuEntry[];
   onPress: () => void;
   ref: Parameters<typeof Row>[0]["ref"];
@@ -339,7 +361,7 @@ function EntryRow(props: {
       note={note()}
       icon={props.entry.folder ? "folder" : "film"}
       lead={
-        narrow() ? (
+        narrow() && props.pictures ? (
           <If
             when={!props.entry.folder}
             else={
@@ -349,7 +371,7 @@ function EntryRow(props: {
             }
           >
             <Thumb
-              still={stillOf(props.entry.place, props.entry.media)}
+              still={stillOf(props.entry)}
               mark={markOf(item().title)}
               seen={seen()}
               shared={keyOf(props.entry.place)}

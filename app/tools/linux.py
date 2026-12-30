@@ -51,9 +51,10 @@ RECOMMENDS = ["gstreamer1.0-plugins-ugly", "va-driver-all | va-driver"]
 
 DESCRIPTION = """\
 video player for files and servers
- Kadro plays videos from this computer, from web addresses and from WebDAV
- servers. It reads ahead over several connections and keeps what it has read,
- so films from the network stay smooth when they are sought or played faster.
+ Kadro plays videos from this computer, from SMB, NFS and WebDAV servers, and
+ from web addresses. It reads ahead over several connections and keeps what it
+ has read, so films from the network stay smooth when they are sought or played
+ faster.
  .
  The speed goes from 0.25x to 4x with voices at their pitch. It finds subtitle
  files, goes on where a film was left, and has playlists and a history.

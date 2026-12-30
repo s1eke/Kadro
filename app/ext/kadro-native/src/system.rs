@@ -1,5 +1,5 @@
-//! Starting up, settings, the cache, and what NSH's `Video` leaves to the
-//! platform.
+//! Starting up, settings, what is kept on the disk, and what NSH's `Video`
+//! leaves to the platform.
 
 use std::collections::BTreeMap;
 
@@ -32,13 +32,24 @@ pub struct Started {
     pub forgetful: bool,
 }
 
-/// How much of what was played from the network is on the disk.
+/// The room that takes what Kadro keeps for itself, in bytes.
 #[derive(Clone, Debug, PartialEq, JsObject)]
-pub struct CacheUse {
-    /// In bytes.
-    pub used: f64,
-    /// The most it may be, in bytes.
+pub struct Storage {
+    /// Parts of videos played from the network: played again they need not come
+    /// again.
+    pub films: f64,
+    /// The most that may be.
     pub budget: f64,
+    /// Pictures of the videos in lists.
+    pub covers: f64,
+    /// Pictures of where videos were left. They go with the history.
+    pub left: f64,
+    /// The folder of all that can be fetched or made again, and the one of the
+    /// rest.
+    #[prop(nullable)]
+    pub cache: Option<String>,
+    #[prop(nullable)]
+    pub data: Option<String>,
 }
 
 /// How loud the system plays films and how light its screen is, 0 to 1 as
@@ -49,7 +60,8 @@ pub struct Levels {
     pub light: Option<f64>,
 }
 
-/// Starting up, settings, the cache, and what `Video` leaves to the platform.
+/// Starting up, settings, what is kept on the disk, and what `Video` leaves to
+/// the platform.
 #[module]
 pub struct System;
 
@@ -68,6 +80,8 @@ impl System {
             let forgetful = core.forgetful && core.data().is_some();
             Ok::<_, Failure>((settings, forgetful))
         });
+        #[cfg(target_os = "linux")]
+        drop(run_on_main_thread(crate::window::draw_edge).await);
         let backend = install_backend();
         let (settings, forgetful) = joined(opened.await)?;
         let (ours, missing) = backend.await;
@@ -100,14 +114,23 @@ impl System {
         Ok(revived.map_err(Failure::from)?)
     }
 
-    /// How much of what was played from the network is on the disk.
-    pub fn cache() -> Result<CacheUse, JsError> {
-        let core = core()?;
-        let disk = core.streams.disk();
-        Ok(CacheUse {
-            used: disk.map_or(0.0, |disk| disk.used() as f64),
-            budget: disk.map_or(0.0, |disk| disk.budget() as f64),
-        })
+    /// What Kadro keeps on the disk, and where.
+    pub async fn storage() -> Result<Storage, JsError> {
+        let path = |folder: Option<std::path::PathBuf>| Some(folder?.to_str()?.to_owned());
+        let (cache, data) = (path(nsh_core::cache_dir()), path(nsh_core::data_dir()));
+        let storage = blocking(move || {
+            let core = core()?;
+            let disk = core.streams.disk();
+            Ok(Storage {
+                films: disk.map_or(0.0, |disk| disk.used() as f64),
+                budget: disk.map_or(0.0, |disk| disk.budget() as f64),
+                covers: core.covers.used() as f64,
+                left: core.pictures.used() as f64,
+                cache,
+                data,
+            })
+        });
+        Ok(joined(storage.await)?)
     }
 
     /// Keeps at most this many bytes of what was played from the network.
@@ -123,15 +146,33 @@ impl System {
         Ok(joined(set.await)?)
     }
 
-    /// Deletes what was kept of videos played from the network.
-    pub async fn clear_cache() -> Result<(), JsError> {
-        let cleared = blocking(|| {
-            if let Some(disk) = core()?.streams.disk() {
+    /// Deletes what was kept of videos played from the network, or the covers,
+    /// or both.
+    pub async fn clear_storage(films: bool, covers: bool) -> Result<(), JsError> {
+        let cleared = blocking(move || {
+            let core = core()?;
+            if let Some(disk) = core.streams.disk().filter(|_| films) {
                 disk.clear();
+            }
+            if covers {
+                core.covers.clear();
             }
             Ok(())
         });
         Ok(joined(cleared.await)?)
+    }
+
+    /// Shows a file in the system's file manager, or what is in a folder
+    /// (desktops). NSH's `revealPath` does that only for what was chosen since
+    /// the app was started.
+    pub async fn reveal(path: String) -> Result<(), JsError> {
+        let found = blocking(move || {
+            let folder = std::fs::metadata(&path)?.is_dir();
+            Ok((path, folder))
+        });
+        let (path, folder) = joined(found.await)?;
+        let shown = if folder { open_path(path).await } else { reveal_path(path).await };
+        Ok(shown.map_err(|error| Failure::new("unavailable", error))?)
     }
 
     /// Keeps the screen on and the system awake while a video plays, on the
@@ -143,7 +184,7 @@ impl System {
     /// Linux: has the window stay above the others, or no longer.
     pub fn keep_above(on: bool, cx: &mut ModuleCx) {
         #[cfg(target_os = "linux")]
-        drop(cx.run_on_main_thread(move || crate::above::keep(on)));
+        drop(cx.run_on_main_thread(move || crate::window::keep_above(on)));
         #[cfg(not(target_os = "linux"))]
         let _ = (on, cx);
     }
@@ -154,7 +195,7 @@ impl System {
         #[cfg(target_os = "linux")]
         {
             let (answer, shown) = tokio::sync::oneshot::channel();
-            drop(run_on_main_thread(move || crate::above::show_menu(answer)).await);
+            drop(run_on_main_thread(move || crate::window::show_menu(answer)).await);
             shown.await.unwrap_or(false)
         }
         #[cfg(not(target_os = "linux"))]
@@ -250,7 +291,7 @@ async fn install_backend() -> (bool, Option<String>) {
 
 async fn can_keep_above() -> bool {
     #[cfg(target_os = "linux")]
-    return run_on_main_thread(crate::above::can_keep).await.unwrap_or(false);
+    return run_on_main_thread(crate::window::can_keep_above).await.unwrap_or(false);
     #[cfg(not(target_os = "linux"))]
     cfg!(any(target_os = "macos", target_os = "windows"))
 }

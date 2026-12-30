@@ -52,11 +52,12 @@ impl From<Failure> for JsError {
 pub enum PlaceKind {
     /// On this device.
     File,
-    /// At an address, mostly on the network. On Android other apps give
-    /// `content:` addresses, which are on this device.
+    /// At an address, mostly on the network: a web server's, or `smb:` and
+    /// `nfs:`. On Android other apps give `content:` addresses, which are on this
+    /// device.
     Url,
-    /// On a WebDAV server the user added.
-    Dav,
+    /// On a server the user added.
+    Server,
 }
 
 /// Where a video or a folder is.
@@ -79,8 +80,8 @@ impl Place {
         Place { kind: PlaceKind::Url, path: path.into(), source: None }
     }
 
-    pub fn dav(source: i64, path: impl Into<String>) -> Self {
-        Place { kind: PlaceKind::Dav, path: path.into(), source: Some(source) }
+    pub fn server(source: i64, path: impl Into<String>) -> Self {
+        Place { kind: PlaceKind::Server, path: path.into(), source: Some(source) }
     }
 }
 
@@ -88,7 +89,7 @@ impl From<library::Place> for Place {
     fn from(place: library::Place) -> Self {
         match place {
             library::Place::File(path) => Place::file(path),
-            library::Place::Dav { source, path } => Place::dav(source, path),
+            library::Place::Server { source, path } => Place::server(source, path),
             library::Place::Url(path) => Place::address(path),
         }
     }
@@ -101,8 +102,8 @@ impl TryFrom<Place> for library::Place {
         Ok(match (place.kind, place.source) {
             (PlaceKind::File, _) => library::Place::File(place.path),
             (PlaceKind::Url, _) => library::Place::Url(place.path),
-            (PlaceKind::Dav, Some(source)) => library::Place::Dav { source, path: place.path },
-            (PlaceKind::Dav, None) => {
+            (PlaceKind::Server, Some(source)) => library::Place::Server { source, path: place.path },
+            (PlaceKind::Server, None) => {
                 return Err(Failure::new("address", "a place on no server"));
             }
         })

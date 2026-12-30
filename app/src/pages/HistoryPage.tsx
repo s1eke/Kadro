@@ -87,7 +87,7 @@ export function HistoryPage() {
                     note={[noteOf(item()), whereOf(media().place)].filter(Boolean).join(" · ")}
                     lead={
                       <Thumb
-                        still={stillOf(media().place, media())}
+                        still={stillOf({ place: media().place, media: media() })}
                         mark={markOf(media().title)}
                         seen={seenOf(media())}
                         shared={keyOf(media().place)}

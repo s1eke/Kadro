@@ -3,7 +3,7 @@ import { Browser, type Entry, type Media, type Place, type SoundTrack, type Subt
 import { batch, computed, signal } from "nsh";
 import { root } from "../nav";
 import { nameAt } from "../store/address";
-import { samePlace } from "../store/library";
+import { placeAt, samePlace } from "../store/library";
 
 /** A video wherever it is listed. */
 export interface Item {
@@ -38,7 +38,7 @@ export const fromMedia = (media: Media): Item => ({
 });
 
 export const fromAddress = (address: string): Item => ({
-  place: { kind: "url", path: address },
+  place: placeAt(address),
   title: titleOf(nameAt(address)),
   guessed: true,
 });

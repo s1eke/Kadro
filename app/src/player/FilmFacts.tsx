@@ -4,7 +4,9 @@ import { type Facts, Player } from "kadro-native";
 import { Clipboard, computed, effect, locale, safeArea, signal, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import { touch } from "../nav";
+import { plainAddress } from "../store/address";
 import { bytes, clock, pace, speed } from "../store/format";
+import { addressOf } from "../store/library";
 import { Button } from "../ui/button";
 import { say } from "../ui/toast";
 import { fade, type PlayerParts, TOP } from "./Controls";
@@ -58,6 +60,7 @@ export function FilmFacts(props: PlayerParts) {
     const seen = picture?.width ? picture : session.size();
     const net = session.opened()?.cached ? session.net() : null;
     const place = session.item()?.place;
+    const address = place && addressOf(place);
     const range = picture?.range === "pq" ? "HDR10" : picture?.range === "hlg" ? "HLG" : null;
     const lacks = session.lacking();
     const format = picture?.codec ?? lacks?.picture;
@@ -101,7 +104,7 @@ export function FilmFacts(props: PlayerParts) {
           able != null &&
           (able >= FASTEST ? t("player.smoothAll") : t("player.smooth", { speed: speed(Math.floor(able * 10) / 10) })),
       },
-      place && { name: "facts.place", text: place.path, own: true },
+      place && { name: "facts.place", text: address ? plainAddress(address) : place.path, own: true },
     ];
     return all.filter((fact): fact is Fact => !!fact);
   });

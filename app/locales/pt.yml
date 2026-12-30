@@ -33,7 +33,7 @@ state:
   wait: Um momento…
 
 nav:
-  cloud: Nuvem
+  cloud: Rede
   device: Este dispositivo
   deviceVideos: Vídeos deste dispositivo
   files: Arquivos
@@ -88,8 +88,10 @@ folder:
   empty: Nenhum vídeo aqui
   emptyNote: Só vídeos e pastas são listados. Outros arquivos ficam de fora.
   keep: Fixar na barra lateral
+  keepInFiles: Fixar em “Arquivos”
   notFound: "“%{search}” não está aqui"
   remove: Remover da barra lateral
+  removeFromFiles: Remover de “Arquivos”
   search: Filtrar
   storage: Armazenamento interno
   videos: Vídeos
@@ -107,7 +109,7 @@ column:
 
 open:
   address: Abrir endereço
-  addressNote: "Um link direto para um vídeo. O que você já viu fica guardado: voltar não faz esperar de novo."
+  addressNote: "Um link direto para um vídeo ou uma pasta compartilhada, como smb://nas/films. O que você já viu fica guardado: voltar não faz esperar de novo."
   choose: Escolher arquivos…
   drop: Solte para reproduzir
   file: Abrir arquivo
@@ -127,12 +129,17 @@ server:
   anyCertificateNote: Só para este servidor. Um NAS em casa costuma precisar.
   connect: Conectar
   edit: Editar servidor
-  note: Um drive na nuvem ou um NAS compatível com WebDAV.
+  noFolder: Essa pasta não existe no servidor. Confira o nome no endereço.
   notRemembered: "Este dispositivo não tem chaveiro, então a senha vale até você sair."
+  note: "Um NAS, um computador que compartilha pastas ou um drive na nuvem com WebDAV."
+  numbers: Número do usuário e do grupo (opcional)
+  numbersNote: "O NFS se guia por números. Se os arquivos não puderem ser lidos, informe os do dono deles no servidor."
+  protocol: Protocolo
   remove: Remover servidor
   removeAsk: "Remover “%{name}”?"
-  removeNote: Os arquivos nele continuam. A senha guardada aqui é excluída.
+  removeNote: "Os arquivos dele continuam lá. A senha guardada aqui é apagada, assim como os vídeos dele no histórico e nas listas."
   tryHttp: "Sem resposta por https. Se o servidor só usa http, coloque http:// antes do endereço."
+  whole: "Só com o nome ou o IP, você vê todas as pastas que ele compartilha."
 
 field:
   address: Endereço
@@ -146,9 +153,12 @@ field:
   user: Usuário
 
 playlist:
+  addAddress: Adicionar endereço
+  addFiles: Adicionar arquivos
   addTo: Adicionar a uma lista
   added: "Adicionado a %{name}"
   count: "%{count} vídeos"
+  drop: "Solte para adicionar a %{name}"
   one: "1 vídeo"
   nothing: Vazia
   deleteAsk: "Excluir “%{name}”?"
@@ -172,29 +182,33 @@ label:
   both: "%{title}, %{note}"
 
 error:
-  address: "Este endereço está incompleto. Ele começa com https:// ou http://."
+  address: "Este endereço está incompleto. Ele começa com https://, http://, smb:// ou nfs://."
   busy: O servidor está ocupado. Tente de novo daqui a pouco.
   capture: Não foi possível salvar este quadro.
   certificate: "O certificado do servidor não é confiável. Se ele for seu, ative “Confiar em certificado autoassinado” nos ajustes dele."
   changed: O arquivo mudou no servidor. Abra-o de novo.
   closed: A reprodução terminou. Abra o vídeo de novo.
   denied: O Kadro não pode ler seus vídeos. Permita isso nos ajustes do sistema.
+  dialect: "O servidor não oferece SMB 2, SMB 3 nem NFS 3. Em aparelhos mais antigos, ative o SMB 2 nas configurações deles."
   empty: Não há nada aqui.
+  export: "Esta pasta não é compartilhada com este dispositivo. Confira o nome. Nas configurações de NFS do servidor, permita este dispositivo e conexões de portas não privilegiadas."
   extension: A Microsoft Store tem uma extensão que o decodifica. Instale-a e tente de novo.
   file: "Este arquivo não abre. Ele pode ter sido movido, ou a leitura não é permitida."
   forbidden: Esta conta não pode abri-lo.
   notFound: Esse arquivo não existe. Ele pode ter sido renomeado ou excluído.
   notMedia: "Este endereço leva a uma página da web, não a um vídeo. É preciso um link direto."
+  numbers: "Aqui vão números, como 1000:100."
   other: Algo deu errado. Tente de novo.
   passwordNeeded: É preciso uma senha.
   loginNeeded: É preciso ter usuário e senha.
   pictures: Não foi possível extrair uma imagem.
-  protocol: A resposta do servidor não faz sentido. Confira se o endereço é de WebDAV.
+  protocol: A resposta do servidor não faz sentido. Confira o endereço e o protocolo.
   server: O servidor falhou. Tente de novo daqui a pouco.
   storage: Não foi possível gravar no disco. Veja se ele está cheio.
   timeout: O servidor não responde. Verifique a rede ou tente de novo mais tarde.
   unauthorized: O usuário ou a senha estão errados.
   unavailable: Este sistema não faz isso.
+  unlisted: "O servidor não lista as pastas que compartilha. Coloque uma no endereço, como smb://nas/films."
   unplayable: Os decodificadores do sistema não reproduzem este vídeo.
   unreachable: Não foi possível conectar ao servidor. Verifique o endereço e a rede.
   plugins: Com o plug-in libav do GStreamer é possível reproduzir.
@@ -205,15 +219,20 @@ settings:
   about: Sobre
   aboutNote: “Quadro” em esperanto
   appearance: Tema
-  cache: Guardar neste dispositivo o que vem da rede
+  cache: Vídeos vistos pela rede
   cacheBudget: No máximo
   cacheClear: Limpar
   cacheCleared: Limpo
-  cacheUsed: "%{used} em uso"
-  cloud: Nuvem
+  cacheFolder: Pasta do cache
+  cacheNote: "%{used} em uso. O que você já viu não é baixado de novo."
+  clearAll: Limpar todo o cache
+  cloud: Rede
   connections: Conexões por servidor
   connectionsNote: Com mais conexões há menos travamentos. Alguns serviços só permitem uma ou duas.
+  covers: Miniaturas
+  coversNote: "%{used} em uso. Depois de limpas, são refeitas quando preciso."
   dark: Escuro
+  dataFolder: Pasta da biblioteca
   gestures: Gestos
   hardware: Decodificação por hardware
   hardwareNote: A placa de vídeo decodifica os vídeos e economiza energia. Desative se a imagem ficar errada.
@@ -223,6 +242,8 @@ settings:
   keepSpeedNote: "Desativado, todo vídeo começa em 1×."
   keys: Atalhos
   language: Idioma
+  left: Onde você parou
+  leftNote: "%{used} em uso. São imagens do histórico e somem com ele."
   license: "Software livre, sob a licença Apache-2.0."
   notices: Licenças de código aberto
   light: Claro
@@ -232,8 +253,11 @@ settings:
   resume: Continuar de onde parou
   resumeNote: "Desativado, os vídeos começam do início."
   sample: As legendas ficam assim
+  serverCovers: Miniaturas dos vídeos em servidores
+  serverCoversNote: "Na primeira vez, cada uma busca alguns MB no servidor. Depois, vem deste dispositivo. Em redes limitadas, nenhuma é criada."
   skip: Segundos por salto
   skipNote: As teclas ← → e os botões ao lado de reproduzir.
+  storage: Armazenamento
   subtitles: Legendas
   subtitlesNote: "Procura ao lado do vídeo um arquivo de legenda com o mesmo nome; se não houver, no próprio vídeo."
   subtitlesOn: Carregar legendas automaticamente

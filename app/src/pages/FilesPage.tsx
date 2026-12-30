@@ -4,9 +4,11 @@ import { AppSettings } from "nsh/mobile";
 import { t } from "nsh/i18n";
 import { nav } from "../nav";
 import { addressAsk, serverAsk } from "../store/asks";
-import { allFiles, allowed, changes, folders, servers } from "../store/library";
+import { plainAddress } from "../store/address";
+import { allFiles, allowed, changes, folders, servers, topOf } from "../store/library";
 import { lookIntoFolders, openFiles } from "../store/open";
 import { iconOf, nameOf } from "../store/places";
+import { foldersOn, keepEntry, placeOf, serverEntries } from "../store/sources";
 import { codeOf } from "../store/words";
 import { Button } from "../ui/button";
 import { Heading, Page } from "../ui/page";
@@ -33,6 +35,7 @@ export function FilesPage() {
                   <Row
                     icon={iconOf(folder())}
                     title={nameOf(folder())}
+                    entries={() => [keepEntry(folder().place, nameOf(folder()))]}
                     onPress={() => nav.push({ name: "folder", place: folder().place, title: nameOf(folder()) })}
                   />
                 )}
@@ -56,22 +59,30 @@ export function FilesPage() {
           <View class={ROW_INSET}>
             <Each of={servers()} key={(server) => server.id}>
               {(server) => (
-                <Row
-                  icon="server"
-                  title={server().name}
-                  note={server().address}
-                  onPress={() =>
-                    nav.push({
-                      name: "folder",
-                      place: { kind: "dav", source: server().id, path: "/" },
-                      title: server().name,
-                    })
-                  }
-                />
+                <>
+                  <Row
+                    icon="server"
+                    title={server().name}
+                    note={plainAddress(server().address)}
+                    entries={() => serverEntries(server())}
+                    onPress={() => nav.push({ name: "folder", place: topOf(server()), title: server().name })}
+                  />
+                  <Each of={foldersOn(server())} key={(folder) => folder.path}>
+                    {(folder) => (
+                      <Row
+                        icon="folder"
+                        title={folder().name}
+                        note={server().name}
+                        entries={() => [keepEntry(placeOf(folder()), folder().name)]}
+                        onPress={() => nav.push({ name: "folder", place: placeOf(folder()), title: folder().name })}
+                      />
+                    )}
+                  </Each>
+                </>
               )}
             </Each>
             <Row icon="plus" title={t("server.add")} onPress={() => serverAsk.set({})} />
-            <Row icon="link" title={t("open.address")} onPress={() => addressAsk.set(true)} />
+            <Row icon="link" title={t("open.address")} onPress={() => addressAsk.set({})} />
           </View>
         </View>
       </Scroll>

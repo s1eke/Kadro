@@ -2,13 +2,13 @@
 # Tests the app on its real core, without a screen: tools/test.sh [FILE…]
 # With --desktop, films play in it too: the system's windows and its player are
 # real then, though nobody sees them.
-# Two servers with the sample films run meanwhile, and one with a long one that
-# has nothing in it.
+# Two servers with the sample films run meanwhile, one of them shares them over
+# NFS as well, and one has a long film with nothing in it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build --quiet --manifest-path ../Cargo.toml -p kadro-origin
 origin="${CARGO_TARGET_DIR:-../target}/debug/kadro-origin"
-"$origin" --listen 127.0.0.1:18391 tests/films & free=$!
+"$origin" --listen 127.0.0.1:18391 --nfs 127.0.0.1:18394 tests/films & free=$!
 "$origin" --listen 127.0.0.1:18392 --login digest tests/films & locked=$!
 empty=$(mktemp -d)
 truncate -s 4G "$empty/Long.mp4"

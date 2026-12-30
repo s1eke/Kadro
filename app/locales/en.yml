@@ -33,7 +33,7 @@ state:
   wait: One moment…
 
 nav:
-  cloud: Cloud
+  cloud: Network
   device: This device
   deviceVideos: Videos on this device
   files: Files
@@ -88,8 +88,10 @@ folder:
   empty: No videos here
   emptyNote: Only videos and folders are listed. Other files are left out.
   keep: Keep in the sidebar
+  keepInFiles: Keep in Files
   notFound: "No “%{search}” here"
   remove: Remove from the sidebar
+  removeFromFiles: Remove from Files
   search: Filter
   storage: Internal storage
   videos: Videos
@@ -107,7 +109,7 @@ column:
 
 open:
   address: Open address
-  addressNote: "A direct link to a video. What you have watched is kept, so jumping back does not start over."
+  addressNote: "A direct link to a video, or a shared folder such as smb://nas/films. What you have watched is kept, so jumping back does not start over."
   choose: Choose files…
   drop: Drop to play
   file: Open file
@@ -127,12 +129,17 @@ server:
   anyCertificateNote: For this server only. A NAS at home often needs it.
   connect: Connect
   edit: Edit server
-  note: A cloud drive or a NAS that speaks WebDAV.
+  noFolder: There is no such folder on the server. Check its name in the address.
   notRemembered: "This device has no keyring, so the password lasts until you quit."
+  note: "A NAS, a computer that shares folders, or a cloud drive with WebDAV."
+  numbers: User and group number (optional)
+  numbersNote: "NFS goes by numbers. If files cannot be read, give those of their owner on the server."
+  protocol: Protocol
   remove: Remove server
   removeAsk: "Remove “%{name}”?"
-  removeNote: The files on it stay. The password kept here is deleted.
+  removeNote: "The files on it stay. The password kept here goes, and so do its videos in your history and playlists."
   tryHttp: "No answer over https. If the server speaks http only, put http:// before the address."
+  whole: "With just its name or IP address, you see every folder it shares."
 
 field:
   address: Address
@@ -146,9 +153,12 @@ field:
   user: User name
 
 playlist:
+  addAddress: Add address
+  addFiles: Add files
   addTo: Add to playlist
   added: "Added to %{name}"
   count: "%{count} videos"
+  drop: "Drop to add to %{name}"
   one: "1 video"
   nothing: Empty
   deleteAsk: "Delete “%{name}”?"
@@ -172,29 +182,33 @@ label:
   both: "%{title}, %{note}"
 
 error:
-  address: "This address is not complete. It starts with https:// or http://."
+  address: "This address is not complete. It starts with https://, http://, smb:// or nfs://."
   busy: The server is busy. Try again in a while.
   capture: This frame could not be saved.
   certificate: "The server’s certificate is not trusted. If it is your own, turn on “Trust a self-signed certificate” in its settings."
   changed: The file changed on the server. Open it again.
   closed: Playback has ended. Open it again.
   denied: Kadro may not read your videos. Allow it in the system’s settings.
+  dialect: "The server offers no SMB 2, SMB 3 or NFS 3. On an older device, SMB 2 may have to be turned on in its settings."
   empty: There is nothing here.
+  export: "This folder is not shared with this device. Check its name. In the server’s NFS settings, allow this device, and connections from non-privileged ports."
   extension: "The Microsoft Store has an extension that decodes it. Install it, then try again."
   file: "This file will not open. It may have been moved, or reading it is not allowed."
   forbidden: This account may not open it.
   notFound: There is no such file. It may have been renamed or deleted.
   notMedia: "This address leads to a web page, not a video. A direct link to the video is needed."
+  numbers: "This takes numbers, such as 1000:100."
   other: Something went wrong. Try again.
   passwordNeeded: A password is needed.
   loginNeeded: It takes a user name and a password.
   pictures: No picture could be taken.
-  protocol: The server’s answer makes no sense. Check that the address is one for WebDAV.
+  protocol: The server’s answer makes no sense. Check the address and the protocol.
   server: The server failed. Try again in a while.
   storage: The disk cannot be written to. Check whether it is full.
   timeout: "The server does not answer. Check the network, or try again in a while."
   unauthorized: The user name or password is wrong.
   unavailable: This system cannot do that.
+  unlisted: "The server does not list the folders it shares. Put one into the address, as in smb://nas/films."
   unplayable: The system’s decoders cannot play this video.
   unreachable: The server cannot be reached. Check the address and the network.
   plugins: Install GStreamer’s libav plug-in to play it.
@@ -205,15 +219,20 @@ settings:
   about: About
   aboutNote: “Frame” in Esperanto
   appearance: Theme
-  cache: Keep streamed video on this device
+  cache: Streamed videos
   cacheBudget: At most
   cacheClear: Clear
   cacheCleared: Cleared
-  cacheUsed: "%{used} used"
-  cloud: Cloud
+  cacheFolder: Cache folder
+  cacheNote: "%{used} used. What you have watched does not load again."
+  clearAll: Clear all caches
+  cloud: Network
   connections: Connections to a server
   connectionsNote: More of them mean fewer stalls. Some drives allow only one or two.
+  covers: Thumbnails
+  coversNote: "%{used} used. Once cleared, they are made again when needed."
   dark: Dark
+  dataFolder: Library folder
   gestures: Gestures
   hardware: Hardware decoding
   hardwareNote: "The graphics card decodes videos, which saves power. Turn it off if a picture looks wrong."
@@ -223,6 +242,8 @@ settings:
   keepSpeedNote: "When off, every video begins at 1×."
   keys: Shortcuts
   language: Language
+  left: Where you left off
+  leftNote: "%{used} used. These pictures belong to the history, and go with it."
   license: "Free software, under the Apache-2.0 license."
   notices: Open-source licenses
   light: Light
@@ -232,8 +253,11 @@ settings:
   resume: Resume where you left off
   resumeNote: "When off, videos play from the start."
   sample: Subtitles look like this
+  serverCovers: Thumbnails for videos on servers
+  serverCoversNote: "The first time, each takes a few MB from the server. From then on it comes from this device. On a metered network none are made."
   skip: Seconds to skip
   skipNote: The ← → keys and the buttons beside play.
+  storage: Storage
   subtitles: Subtitles
   subtitlesNote: "Looks next to the video for a subtitle file of the same name, then inside the video."
   subtitlesOn: Load subtitles automatically

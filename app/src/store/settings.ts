@@ -2,6 +2,13 @@
 import { System } from "kadro-native";
 import { platform, type Signal, signal } from "nsh";
 
+/** A folder on a server that is listed beside it. */
+export interface ServerFolder {
+  source: number;
+  path: string;
+  name: string;
+}
+
 export interface Settings {
   appearance: "system" | "light" | "dark";
   /** `system`, or the tag of a language (`store/language.ts`). */
@@ -10,6 +17,7 @@ export interface Settings {
   folders: string[];
   /** Usual folders (`Browser.usualFolders`) the user took off the list. */
   hiddenFolders: string[];
+  serverFolders: ServerFolder[];
   browseAs: "list" | "grid";
   sortBy: "name" | "modified" | "size";
   sortDown: boolean;
@@ -39,6 +47,8 @@ export interface Settings {
   subtitleHeight: number;
   /** Connections to one server at once. */
   connections: number;
+  /** Whether pictures are taken out of films on servers too, for lists. */
+  serverCovers: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -46,6 +56,7 @@ const DEFAULTS: Settings = {
   language: "system",
   folders: [],
   hiddenFolders: [],
+  serverFolders: [],
   browseAs: "list",
   sortBy: "name",
   sortDown: false,
@@ -65,6 +76,7 @@ const DEFAULTS: Settings = {
   subtitleShade: false,
   subtitleHeight: 0.06,
   connections: 4,
+  serverCovers: true,
 };
 
 type Name = keyof Settings;

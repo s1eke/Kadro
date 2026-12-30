@@ -33,7 +33,7 @@ state:
   wait: Einen Moment …
 
 nav:
-  cloud: Cloud
+  cloud: Netzwerk
   device: Dieses Gerät
   deviceVideos: Videos auf diesem Gerät
   files: Dateien
@@ -88,8 +88,10 @@ folder:
   empty: Hier sind keine Videos
   emptyNote: Nur Videos und Ordner stehen hier. Andere Dateien werden ausgelassen.
   keep: In der Seitenleiste behalten
+  keepInFiles: In „Dateien“ behalten
   notFound: "„%{search}“ gibt es hier nicht"
   remove: Aus der Seitenleiste entfernen
+  removeFromFiles: Aus „Dateien“ entfernen
   search: Filtern
   storage: Interner Speicher
   videos: Videos
@@ -107,7 +109,7 @@ column:
 
 open:
   address: Adresse öffnen
-  addressNote: "Ein direkter Link zu einem Video. Was du gesehen hast, bleibt gespeichert: Beim Zurückspringen wartest du nicht noch einmal."
+  addressNote: "Ein direkter Link zu einem Video oder ein freigegebener Ordner wie smb://nas/films. Was du gesehen hast, bleibt gespeichert: Beim Zurückspringen wartest du nicht noch einmal."
   choose: Dateien wählen …
   drop: Loslassen zum Abspielen
   file: Datei öffnen
@@ -127,12 +129,17 @@ server:
   anyCertificateNote: Nur für diesen Server. Ein NAS zu Hause braucht das oft.
   connect: Verbinden
   edit: Server bearbeiten
-  note: Ein Cloud-Laufwerk oder NAS mit WebDAV.
+  noFolder: Diesen Ordner gibt es auf dem Server nicht. Prüf den Namen in der Adresse.
   notRemembered: "Dieses Gerät hat keinen Schlüsselbund, das Passwort gilt bis zum Beenden."
+  note: "Ein NAS, ein Computer, der Ordner freigibt, oder ein Cloud-Laufwerk mit WebDAV."
+  numbers: Benutzer- und Gruppennummer (optional)
+  numbersNote: "NFS geht nach Nummern. Lassen sich Dateien nicht lesen, gib die ihres Besitzers auf dem Server an."
+  protocol: Protokoll
   remove: Server entfernen
   removeAsk: "„%{name}“ entfernen?"
-  removeNote: Die Dateien darauf bleiben. Das hier gespeicherte Passwort wird gelöscht.
+  removeNote: "Die Dateien darauf bleiben. Das hier gespeicherte Passwort wird gelöscht, ebenso seine Videos im Verlauf und in Playlists."
   tryHttp: "Keine Antwort über https. Spricht der Server nur http, setz http:// vor die Adresse."
+  whole: "Nur mit Namen oder IP-Adresse siehst du alle Ordner, die der Server freigibt."
 
 field:
   address: Adresse
@@ -146,9 +153,12 @@ field:
   user: Benutzername
 
 playlist:
+  addAddress: Adresse hinzufügen
+  addFiles: Dateien hinzufügen
   addTo: Zu Playlist hinzufügen
   added: "Zu %{name} hinzugefügt"
   count: "%{count} Videos"
+  drop: "Loslassen, um es zu %{name} hinzuzufügen"
   one: "1 Video"
   nothing: Leer
   deleteAsk: "„%{name}“ löschen?"
@@ -172,29 +182,33 @@ label:
   both: "%{title}, %{note}"
 
 error:
-  address: "Diese Adresse ist unvollständig. Sie beginnt mit https:// oder http://."
+  address: "Diese Adresse ist unvollständig. Sie beginnt mit https://, http://, smb:// oder nfs://."
   busy: Der Server ist ausgelastet. Versuch es gleich noch einmal.
   capture: Dieses Bild ließ sich nicht speichern.
   certificate: "Dem Zertifikat des Servers wird nicht vertraut. Ist es dein eigener, schalte in seinen Einstellungen „Selbst signiertem Zertifikat vertrauen“ ein."
   changed: Die Datei hat sich auf dem Server geändert. Öffne sie noch einmal.
   closed: Die Wiedergabe ist beendet. Öffne das Video noch einmal.
   denied: Kadro darf deine Videos nicht lesen. Erlaube es in den Systemeinstellungen.
+  dialect: Der Server bietet weder SMB 2 oder 3 noch NFS 3 an. Bei älteren Geräten muss SMB 2 erst in den Einstellungen eingeschaltet werden.
   empty: Hier ist nichts.
+  export: Dieser Ordner ist für dieses Gerät nicht freigegeben. Prüf seinen Namen. Erlaub in den NFS-Einstellungen des Servers dieses Gerät und Verbindungen von nicht privilegierten Ports.
   extension: "Im Microsoft Store gibt es eine Erweiterung, die es decodiert. Installier sie und versuch es noch einmal."
   file: "Diese Datei lässt sich nicht öffnen. Vielleicht wurde sie verschoben, oder das Lesen ist nicht erlaubt."
   forbidden: Dieses Konto darf sie nicht öffnen.
   notFound: Diese Datei gibt es nicht. Vielleicht wurde sie umbenannt oder gelöscht.
   notMedia: "Diese Adresse führt zu einer Webseite, nicht zu einem Video. Nötig ist ein direkter Link."
+  numbers: "Hier gehören Nummern hin, etwa 1000:100."
   other: Etwas ist schiefgegangen. Versuch es noch einmal.
   passwordNeeded: Ein Passwort ist nötig.
   loginNeeded: Dafür sind Benutzername und Passwort nötig.
   pictures: Es ließ sich kein Bild entnehmen.
-  protocol: "Die Antwort des Servers ist unverständlich. Prüf, ob die Adresse zu WebDAV gehört."
+  protocol: Die Antwort des Servers ist unverständlich. Prüf die Adresse und das Protokoll.
   server: Der Server hat einen Fehler gemeldet. Versuch es gleich noch einmal.
   storage: "Auf den Datenträger lässt sich nicht schreiben. Prüf, ob er voll ist."
   timeout: "Der Server antwortet nicht. Prüf das Netzwerk, oder versuch es später noch einmal."
   unauthorized: Benutzername oder Passwort stimmen nicht.
   unavailable: Das geht auf diesem System nicht.
+  unlisted: "Der Server nennt seine freigegebenen Ordner nicht. Schreib einen in die Adresse, etwa smb://nas/films."
   unplayable: Die Decoder des Systems können dieses Video nicht abspielen.
   unreachable: Der Server ist nicht erreichbar. Prüf Adresse und Netzwerk.
   plugins: Mit dem libav-Plug-in von GStreamer lässt es sich abspielen.
@@ -205,15 +219,20 @@ settings:
   about: Über Kadro
   aboutNote: „Einzelbild“ auf Esperanto
   appearance: Farbschema
-  cache: Gestreamte Videos auf diesem Gerät behalten
+  cache: Gestreamte Videos
   cacheBudget: Höchstens
   cacheClear: Leeren
   cacheCleared: Geleert
-  cacheUsed: "%{used} belegt"
-  cloud: Cloud
+  cacheFolder: Cache-Ordner
+  cacheNote: "%{used} belegt. Was du gesehen hast, wird nicht noch einmal geladen."
+  clearAll: Alle Caches leeren
+  cloud: Netzwerk
   connections: Verbindungen je Server
   connectionsNote: "Mehr Verbindungen, weniger Stocken. Manche Dienste erlauben nur eine oder zwei."
+  covers: Vorschaubilder
+  coversNote: "%{used} belegt. Nach dem Leeren entstehen sie bei Bedarf neu."
   dark: Dunkel
+  dataFolder: Mediathek-Ordner
   gestures: Gesten
   hardware: Hardware-Decodierung
   hardwareNote: "Die Grafikkarte decodiert Videos und spart so Strom. Schalte sie aus, wenn ein Bild falsch aussieht."
@@ -223,6 +242,8 @@ settings:
   keepSpeedNote: Ausgeschaltet beginnt jedes Video mit 1×.
   keys: Tastenkürzel
   language: Sprache
+  left: Wo du aufgehört hast
+  leftNote: "%{used} belegt. Diese Bilder gehören zum Verlauf und verschwinden mit ihm."
   license: Freie Software unter der Apache-2.0-Lizenz.
   notices: Open-Source-Lizenzen
   light: Hell
@@ -232,8 +253,11 @@ settings:
   resume: An der letzten Stelle fortsetzen
   resumeNote: Ausgeschaltet beginnen Videos von vorn.
   sample: So sehen Untertitel aus
+  serverCovers: Vorschaubilder für Videos auf Servern
+  serverCoversNote: "Beim ersten Mal lädt jedes ein paar MB vom Server, danach kommt es von diesem Gerät. In getakteten Netzen entstehen keine."
   skip: Sekunden je Sprung
   skipNote: Die Tasten ← → und die Knöpfe neben Abspielen.
+  storage: Speicher
   subtitles: Untertitel
   subtitlesNote: "Sucht neben dem Video nach einer Untertiteldatei mit gleichem Namen, sonst im Video selbst."
   subtitlesOn: Untertitel automatisch laden

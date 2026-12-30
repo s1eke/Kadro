@@ -1,6 +1,6 @@
 // What the player's page shows over the picture, and when.
 import { System } from "kadro-native";
-import { cleanup, computed, effect, linkedSignal, platform, signal, untracked } from "nsh";
+import { cleanup, computed, effect, linkedSignal, platform, screenReaderEnabled, signal, untracked } from "nsh";
 import { currentWindow, windowState } from "nsh/desktop";
 import { touch } from "../nav";
 import type { IconName } from "../ui/icon";
@@ -43,7 +43,9 @@ export function createStage(session: Session) {
     () =>
       awake() || pointing() || panel() !== null || still() || session.ended() || session.scrub() !== null ||
       // Nothing is behind them, and the way back is among them.
-      session.failure() !== null,
+      session.failure() !== null ||
+      // Who hears the screen instead of seeing it finds nothing there without them.
+      screenReaderEnabled(),
   );
 
   let rest: ReturnType<typeof setTimeout> | undefined;

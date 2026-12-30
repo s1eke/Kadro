@@ -5,14 +5,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use kadro_files::{Usual, is_video};
+use kadro_files::{Usual, is_litter, is_video};
 use kadro_library as library;
 use kadro_stream::index::length_of;
 use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
 
 use crate::{
-    core::{Core, core},
+    core::{Core, Spot, core, is_share, spot},
     system::joined,
     values::{Entry, Failure, Media, Place, PlaceKind},
 };
@@ -187,6 +187,26 @@ impl Browser {
         Err(Failure::new("unavailable", "NSH has a dialog for this system").into())
     }
 
+    /// Where the desktop has an address open, if it has (Linux, GNOME): its
+    /// file manager calls what is on a network drive by its address, and has
+    /// the login to it.
+    pub async fn mounted(address: String) -> Option<String> {
+        #[cfg(target_os = "linux")]
+        {
+            use gtk::{gio, prelude::FileExt};
+            let path = blocking(move || {
+                let path = gio::File::for_uri(&address).path()?;
+                path.exists().then(|| path.to_str().map(str::to_owned))?
+            });
+            path.await.ok()?
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = address;
+            None
+        }
+    }
+
     /// The videos other apps opened with Kadro since the last call (Android;
     /// elsewhere NSH tells of them).
     pub async fn handed_over() -> Result<Vec<Entry>, JsError> {
@@ -221,55 +241,51 @@ fn own_folders() -> Vec<UsualFolder> {
 pub fn parent(place: &Place) -> Option<Place> {
     let path = match place.kind {
         PlaceKind::File => Path::new(&place.path).parent()?.to_str()?.to_owned(),
-        PlaceKind::Dav => {
+        PlaceKind::Url if !is_share(&place.path) => return None,
+        PlaceKind::Url | PlaceKind::Server => {
             let (folder, _) = place.path.trim_end_matches('/').rsplit_once('/')?;
             format!("{folder}/")
         }
-        PlaceKind::Url => return None,
     };
     Some(Place { path, ..place.clone() })
 }
 
 async fn list(place: Place) -> Result<Listing, Failure> {
-    match (place.kind, place.source) {
-        (PlaceKind::Dav, Some(source)) => list_server(source, place.path).await,
-        (PlaceKind::File, _) => {
-            let listed = blocking(move || {
-                let folder = PathBuf::from(place.path);
-                let files = kadro_files::browse(&folder)?.into_iter();
-                let shown = files.filter(|file| file.folder || is_video(&file.name));
-                Ok(Listing {
-                    way: way_to(&folder),
-                    entries: known(&*core()?, shown.map(entry_of_file).collect())?,
-                })
-            });
-            joined(listed.await)
-        }
-        _ => Err(Failure::new("address", "this is no folder")),
+    if place.kind == PlaceKind::File {
+        let listed = blocking(move || {
+            let core = core()?;
+            let folder = PathBuf::from(&place.path);
+            let files = kadro_files::browse(&folder)?.into_iter();
+            let shown = files.filter(|file| file.folder || is_video(&file.name));
+            let entries: Vec<Entry> = shown.map(entry_of_file).collect();
+            core.covers.only(&place, entries.iter().map(|entry| &entry.place));
+            Ok(Listing { way: way_to(&folder), entries: known(&core, entries)? })
+        });
+        return joined(listed.await);
+    }
+    match spot(&place).await? {
+        Some(folder) => list_server(folder, place.source).await,
+        None => Err(Failure::new("address", "this is no folder")),
     }
 }
 
-async fn list_server(source: i64, path: String) -> Result<Listing, Failure> {
+/// What is in a folder on a server, `source` if the user added it.
+async fn list_server(folder: Spot, source: Option<i64>) -> Result<Listing, Failure> {
     let core = core()?;
-    let dav = {
-        let core = core.clone();
-        joined(blocking(move || core.dav(source)).await)?
-    };
-    let root = dav.address().path().to_owned();
-    let path = if path == "/" { root.clone() } else { path };
+    let root = source.map_or("/", |_| folder.drive.root()).to_owned();
+    let path = if folder.path == "/" { root.clone() } else { folder.path.clone() };
     let listed = {
-        let path = path.clone();
-        core.runtime.spawn(async move { dav.list(&path).await })
+        let (drive, path) = (folder.drive.clone(), path.clone());
+        core.runtime.spawn(async move { drive.list(&path).await })
     };
     let listed = listed.await.map_err(|error| Failure::new("closed", error))??;
     let sorted = blocking(move || {
-        let name = core.library.source(source)?.map(|source| source.name);
+        let name = source.map(|source| core.library.source(source)).transpose()?;
         let mut entries: Vec<Entry> = listed
             .into_iter()
-            .filter(|entry| entry.folder || is_video(&entry.name))
-            .filter(|entry| !entry.name.starts_with('.'))
+            .filter(|entry| !is_litter(&entry.name) && (entry.folder || is_video(&entry.name)))
             .map(|entry| Entry {
-                place: Place::dav(source, entry.path),
+                place: folder.place(&entry.path),
                 name: entry.name,
                 folder: entry.folder,
                 size: entry.size.map(|size| size as f64),
@@ -279,8 +295,11 @@ async fn list_server(source: i64, path: String) -> Result<Listing, Failure> {
             })
             .collect();
         entries.sort_by(|a, b| kadro_files::in_order((&a.name, a.folder), (&b.name, b.folder)));
+        core.covers.only(&folder.place(&path), entries.iter().map(|entry| &entry.place));
+        let name = name.flatten().map(|source| source.name);
+        let name = name.or_else(|| folder.drive.address().host_str().map(str::to_owned));
         Ok(Listing {
-            way: way_on_server(source, name.unwrap_or_default(), &root, &path),
+            way: way_on_server(name.unwrap_or_default(), &root, &path, |path| folder.place(path)),
             entries: known(&core, entries)?,
         })
     });
@@ -288,16 +307,14 @@ async fn list_server(source: i64, path: String) -> Result<Listing, Failure> {
 }
 
 /// The steps down to a folder on a server, from where its address points.
-fn way_on_server(source: i64, name: String, root: &str, path: &str) -> Vec<Crumb> {
+fn way_on_server(name: String, root: &str, path: &str, place: impl Fn(&str) -> Place) -> Vec<Crumb> {
     let mut at = root.to_owned();
-    let mut way = vec![Crumb { name, place: Place::dav(source, at.clone()) }];
+    let mut way = vec![Crumb { name, place: place(&at) }];
     let below = path.strip_prefix(root).unwrap_or_default();
     for part in below.split('/').filter(|part| !part.is_empty()) {
         at = format!("{at}{part}/");
-        way.push(Crumb {
-            name: percent_decode_str(part).decode_utf8_lossy().into_owned(),
-            place: Place::dav(source, at.clone()),
-        });
+        let name = percent_decode_str(part).decode_utf8_lossy().into_owned();
+        way.push(Crumb { name, place: place(&at) });
     }
     way
 }
@@ -364,16 +381,19 @@ mod tests {
 
     #[test]
     fn shows_the_way_on_a_server() {
-        let way = way_on_server(1, "家里".into(), "/dav/", "/dav/%E7%94%B5%E5%BD%B1/A%20B/");
+        let way = |name: &str, root, path| {
+            way_on_server(name.to_owned(), root, path, |path| Place::server(1, path))
+        };
+        let below = way("家里", "/dav/", "/dav/%E7%94%B5%E5%BD%B1/A%20B/");
         assert_eq!(
-            names(&way),
+            names(&below),
             [
                 ("家里", "/dav/"),
                 ("电影", "/dav/%E7%94%B5%E5%BD%B1/"),
                 ("A B", "/dav/%E7%94%B5%E5%BD%B1/A%20B/")
             ]
         );
-        assert_eq!(names(&way_on_server(1, "x".into(), "/", "/")), [("x", "/")]);
+        assert_eq!(names(&way("x", "/", "/")), [("x", "/")]);
     }
 
     #[cfg(unix)]
@@ -392,9 +412,12 @@ mod tests {
 
     #[test]
     fn finds_the_folder_of_a_video() {
-        let dav = |path: &str| Place::dav(1, path);
-        assert_eq!(parent(&dav("/dav/a/b.mkv")), Some(dav("/dav/a/")));
-        assert_eq!(parent(&dav("/b.mkv")), Some(dav("/")));
+        let server = |path: &str| Place::server(1, path);
+        assert_eq!(parent(&server("/dav/a/b.mkv")), Some(server("/dav/a/")));
+        assert_eq!(parent(&server("/b.mkv")), Some(server("/")));
+        let address = |path: &str| Place::address(path);
+        assert_eq!(parent(&address("smb://nas/films/b.mkv")), Some(address("smb://nas/films/")));
+        assert_eq!(parent(&address("https://nas/films/b.mkv")), None);
         #[cfg(unix)]
         assert_eq!(parent(&Place::file("/a/b.mkv")), Some(Place::file("/a")));
     }

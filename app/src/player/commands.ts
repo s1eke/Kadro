@@ -2,10 +2,9 @@
 // that all of them do the same, and say the same.
 import { Player, System } from "kadro-native";
 import { signal } from "nsh";
-import { revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { touch } from "../nav";
-import { attempt } from "../store/actions";
+import { attempt, reveal } from "../store/actions";
 import { clock, speed, timecode } from "../store/format";
 import { started } from "../store/library";
 import { change, settings } from "../store/settings";
@@ -135,7 +134,7 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
     if (!now?.stills) return say(t("error.unavailable"), { bad: true });
     const path = await attempt(() => Player.capture(now.id, session.now()));
     if (!path) return;
-    const action = touch ? undefined : { text: t("action.reveal"), run: () => revealPath(path) };
+    const action = touch ? undefined : { text: t("action.reveal"), run: () => reveal(path) };
     say(t("player.captured"), { icon: "camera", action });
   }
 

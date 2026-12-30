@@ -1,19 +1,20 @@
 # Kadro
 
-Kadro 是一个开源的视频播放器，Linux、Android、Windows、macOS 和 iOS 共用一套代码。本地文件、网页直链和 WebDAV 上的影片，都可以随意拖动、倍速播放。快捷键沿用 PotPlayer 的习惯。
+Kadro 是一个开源的视频播放器，Linux、Android、Windows、macOS 和 iOS 共用一套代码。本地文件、NAS 和网盘、网页直链上的影片，都可以随意拖动、倍速播放。快捷键沿用 PotPlayer 的习惯。
 
-界面由 [NSH](https://github.com/longbridge/nsh) 画成各平台的原生控件，播放用它的 `Video` 组件。片库、云端协议、网络缓存和字幕用 Rust 写成，各平台共用。名字是世界语里的「画格」。
+界面由 [NSH](https://github.com/longbridge/nsh) 画成各平台的原生控件，播放用它的 `Video` 组件。片库、网络协议、缓存和字幕用 Rust 写成，各平台共用。名字是世界语里的「画格」。
 
-> 还没有发布过版本。Linux 版和 Android 版已经能用；iOS、macOS、Windows 版还没有构建过，见[平台](#平台)。
+> 还没有发布过版本。Linux、Android 和 Windows 版已经能用，其中 Windows 版只在虚拟机里试过；iOS 和 macOS 版还没有构建过，见[平台](#平台)。
 
 ![片库：上次看到哪里，就印着哪一格](docs/pictures/library.webp)
 
 ## 能做什么
 
 - **倍速**：0.25× 到 4×，每格 0.05，声音不变调。每部影片记得自己的速度。
-- **云端**：网页直链和 WebDAV，支持账号密码和自签名证书。边看边存，拖动和倍速不用重新等。
+- **网络**：SMB 和 NFS 共享、WebDAV、网页直链。边看边存，拖动和倍速不用重新等。
 - **字幕**：自动找到影片旁边的字幕文件，也读影片自带的，包括蓝光的图片字幕。时间、大小、颜色和位置都能调。
-- **接着看**：从上次停下的地方继续，放完自动接下一部。有历史记录、播放列表和播放队列。
+- **接着看**：从上次停下的地方继续，放完自动接下一部。有历史记录和播放队列。
+- **播放列表**：本机和网络上的影片可以排在同一个列表里。
 - **精细控制**：进度条预览、逐格前后、循环一段、保存画面、切换音轨。
 - **各平台自己的操作**：桌面用键盘、滚轮和右键菜单，手机用手势。窗口变大变小、手机横过来，布局都跟着变。
 - **十种语言**：简体中文、繁体中文、英语、日语、韩语、德语、法语、西班牙语、葡萄牙语、俄语。译文还没有请母语者校对过。
@@ -41,6 +42,26 @@ Kadro 是一个开源的视频播放器，Linux、Android、Windows、macOS 和 
 
 ![倍速盘上的蓝色，是当前网速跟得上的速度](docs/pictures/cloud.webp)
 
+### 连接服务器
+
+点侧栏「网络」旁的加号添加服务器。加好之后像本机文件夹一样浏览、播放、加进播放列表，里面常用的文件夹可以固定到侧栏。
+
+| 协议 | |
+| --- | --- |
+| SMB | Windows 共享、NAS、Samba。支持 SMB 2 和 3，包括签名和加密，可以用访客身份；不支持 SMB 1 |
+| NFS | 第 3 版。没有密码，按用户和组的编号认人。从 Linux 和 Android 连接时，服务器要允许非特权端口：Linux 上是 `insecure`，群晖上是「允许来自非特权端口的连接」 |
+| WebDAV | HTTP 和 HTTPS，可以信任自签名证书 |
+
+只放一部影片时不用添加服务器，直接打开它的地址：`https://…`、`smb://nas/films/a.mkv`、`nfs://nas/films/a.mkv`，或者 `\\nas\films\a.mkv`。密码存在系统的钥匙串里。
+
+### 存在本机的东西
+
+服务器上没放过的影片也有封面：第一次看到时从服务器取几 MB 数据，做成一张小图存在本机，片库、文件夹和播放列表共用这一张。按流量计费的网络上不取，也可以关掉。
+
+封面和看过的部分都放在本机的缓存文件夹里，超过上限时先删最久没用的。设置 → 存储 里看得到各占多少、在哪里，可以分别清除，也可以一次全部清除。历史和播放列表不在里面，不会跟着丢。
+
+### 快多少
+
 下面是同一部影片（1080p，8 Mbit/s）在两种模拟线路上的测量。每种速度放 12 秒，再拖动 5 次，一共测三遍，百分比取中间的一遍：
 
 | | GStreamer 直接播放 | 经过 Kadro |
@@ -61,9 +82,9 @@ Kadro 是一个开源的视频播放器，Linux、Android、Windows、macOS 和 
 | Linux（GTK 4.14、GStreamer 1.24 以上） | GStreamer，由 `crates/kadro-gst` 接到 GTK。NVIDIA、Intel 和 AMD 显卡硬解；HDR 影片转换到普通屏幕 | 在 Ubuntu 26.04 上用 NVIDIA 显卡运行，在 Ubuntu 24.04 上通过全部测试。没有在 Intel 和 AMD 显卡上试过 |
 | Android 8.0 以上 | 系统的 `MediaPlayer`，硬解由它决定 | 在 Android 16 和 Android 11 的模拟器上运行，没有在真机上试过 |
 | iOS 15、macOS 14 以上 | 系统的 `AVPlayer`，硬解由它决定 | 没有构建过。Rust 部分通过了这两个系统的编译检查，界面只跑过不开窗口的测试 |
-| Windows 10 1809 以上 | 系统的 Media Foundation，硬解由它决定 | 同上 |
+| Windows 10 1809 以上 | 系统的 Media Foundation，硬解由它决定。它不会解的声音由 `crates/kadro-sound` 解 | 在 Windows 11 的虚拟机里运行。虚拟机没有显卡，所以没有见过它硬解 |
 
-NSH 的 `Video` 不提供音轨和取画面的接口，Linux 和 Android 上由 Kadro 自己补上。进度条预览、保存画面和切换音轨因此只在这两个平台上有。
+NSH 的 `Video` 不提供音轨和取画面的接口，Linux、Android 和 Windows 上由 Kadro 自己补上。封面、进度条预览、保存画面和切换音轨因此在 iOS 和 macOS 上还没有。
 
 ## 格式
 
@@ -81,7 +102,13 @@ Linux 上能放什么，取决于装了哪些 GStreamer 插件。下面是 Debia
 
 AV1 用处理器解码的部分编在 Kadro 里，不用另装。
 
-其他系统上由系统的播放器决定：`AVPlayer` 不认 MKV、WebM 和 AVI；Android 的 `MediaPlayer` 不认 AVI、WMV 和 MPEG-2，多数手机也没有 DTS 和 AC-3。遇到放不了的，Kadro 会说出缺的是哪一种格式。只缺声音或只缺画面时，剩下的照样放。
+其他系统上由系统的播放器决定：
+
+- **Windows** 认 MKV、WebM、MP4、TS、AVI、WMV 和 MPEG。DTS、TrueHD、FLAC、Opus、Vorbis 这些它不会解或解不全的声音由 Kadro 解。H.265、AV1、VP9 和 MPEG-2 的画面有时要到 Microsoft Store 装微软的扩展，Kadro 会说缺哪一个，并带你过去。FLV、RMVB 和 10 bit 的 H.264 放不了。
+- **Android** 的 `MediaPlayer` 不认 AVI、WMV 和 MPEG-2，多数手机也没有 DTS 和 AC-3。
+- **iOS 和 macOS** 的 `AVPlayer` 不认 MKV、WebM 和 AVI。
+
+遇到放不了的，Kadro 会说出缺的是哪一种格式。只缺声音或只缺画面时，剩下的照样放。
 
 TS（`.ts`、`.m2ts`，录下来的电视和蓝光）在 Android 上多一道工序。系统的播放器在 TS 里往后跳，要把中间的部分全部读一遍，里面的 H.265 它也不认。所以 Kadro 边读边把 TS 换成 MKV 的封装再交给它，画面和声音原样不动，也不占额外的空间。AC-3 和 DTS 的声音换不过去：片子里还有 AAC、MP3 或 MP2 时只带上这些；只有 AC-3 或 DTS、而手机又能解码时，就把 TS 原样交给系统，往后跳会慢。
 
@@ -128,9 +155,27 @@ nsh package App.tsx --target android --abi arm64-v8a    # .nsh/out/Kadro.apk
 
 这样打出来的 APK 用的是调试密钥。正式发布时用 `--keystore` 换成自己的。
 
-### iOS、macOS、Windows
+### Windows
 
-要在对应的系统上构建：macOS 上 `nsh run --target macos` 或 `ios`，Windows 上 `nsh run --target windows`。[CI](.github/workflows/ci.yml) 里写了每个平台的步骤，但还没有运行过，第一次构建可能要修些小问题。
+需要 [Git](https://git-scm.com)、[LLVM](https://releases.llvm.org)，和 Visual Studio 2022 生成工具里的「使用 C++ 的桌面开发」（带 Windows 11 SDK）。在 PowerShell 里：
+
+```powershell
+$env:NSH_VERSION = "v0.11.1"; irm https://nsh.dev/install.ps1 | iex
+$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
+$env:RUST_MIN_STACK = "268435456"    # windows 这个包很大，编译器的栈要大一些
+
+cd app
+nsh run --target windows                   # 运行
+nsh package App.tsx --target windows       # .nsh\out\Kadro.zip，装了 Inno Setup 6 还有安装程序
+```
+
+打出来的程序没有签名，Windows 会在第一次打开时提醒。
+
+### iOS、macOS
+
+在 macOS 上 `nsh run --target macos` 或 `ios`。这两个平台还没有构建过，第一次可能要修些小问题。
+
+[CI](.github/workflows/ci.yml) 里写了每个平台的步骤，但还没有运行过。
 
 ## 开发
 
@@ -138,17 +183,21 @@ nsh package App.tsx --target android --abi arm64-v8a    # .nsh/out/Kadro.apk
 | --- | --- |
 | `app/` | 应用：界面（`src/`）、文字（`locales/`）、设计规范（`DESIGN.md`） |
 | `app/ext/kadro-native/` | 把 Rust 核心交给界面的桥 |
-| `crates/kadro-stream/` | 网络影片：直链与 WebDAV、多连接下载、预读、缓存，读容器里的索引、音轨和字幕 |
+| `crates/kadro-stream/` | 网络影片：直链、WebDAV、SMB 和 NFS，多连接下载、预读、缓存，读容器里的索引、音轨和字幕 |
 | `crates/kadro-library/` | 片库、历史、播放列表、服务器（SQLite，密码在系统的钥匙串里） |
 | `crates/kadro-files/` | 本地文件夹：浏览、排序 |
 | `crates/kadro-subtitle/` | 字幕：各种格式、编码识别、和影片配对 |
 | `crates/kadro-gst/` | Linux 的播放后端 |
+| `crates/kadro-mf/` | Windows 上补给 Media Foundation 的部分：声音、音轨、取画面 |
+| `crates/kadro-sound/` | 声音解码：AC-3、DTS、TrueHD、AAC、FLAC、Opus、Vorbis、PCM |
+| `crates/kadro-aac/` | 读 AAC 的头：声道怎么排 |
 | `crates/kadro-origin/` | 测试用的服务器：可以限速、断线、不响应 |
+| `crates/kadro-viewer/` | 测播放器在坏网络上停多久 |
 
 测试：
 
 ```sh
-xvfb-run -a cargo test --workspace    # 核心。Linux 的播放后端要在有显示的环境里测
+xvfb-run -a cargo test --workspace    # 核心。Linux 的播放后端要在有显示的环境里测，SMB 要装 samba，没有就跳过
 
 cd app
 nsh check                             # 类型，和漏掉的译文
@@ -163,8 +212,9 @@ tools/test.sh --desktop               # 在本机真实的窗口和播放器里�
 
 ## 还没有做的
 
-- iOS、macOS 和 Windows 上的构建、试用和打包签名
-- iOS、macOS 和 Windows 上的进度条预览、保存画面和切换音轨
+- iOS 和 macOS 上的构建和试用，三个系统上的签名
+- iOS 和 macOS 上的封面、进度条预览、保存画面和切换音轨
+- Android 上的 AC-3、DTS 和 TrueHD 声音
 - 媒体键和系统的播放控件上的「上一部」「下一部」：NSH 现在只传播放、暂停和停止
 - DVD 的 VobSub 字幕，和单独的 `.sup` 文件
 - Linux 上杜比视界 profile 5 的颜色

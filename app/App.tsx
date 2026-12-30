@@ -61,8 +61,9 @@ function App() {
   });
   effect(() => {
     if (!started()) return;
-    playArguments(Application.launch());
-    return Application.on("secondInstance", playArguments);
+    // What it looks at is no reason to play them once more.
+    queueMicrotask(() => void playArguments(Application.launch()));
+    return Application.on("secondInstance", (start) => void playArguments(start));
   });
   effect(() => {
     if (platform.os === "android" && lifecycle() === "active" && started()) void playHandedOver();

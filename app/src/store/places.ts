@@ -2,6 +2,7 @@
 import type { Place } from "kadro-native";
 import { t } from "nsh/i18n";
 import type { IconName } from "../ui/icon";
+import { nameAt } from "./address";
 import { type Folder, folders, isLocal, serverOf } from "./library";
 import { folderName } from "./open";
 
@@ -31,8 +32,8 @@ export function whereOf(place: Place): string {
     return folder ? nameOf(folder) : folderName(path);
   }
   if (isLocal(place)) return t("nav.device");
-  const host = place.kind === "url" ? /^\w+:\/\/(?:[^@/]*@)?([^/:?#]+)/.exec(place.path)?.[1] : "WebDAV";
-  return serverOf(place)?.name ?? host ?? place.path;
+  const host = /^[^/]+:\/\/(?:[^@/]*@)?(\[[^\]]+\]|[^/:?#]+)/.exec(place.path)?.[1];
+  return serverOf(place)?.name ?? (host ? nameAt(host) : t("nav.cloud"));
 }
 
 export function iconOf(folder: Folder): IconName {

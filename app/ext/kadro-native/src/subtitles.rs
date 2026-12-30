@@ -15,7 +15,7 @@ use url::Url;
 
 use crate::{
     browser::parent,
-    core::core,
+    core::{core, is_share, spot},
     inside::{self, Around},
     system::joined,
     values::{Failure, Place, PlaceKind},
@@ -227,6 +227,9 @@ impl Subtitles {
     }
 }
 
+/// Before the id of a file on the server that the video is on.
+const SERVER: &str = "server";
+
 /// Before the id of a file that `Subtitles.keep` keeps. The folder that holds
 /// them may move when the app is updated (iOS), so the id does not name it.
 const KEPT: &str = "kept";
@@ -248,21 +251,16 @@ struct Near {
 }
 
 async fn find(place: Place, locale: String) -> Result<Vec<SubtitleFile>, Failure> {
-    let (video, near) = match (place.kind, place.source) {
-        (PlaceKind::Url, _) => {
-            let address = parse_address(&place.path)?;
-            let video = file_name(&address);
-            (video, near_web(address, &locale).await?)
-        }
-        (PlaceKind::File, _) => {
-            let video = name_in(&place.path);
-            (video, joined(blocking(move || near_file(&place)).await)?)
-        }
-        (PlaceKind::Dav, Some(source)) => {
-            let video = percent_decode_str(&name_in(&place.path)).decode_utf8_lossy().into_owned();
-            (video, near_remote(source, &place).await?)
-        }
-        (PlaceKind::Dav, None) => return Err(Failure::new("address", "no server")),
+    let (video, near) = if place.kind == PlaceKind::File {
+        let video = name_in(&place.path);
+        (video, joined(blocking(move || near_file(&place)).await)?)
+    } else if let Some(folder) = parent(&place) {
+        let video = percent_decode_str(&name_in(&place.path)).decode_utf8_lossy().into_owned();
+        (video, near_remote(&folder).await?)
+    } else {
+        let address = parse_address(&place.path)?;
+        let video = file_name(&address);
+        (video, near_web(address, &locale).await?)
     };
     let videos = near.iter().filter(|file| is_video(&file.name)).count();
     let mut files: Vec<Near> = near.into_iter().filter(|file| is_subtitle(&file.name)).collect();
@@ -323,29 +321,30 @@ fn near_file(place: &Place) -> Result<Vec<Near>, Failure> {
     Ok(near.collect())
 }
 
-async fn near_remote(source: i64, place: &Place) -> Result<Vec<Near>, Failure> {
-    let Some(folder) = parent(place) else {
+async fn near_remote(folder: &Place) -> Result<Vec<Near>, Failure> {
+    let core = core()?;
+    let Some(folder) = spot(folder).await? else {
         return Ok(Vec::new());
     };
-    let core = core()?;
-    let dav = {
-        let core = core.clone();
-        joined(blocking(move || core.dav(source)).await)?
-    };
+    let (drive, path) = (folder.drive.clone(), folder.path.clone());
     let listed = core.runtime.spawn(async move {
         let mut near = Vec::new();
-        for entry in dav.list(&folder.path).await? {
+        for entry in drive.list(&path).await? {
             if !entry.folder {
                 near.push(entry);
             } else if holds_subtitles(&entry.name) {
-                let inside = dav.list(&entry.path).await.unwrap_or_default();
+                let inside = drive.list(&entry.path).await.unwrap_or_default();
                 near.extend(inside.into_iter().filter(|entry| is_subtitle(&entry.name)));
             }
         }
         Ok::<_, kadro_stream::Error>(near)
     });
     let listed = listed.await.map_err(|error| Failure::new("closed", error))??;
-    let near = listed.into_iter().map(|entry| Near { id: format!("dav:{}", entry.path), name: entry.name });
+    let near = listed.into_iter().map(|entry| {
+        let place = folder.place(&entry.path);
+        let kind = if place.kind == PlaceKind::Server { SERVER } else { "url" };
+        Near { id: format!("{kind}:{}", place.path), name: entry.name }
+    });
     Ok(near.collect())
 }
 
@@ -415,6 +414,13 @@ fn is_page(text: &[u8]) -> bool {
     matches!(first, None | Some(b'<' | b'{'))
 }
 
+/// Reads a file on a server with folders.
+async fn read_remote(place: &Place) -> Result<Vec<u8>, Failure> {
+    let file = spot(place).await?.ok_or_else(|| Failure::new("address", "it is on no server"))?;
+    let reading = core()?.runtime.spawn(async move { file.drive.read(&file.path, LARGEST).await });
+    Ok(reading.await.map_err(|error| Failure::new("closed", error))??)
+}
+
 async fn read(
     place: Place,
     id: String,
@@ -436,14 +442,8 @@ async fn read(
             });
             joined(read.await)?
         }
-        ("dav", Some(source)) => {
-            let dav = {
-                let core = core.clone();
-                joined(blocking(move || core.dav(source)).await)?
-            };
-            let reading = core.runtime.spawn(async move { dav.read(&path, LARGEST).await });
-            reading.await.map_err(|error| Failure::new("closed", error))??
-        }
+        (SERVER, Some(source)) => read_remote(&Place::server(source, path)).await?,
+        ("url", _) if is_share(&path) => read_remote(&Place::address(path)).await?,
         ("url", _) => {
             let url = parse_address(&path)?;
             let access = {

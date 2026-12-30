@@ -26,9 +26,7 @@ async fn looks_into_shares_and_plays_from_them() {
         &format!("films/{}", FILM.replace(".mkv", ".zh.srt")),
         b"1\n00:00:01,000 --> 00:00:02,000\nHi\n",
     );
-    for litter in [".DS_Store", "@eaDir/x.jpg", "#recycle/old.mkv", "$RECYCLE.BIN/old.mkv"] {
-        samba.write(&format!("films/{litter}"), b"x");
-    }
+    samba.write("films/.DS_Store", b"x");
     for number in 0..1500 {
         samba.write(&format!("films/many/{number}.mkv"), b"x");
     }

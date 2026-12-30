@@ -2,12 +2,13 @@
 import { type SourceForm, Sources } from "kadro-native";
 import { Clipboard, effect, linkedSignal, Text, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
-import { open } from "../nav";
-import { fromAddress, play } from "../player/queue";
-import { isAddress, tidyAddress } from "../store/address";
+import { open, root } from "../nav";
+import { isAddress, plainAddress, splitLogin, tidyAddress } from "../store/address";
 import { addressAsk, nameAsk, serverAsk } from "../store/asks";
-import { codeOf, explain } from "../store/words";
-import { Line, Switch } from "../ui/control";
+import { isFolder, openAddress } from "../store/open";
+import { addAddress } from "../store/playlists";
+import { codeOf, explain, ofGuest } from "../store/words";
+import { Choice, Line, Switch } from "../ui/control";
 import { Dialog } from "../ui/dialog";
 import { Field } from "../ui/field";
 import { say } from "../ui/toast";
@@ -50,30 +51,33 @@ function NameForm() {
 
 function AddressForm() {
   const address = linkedSignal(() => (addressAsk(), ""));
+  const list = () => addressAsk()?.list;
   effect(() => {
     if (!addressAsk()) return;
     // Who opens this has most likely just copied one.
     void Clipboard.readText().then((text) => {
       const copied = text?.trim() ?? "";
-      if (isAddress(copied) && !address()) address.set(copied);
+      if (isAddress(tidyAddress(copied)) && !address()) address.set(copied);
     });
   });
-  const good = () => isAddress(tidyAddress(address()));
+  const meant = () => tidyAddress(address());
+  const good = () => isAddress(meant());
   const done = () => {
     if (!good()) return;
-    const item = fromAddress(tidyAddress(address()));
+    const [to, wanted] = [list(), meant()];
     // This empties the field.
-    addressAsk.set(false);
-    play([item]);
+    addressAsk.set(null);
+    if (to) void addAddress(to, wanted);
+    else openAddress(wanted);
   };
   return (
     <Dialog
-      open={addressAsk()}
-      title={t("open.address")}
+      open={!!addressAsk()}
+      title={list() ? t("playlist.addAddress") : t("open.address")}
       message={t("open.addressNote")}
-      action={t("action.play")}
+      action={list() ? t("action.add") : isFolder(meant()) ? t("action.open") : t("action.play")}
       disabled={!good()}
-      onClose={() => addressAsk.set(false)}
+      onClose={() => addressAsk.set(null)}
       onAction={done}
     >
       <Field
@@ -90,35 +94,70 @@ function AddressForm() {
   );
 }
 
+/** What a server speaks: the scheme of its address, and for WebDAV any of the web's. */
+type Speech = "smb" | "nfs" | "dav";
+
+const SPEECHES: { value: Speech; text: string; example: string }[] = [
+  { value: "smb", text: "SMB", example: "nas.local/films" },
+  { value: "nfs", text: "NFS", example: "nas.local/volume1/films" },
+  { value: "dav", text: "WebDAV", example: "https://nas.local/dav" },
+];
+
+/** What an address says of that. */
+function speechOf(address: string): Speech | null {
+  const scheme = /^([a-z]+):/i.exec(tidyAddress(address))?.[1]?.toLowerCase() ?? "";
+  if (scheme === "smb" || scheme === "nfs") return scheme;
+  return /^(?:https?|(?:web)?davs?)$/.test(scheme) ? "dav" : null;
+}
+
 const BLANK: SourceForm = { name: "", address: "", user: "", password: "", anyCertificate: false };
 
 function ServerForm() {
   // A password that is kept is not shown; left alone, it stays.
   const form = linkedSignal<SourceForm>(() => {
-    const server = serverAsk()?.server;
-    if (!server) return { ...BLANK, address: serverAsk()?.address ?? "" };
-    const { name, address, user, anyCertificate } = server;
-    return { name, address, user, anyCertificate, password: null };
+    const { server, address } = serverAsk() ?? {};
+    if (!server) return apart({ ...BLANK, address: plainAddress(address ?? "") });
+    const { name, user, anyCertificate } = server;
+    return { name, address: plainAddress(server.address), user, anyCertificate, password: user ? null : "" };
   });
+  /** What it speaks when its address does not say so. */
+  const chosen = linkedSignal<Speech>(() => (serverAsk(), "smb"));
+  const speech = () => speechOf(form().address) ?? chosen();
   const busy = linkedSignal(() => (serverAsk(), false));
   const failed = linkedSignal<unknown>(() => (serverAsk(), null));
   const set = (part: Partial<SourceForm>) => {
     failed.set(null);
     form.update((now) => ({ ...now, ...part }));
   };
+  const choose = (next: Speech) => {
+    const said = speechOf(form().address);
+    // Numbers are no name, and a name is no number.
+    if ((next === "nfs") !== (speech() === "nfs")) set({ user: "", password: "" });
+    chosen.set(next);
+    if (said && said !== next) {
+      set({ address: plainAddress(tidyAddress(form().address)).replace(/^[^/]*:\/\//, "") });
+    }
+  };
   const old = () => serverAsk()?.server;
   const done = async () => {
     if (!form().address.trim() || busy()) return;
-    set({ address: tidyAddress(form().address) });
+    const told = apart({ ...form(), address: whole(form().address, speech()) });
+    if (speech() === "nfs" && !/^(?:\d+(?::\d+)?)?$/.test(told.user.trim())) {
+      return failed.set({ code: "numbers" });
+    }
     busy.set(true);
     try {
       const ask = serverAsk();
-      const { id, name, remembered } = await Sources.save(form(), ask?.server?.id);
+      const { id, name, remembered } = await Sources.save(told, ask?.server?.id);
       serverAsk.set(null);
       if (!remembered) say(t("server.notRemembered"));
       else if (!ask?.server) say(t("server.added", { name }), { icon: "check" });
-      if (ask?.then) ask.then();
-      else if (!ask?.server) open({ name: "folder", place: { kind: "dav", source: id, path: "/" }, title: name });
+      if (ask?.then) {
+        ask.then();
+      } else if (!ask?.server) {
+        root.popToRoot();
+        open({ name: "folder", place: { kind: "server", source: id, path: "/" }, title: name });
+      }
     } catch (error) {
       if (!codeOf(error)) console.warn("the server was not saved", error);
       failed.set(error);
@@ -126,18 +165,21 @@ function ServerForm() {
       busy.set(false);
     }
   };
-  const errorAt = (codes: string[]) => (failed() && codes.includes(codeOf(failed()) ?? "") ? explain(failed()) : null);
-  const withLogin = ["unauthorized", "forbidden", "passwordNeeded"];
+  const code = () => (failed() ? (codeOf(failed()) ?? "other") : null);
   /** What is wrong with the login. */
-  const refused = () =>
-    codeOf(failed()) === "unauthorized" && !form().user ? explain({ code: "loginNeeded" }) : errorAt(withLogin);
+  const refused = () => {
+    const now = code();
+    if (!["unauthorized", "forbidden", "passwordNeeded", "numbers"].includes(now ?? "")) return null;
+    return explain(form().user ? failed() : ofGuest(failed()));
+  };
   /** What is wrong with the address, or behind it. */
   const wrong = () => {
-    const code = codeOf(failed());
-    if (!failed() || withLogin.includes(code ?? "")) return null;
+    const now = code();
+    if (!now || refused()) return null;
+    if (now === "notFound") return t("server.noFolder");
     // Without a scheme it is taken for https, which many a server at home does not speak.
-    const plain = !/^[a-z]+:\/\//i.test(form().address.trim());
-    return code === "unreachable" && plain ? t("server.tryHttp") : explain(failed());
+    const plain = speech() === "dav" && !speechOf(form().address);
+    return now === "unreachable" && plain ? t("server.tryHttp") : explain(failed());
   };
   return (
     <Dialog
@@ -150,40 +192,58 @@ function ServerForm() {
       onClose={() => serverAsk.set(null)}
       onAction={() => void done()}
     >
+      <Choice label={t("server.protocol")} value={speech()} of={SPEECHES} onChange={choose} />
       <Field
         label={t("field.address")}
-        placeholder="https://nas.local/dav"
+        placeholder={SPEECHES.find(({ value }) => value === speech())!.example}
         address
         autoFocus={!old() && !serverAsk()?.address}
         value={form().address}
+        hint={speech() === "dav" ? undefined : t("server.whole")}
         error={wrong()}
         onChange={(address) => set({ address })}
         onSubmit={() => void done()}
       />
-      <View class="flex-row gap-3">
-        <View class="min-w-0 flex-1">
+      <If
+        when={speech() !== "nfs"}
+        else={
           <Field
-            label={t("field.user")}
+            label={t("server.numbers")}
             address
-            autoFocus={!!serverAsk()?.address}
+            placeholder="1000:100"
             value={form().user}
+            hint={t("server.numbersNote")}
+            error={refused()}
             onChange={(user) => set({ user })}
             onSubmit={() => void done()}
           />
+        }
+      >
+        <View class="gap-1.5">
+          <View class="flex-row gap-3">
+            <View class="min-w-0 flex-1">
+              <Field
+                label={t("field.user")}
+                address
+                autoFocus={!!serverAsk()?.address || old()?.user === ""}
+                value={form().user}
+                onChange={(user) => set({ user })}
+                onSubmit={() => void done()}
+              />
+            </View>
+            <View class="min-w-0 flex-1">
+              <Field
+                label={t("field.password")}
+                secret
+                placeholder={form().password === null ? t("field.kept") : undefined}
+                value={form().password ?? ""}
+                onChange={(password) => set({ password })}
+                onSubmit={() => void done()}
+              />
+            </View>
+          </View>
+          <If when={refused()}>{(error) => <Text class="text-label text-destructive">{error()}</Text>}</If>
         </View>
-        <View class="min-w-0 flex-1">
-          <Field
-            label={t("field.password")}
-            secret
-            placeholder={form().password === null ? t("field.kept") : undefined}
-            value={form().password ?? ""}
-            onChange={(password) => set({ password })}
-            onSubmit={() => void done()}
-          />
-        </View>
-      </View>
-      <If when={refused()}>
-        {(error) => <Text class="-mt-2 text-label text-destructive">{error()}</Text>}
       </If>
       <Field
         label={t("field.nameOptional")}
@@ -191,17 +251,36 @@ function ServerForm() {
         onChange={(name) => set({ name })}
         onSubmit={() => void done()}
       />
-      <Line
-        title={t("server.anyCertificate")}
-        note={t("server.anyCertificateNote")}
-        onPress={() => set({ anyCertificate: !form().anyCertificate })}
-      >
-        <Switch
-          label={t("server.anyCertificate")}
-          on={form().anyCertificate}
-          onChange={(anyCertificate) => set({ anyCertificate })}
-        />
-      </Line>
+      <If when={speech() === "dav"}>
+        <Line
+          title={t("server.anyCertificate")}
+          note={t("server.anyCertificateNote")}
+          onPress={() => set({ anyCertificate: !form().anyCertificate })}
+        >
+          <Switch
+            label={t("server.anyCertificate")}
+            on={form().anyCertificate}
+            onChange={(anyCertificate) => set({ anyCertificate })}
+          />
+        </Line>
+      </If>
     </Dialog>
   );
+}
+
+/** The address of a server that speaks so, whatever of it was typed. */
+function whole(address: string, speech: Speech): string {
+  const typed = tidyAddress(address);
+  // One of another kind is none for a server, which is said once it is tried.
+  if (speech === "dav" || /^[a-z][a-z0-9+.-]*:\/\//i.test(typed)) return typed;
+  return tidyAddress(`${speech}://${typed.replaceAll("\\", "/").replace(/^\/+/, "")}`);
+}
+
+/** Puts a login that is in the address where logins go. */
+function apart(form: SourceForm): SourceForm {
+  const login = splitLogin(form.address);
+  if (!login) return form;
+  const { address, user, password } = login;
+  if (speechOf(address) !== "nfs") return { ...form, address, user, password };
+  return { ...form, address, user: password ? `${user}:${password}` : user, password: "" };
 }

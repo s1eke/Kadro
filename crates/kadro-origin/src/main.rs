@@ -2,7 +2,7 @@
 
 use std::{net::SocketAddr, path::PathBuf, time::Duration};
 
-use kadro_origin::{Conditions, Files, LoginKind, Origin};
+use kadro_origin::{Conditions, Files, LoginKind, Origin, nfs};
 
 const HELP: &str = "\
 Serves a folder over HTTP and WebDAV as badly as you say.
@@ -20,18 +20,21 @@ Usage: kadro-origin [OPTIONS] <FOLDER>
   --redirect <N>         send requests on to addresses good for N of them
   --no-ranges            ignore Range
   --login <KIND>         basic or digest, always kadro / sesame
+  --nfs <ADDRESS>        share the folder over NFS there too, as /films and well
   --tell                 print every part of a file that was sent
 ";
 
 fn main() {
     let mut conditions = Conditions::default();
     let mut listen: SocketAddr = ([127, 0, 0, 1], 8099).into();
+    let mut shared: Option<SocketAddr> = None;
     let mut folder = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut value = || args.next().unwrap_or_else(|| fail(&format!("{arg} needs a value")));
         match arg.as_str() {
             "--listen" => listen = parse(&value()),
+            "--nfs" => shared = Some(parse(&value())),
             "--secure" => conditions.secure = true,
             "--handshake" => conditions.handshake = Duration::from_millis(parse(&value())),
             "--delay" => conditions.delay = Duration::from_millis(parse(&value())),
@@ -62,6 +65,11 @@ fn main() {
     let folder = folder.unwrap_or_else(|| fail("which folder?"));
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");
     runtime.block_on(async {
+        if let Some(listen) = shared {
+            let share = nfs::share(&folder, listen).await;
+            share.unwrap_or_else(|error| fail(&format!("{listen}: {error}")));
+            println!("nfs://{listen}/films/");
+        }
         let origin = Origin::listen(Files::Folder(folder), conditions, listen).await;
         let origin = origin.unwrap_or_else(|error| fail(&format!("{listen}: {error}")));
         println!("{}", origin.url("/"));

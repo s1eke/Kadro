@@ -7,7 +7,9 @@ use futures_util::StreamExt;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, percent_encode};
 use url::Url;
 
-use crate::{Access, Dav, Error, Http, Login, Nfs, Result, Smb, http::split_login, source::RemoteFile};
+use crate::{
+    Access, Dav, Error, Http, Login, Nfs, Result, Smb, http::split_login, nfs, smb, source::RemoteFile,
+};
 
 /// A folder on a server, and all below it.
 #[derive(Clone)]
@@ -56,16 +58,13 @@ impl Drive {
         self.address().path()
     }
 
-    /// What is in the folder at `path`, as the server orders it, but for what
-    /// systems leave lying about.
+    /// What is in the folder at `path`, as the server orders it.
     pub async fn list(&self, path: &str) -> Result<Vec<Entry>> {
-        let mut entries = match self {
-            Drive::Dav(dav) => dav.list(path).await?,
-            Drive::Smb(smb) => smb.list(path).await?,
-            Drive::Nfs(nfs) => nfs.list(path).await?,
-        };
-        entries.retain(|entry| !is_litter(&entry.name));
-        Ok(entries)
+        match self {
+            Drive::Dav(dav) => dav.list(path).await,
+            Drive::Smb(smb) => smb.list(path).await,
+            Drive::Nfs(nfs) => nfs.list(path).await,
+        }
     }
 
     /// The file at `path`, for playing.
@@ -101,13 +100,6 @@ pub(crate) async fn read(file: &impl RemoteFile, most: usize) -> Result<Vec<u8>>
     Ok(data)
 }
 
-/// Folders that a NAS or a system makes for itself, and shows all the same.
-fn is_litter(name: &str) -> bool {
-    let known =
-        ["@eaDir", "#recycle", "#snapshot", "$RECYCLE.BIN", "System Volume Information", "lost+found"];
-    name.starts_with('.') || known.iter().any(|litter| litter.eq_ignore_ascii_case(name))
-}
-
 /// The protocol an address names, under the name Kadro has for it.
 pub(crate) fn scheme_of(address: &str) -> Option<String> {
     let address = address.trim();
@@ -122,30 +114,72 @@ pub(crate) fn scheme_of(address: &str) -> Option<String> {
     })
 }
 
-/// An address of a file server, whose folders are not a web server's: what
-/// would begin a query there belongs to a name. With the login in it, if any.
-pub(crate) fn server_address(scheme: &str, address: &str) -> Result<(Url, Option<Login>)> {
+/// An address on a file server, always written the same way. What would begin a
+/// query on a web server belongs to a name there.
+pub(crate) fn parse(scheme: &str, address: &str) -> Result<Url> {
+    let wrong = |why: &dyn std::fmt::Display| Error::Address(why.to_string());
     let address = address.trim();
     let rest = match address.split_once("://") {
         Some((_, rest)) => rest.to_owned(),
         None => address.trim_start_matches('\\').replace('\\', "/"),
     };
     let rest = rest.replace('?', "%3F").replace('#', "%23");
-    let wrong = |why: String| Error::Address(why);
-    let url = Url::parse(&format!("{scheme}://{rest}")).map_err(|error| wrong(error.to_string()))?;
-    let (mut url, login) = split_login(url);
+    let mut url = Url::parse(&format!("{scheme}://{rest}")).map_err(|error| wrong(&error))?;
     let host = url.host_str().unwrap_or_default().to_lowercase();
     if host.is_empty() {
-        return Err(wrong("there is no server in it".into()));
+        return Err(wrong(&"there is no server in it"));
     }
     // Only what is no host is refused, and it was one before.
     let _ = url.set_host(Some(&host));
-    let mut path = String::from("/");
-    for name in names(url.path())? {
-        path += &escape(&name);
-        path.push('/');
+    let usual = match scheme {
+        "nfs" => nfs::PORT,
+        _ => smb::PORT,
+    };
+    if url.port() == Some(usual) {
+        let _ = url.set_port(None);
     }
-    url.set_path(&path);
+    names(url.path())?;
+    url.set_path(&written(url.path()));
+    Ok(url)
+}
+
+/// A path always written the same way, whoever wrote it: one film has one address.
+pub(crate) fn written(path: &str) -> String {
+    let names = path.split('/').filter(|name| !name.is_empty());
+    let mut written: String = names.map(|name| format!("/{}", rewritten(name))).collect();
+    if path.ends_with('/') || written.is_empty() {
+        written.push('/');
+    }
+    written
+}
+
+/// The same for a name in it. As bytes: on some servers a name is no text.
+pub(crate) fn rewritten(name: &str) -> String {
+    escape_bytes(&percent_decode_str(name).collect::<Vec<u8>>())
+}
+
+/// Whether an address leads to something in a folder, or to that folder itself.
+/// Both may be written in any way that leads there.
+pub fn lies_in(address: &Url, folder: &Url) -> bool {
+    let host =
+        |url: &Url| (url.scheme().to_owned(), url.host_str().map(str::to_owned), url.port_or_known_default());
+    let path = |url: &Url| {
+        let path = written(&format!("{}/", url.path()));
+        match url.scheme() {
+            // Shares do not tell large letters from small ones.
+            "smb" => percent_decode_str(&path).decode_utf8_lossy().to_lowercase(),
+            _ => path,
+        }
+    };
+    host(address) == host(folder) && path(address).starts_with(&path(folder))
+}
+
+/// An address of a folder on a file server, and the login in it, if any.
+pub(crate) fn server_address(scheme: &str, address: &str) -> Result<(Url, Option<Login>)> {
+    let (mut url, login) = split_login(parse(scheme, address)?);
+    if !url.path().ends_with('/') {
+        url.set_path(&format!("{}/", url.path()));
+    }
     Ok((url, login))
 }
 
@@ -218,6 +252,20 @@ mod tests {
     }
 
     #[test]
+    fn writes_the_address_of_a_film_one_way() {
+        let read = |address: &str| crate::parse_address(address).unwrap().to_string();
+        let film = "smb://nas/films/%E5%BD%B1%E7%89%87/a%20%231.mkv";
+        assert_eq!(read("smb://nas/films/影片/a #1.mkv"), film);
+        assert_eq!(read(r"\\NAS\films\影片\a #1.mkv"), film);
+        assert_eq!(read("CIFS://nas:445//films/影片/a%20%231.mkv"), film);
+        assert_eq!(read(film), film);
+        assert_eq!(read("smb://me@nas/films/a.mkv"), "smb://me@nas/films/a.mkv");
+        assert_eq!(read("nfs://nas:2049/films/%B5%E7.mkv"), "nfs://nas/films/%B5%E7.mkv");
+        assert_eq!(read("nfs://nas:2050/films/"), "nfs://nas:2050/films/");
+        assert_eq!(read("webdav://nas/films/a b.mkv?x#y"), "http://nas/films/a%20b.mkv?x#y");
+    }
+
+    #[test]
     fn tells_what_an_address_speaks() {
         assert_eq!(scheme_of(r"\\nas\films").as_deref(), Some("smb"));
         assert_eq!(scheme_of(" CIFS://nas/").as_deref(), Some("smb"));
@@ -232,13 +280,5 @@ mod tests {
         assert_eq!(names(&path).unwrap(), ["films", name]);
         assert!(names("/films/%2e%2e/x").is_err());
         assert!(names("/films/a%2Fb").is_err());
-    }
-
-    #[test]
-    fn leaves_out_what_systems_leave() {
-        for name in [".DS_Store", "@eaDir", "#recycle", "$Recycle.Bin", "System Volume Information"] {
-            assert!(is_litter(name), "{name}");
-        }
-        assert!(!is_litter("films"));
     }
 }

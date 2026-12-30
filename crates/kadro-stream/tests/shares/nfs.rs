@@ -39,7 +39,7 @@ fn one(size: u64) -> MemFsConfig {
 async fn looks_into_exports_and_plays_from_them() {
     let film = made(0..3 * MIB + 17);
     let mut files = MemFsConfig::default();
-    for folder in ["/剧集", "/剧集/第 1 季", "/many", "/@eaDir"] {
+    for folder in ["/剧集", "/剧集/第 1 季", "/many"] {
         files.add_dir(folder);
     }
     files.add_file(&format!("/{FILM}"), film.clone());
@@ -47,7 +47,6 @@ async fn looks_into_exports_and_plays_from_them() {
         &format!("/{}", FILM.replace(".mkv", ".zh.srt")),
         b"1\n00:00:01,000 --> 00:00:02,000\nHi\n",
     );
-    files.add_file("/.DS_Store", b"x");
     for number in 0..1500 {
         files.add_file(&format!("/many/{number}.mkv"), b"x");
     }

@@ -1,4 +1,4 @@
-//! The WebDAV servers the user added.
+//! The servers the user added.
 
 use rusqlite::{Row, params};
 
@@ -67,10 +67,18 @@ impl Library {
         Ok(())
     }
 
-    /// Removes a server, and with it what was played from there.
-    pub fn delete_source(&self, id: i64) -> Result<()> {
-        self.db().execute("DELETE FROM source WHERE id = ?1", [id])?;
-        Ok(())
+    /// Removes a server, and with it what was played from there. Gives the
+    /// pictures nobody needs any more.
+    pub fn delete_source(&self, id: i64) -> Result<Vec<String>> {
+        let mut db = self.db();
+        let change = db.transaction()?;
+        let stills = change
+            .prepare("SELECT still FROM media WHERE source = ?1 AND still IS NOT NULL")?
+            .query_map([id], |row| row.get(0))?
+            .collect::<Result<_>>()?;
+        change.execute("DELETE FROM source WHERE id = ?1", [id])?;
+        change.commit()?;
+        Ok(stills)
     }
 }
 
@@ -95,10 +103,12 @@ mod tests {
         assert_eq!(library.sources().unwrap()[0].name, "NAS");
         assert_eq!(library.source(source.id + 1).unwrap(), None);
 
-        let place = Place::Dav { source: source.id, path: "/a.mkv".into() };
+        let place = Place::Server { source: source.id, path: "/a.mkv".into() };
         let media = library.media_at(&place, &Details::default()).unwrap();
         library.save_position(media.id, 50.0, 100.0).unwrap();
-        library.delete_source(source.id).unwrap();
+        library.save_still(media.id, "/data/1.jpg").unwrap();
+        assert_eq!(library.stills().unwrap(), ["/data/1.jpg"]);
+        assert_eq!(library.delete_source(source.id).unwrap(), ["/data/1.jpg"]);
         assert!(library.sources().unwrap().is_empty());
         assert!(library.history("", 9).unwrap().is_empty(), "it cannot be played any more");
     }

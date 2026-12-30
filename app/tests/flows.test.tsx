@@ -136,6 +136,22 @@ describe("a playlist", () => {
     expect(titles(app)).toContain(order[0]!);
   });
 
+  test("opens when it is made, and takes what is dropped there", async () => {
+    const app = await start();
+    await app.press("role:button[New playlist…] >> nth=0");
+    await app.type("label:Name", "Evenings");
+    await app.submit("label:Name");
+    await app.waitFor("Add files…");
+    await app.dropFiles("id:playlist", [film("Lighthouse")]);
+    await app.waitUntil(() => titles(app).length === 4);
+    expect(titles(app)).toEqual(EPISODES);
+    expect(app.shows("id:player")).toBe(false);
+    await app.dropFiles("id:playlist", [film("Harbour (2019).mp4")]);
+    await app.waitFor("Harbour (2019)");
+    await app.dropFiles("id:playlist", [film("Lighthouse/notes.txt")]);
+    await app.waitFor("There is no video to play in there");
+  });
+
   test("loses a film, its name, and is gone after a question", async () => {
     const app = await filled();
     await choose(app, "Lighthouse E02", "Remove from playlist");
@@ -173,7 +189,7 @@ describe("an address", () => {
     const app = await start();
     await app.keyboard.press("mod+u");
     await app.type("label:Address", "ftp:/films");
-    await app.waitFor("This address is not complete. It starts with https:// or http://.");
+    await app.waitFor("This address is not complete. It starts with https://, http://, smb:// or nfs://.");
     await app.submit("label:Address");
     expect(app.shows("id:player")).toBe(false);
   });

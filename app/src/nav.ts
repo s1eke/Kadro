@@ -1,6 +1,6 @@
 // Where the user is. Two stacks: the shell with the player on top of it, and
 // the pages inside the shell.
-import type { Place } from "kadro-native";
+import type { Crumb, Place } from "kadro-native";
 import { computed, effect, inputModality, platform, untracked, type ViewRef, windowSize } from "nsh";
 import { createNavStack } from "nsh/base";
 
@@ -11,7 +11,8 @@ export type Route =
   | { name: "files" }
   /** Android: every video on the device. */
   | { name: "device" }
-  | { name: "folder"; place: Place; title: string }
+  /** `way`: the folders down to it, itself included, where they are known before it is listed. */
+  | { name: "folder"; place: Place; title: string; way?: Crumb[] }
   | { name: "playlists" }
   | { name: "playlist"; id: number }
   | { name: "settings" }
@@ -63,6 +64,25 @@ export const atStart = () => nav.routes().length === 1 && nav.routes()[0]!.name 
 
 /** The page that is seen. */
 const seen = (): object => (root.routes().length > 1 ? root : nav).routes().at(-1)!;
+
+let inStack: () => number = () => 0;
+
+/** Makes a page that knows its place in the stack. */
+export function pageAt<T>(index: () => number, make: () => T): T {
+  const before = inStack;
+  inStack = index;
+  try {
+    return make();
+  } finally {
+    inStack = before;
+  }
+}
+
+/** For a page: whether another one lies over it. */
+export function useCovered() {
+  const mine = inStack;
+  return () => mine() < nav.routes().length - 1;
+}
 
 let last: ViewRef | undefined;
 let settled: object | undefined;

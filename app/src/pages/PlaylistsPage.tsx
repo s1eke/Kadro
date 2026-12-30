@@ -57,7 +57,7 @@ function Roll(props: { list: Playlist; index: number; film: Film; onPress: () =>
   const places = [0, 1, 2];
   const stillAt = (at: number) => {
     const media = props.list.first[at];
-    return media && stillOf(media.place, media);
+    return media && stillOf({ place: media.place, media });
   };
   let card: ViewRef | undefined;
   props.film.lay(() => card, () => props.index);

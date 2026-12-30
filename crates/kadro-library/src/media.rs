@@ -11,15 +11,15 @@ pub enum Place {
     File(String),
     /// An address on the network.
     Url(String),
-    /// A file on a WebDAV server the user added.
-    Dav { source: i64, path: String },
+    /// A file on a server the user added.
+    Server { source: i64, path: String },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     File,
     Url,
-    Dav,
+    Server,
 }
 
 impl Kind {
@@ -27,7 +27,8 @@ impl Kind {
         match self {
             Kind::File => "file",
             Kind::Url => "url",
-            Kind::Dav => "dav",
+            // The word is from when WebDAV was all that servers spoke.
+            Kind::Server => "dav",
         }
     }
 }
@@ -37,20 +38,20 @@ impl Place {
         match self {
             Place::File(_) => Kind::File,
             Place::Url(_) => Kind::Url,
-            Place::Dav { .. } => Kind::Dav,
+            Place::Server { .. } => Kind::Server,
         }
     }
 
     pub fn source(&self) -> Option<i64> {
         match self {
-            Place::Dav { source, .. } => Some(*source),
+            Place::Server { source, .. } => Some(*source),
             _ => None,
         }
     }
 
     pub fn path(&self) -> &str {
         match self {
-            Place::File(path) | Place::Url(path) | Place::Dav { path, .. } => path,
+            Place::File(path) | Place::Url(path) | Place::Server { path, .. } => path,
         }
     }
 }
@@ -120,7 +121,7 @@ const COLUMNS: &str = "media.id, media.kind, media.source, media.path, media.tit
 fn read(row: &Row) -> Result<Media> {
     let path: String = row.get(3)?;
     let place = match (row.get_ref(1)?.as_str()?, row.get(2)?) {
-        ("dav", Some(source)) => Place::Dav { source, path },
+        ("dav", Some(source)) => Place::Server { source, path },
         ("url", _) => Place::Url(path),
         _ => Place::File(path),
     };
@@ -242,6 +243,13 @@ impl Library {
             .flatten();
         db.execute("UPDATE media SET still = ?2 WHERE id = ?1", params![id, still])?;
         Ok(old.filter(|old: &String| old != still))
+    }
+
+    /// The pictures that are kept of videos.
+    pub fn stills(&self) -> Result<Vec<String>> {
+        let db = self.db();
+        let mut statement = db.prepare("SELECT still FROM media WHERE still IS NOT NULL")?;
+        statement.query_map([], |row| row.get(0))?.collect()
     }
 
     pub fn save_choices(&self, id: i64, choices: &Choices) -> Result<()> {
@@ -400,7 +408,7 @@ mod tests {
                 .unwrap()
         };
         let at = |source| {
-            let place = Place::Dav { source, path: "/a.mkv".into() };
+            let place = Place::Server { source, path: "/a.mkv".into() };
             let details = Details { title: Some("第一集".into()) };
             library.media_at(&place, &details).unwrap()
         };

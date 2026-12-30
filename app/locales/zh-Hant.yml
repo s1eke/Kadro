@@ -7,7 +7,7 @@ action:
   cancel: 取消
   close: 關閉
   copy: 拷貝
-  copyAddress: 拷貝網址
+  copyAddress: 拷貝位址
   create: 新增
   delete: 刪除
   more: 更多
@@ -33,7 +33,7 @@ state:
   wait: 請稍候…
 
 nav:
-  cloud: 雲端
+  cloud: 網路
   device: 本機
   deviceVideos: 本機影片
   files: 檔案
@@ -88,8 +88,10 @@ folder:
   empty: 這裡沒有影片
   emptyNote: 只列出影片和資料夾，其他檔案不顯示。
   keep: 固定到側邊欄
+  keepInFiles: 固定到「檔案」
   notFound: "這裡沒有「%{search}」"
   remove: 從側邊欄移除
+  removeFromFiles: 從「檔案」移除
   search: 篩選
   storage: 內部儲存空間
   videos: 影片
@@ -106,8 +108,8 @@ column:
   length: 長度
 
 open:
-  address: 開啟網址
-  addressNote: 影片的直接連結。看過的部分會存下來，往回拖動不必重新等待。
+  address: 開啟網路位址
+  addressNote: "影片的直接連結，或是分享的資料夾，例如 smb://nas/films。看過的部分會存下來，往回拖動不必重新等待。"
   choose: 選擇檔案…
   drop: 放開就播放
   file: 開啟檔案
@@ -127,15 +129,20 @@ server:
   anyCertificateNote: 只對這台伺服器有效。家裡的 NAS 常常需要。
   connect: 連線
   edit: 修改伺服器
-  note: 支援 WebDAV 的雲端硬碟或 NAS。
+  noFolder: 伺服器上沒有這個資料夾。請檢查位址裡的名稱。
   notRemembered: 這台裝置沒有鑰匙圈，密碼只在這次執行期間有效。
+  note: NAS、分享了資料夾的電腦，或是支援 WebDAV 的雲端硬碟。
+  numbers: 使用者和群組的編號（選填）
+  numbersNote: NFS 沒有密碼，只認編號。檔案讀不了時，請填它們在伺服器上的擁有者的編號。
+  protocol: 通訊協定
   remove: 移除伺服器
   removeAsk: "要移除「%{name}」嗎？"
-  removeNote: 伺服器上的檔案不受影響，存在這裡的密碼會刪除。
-  tryHttp: "用 https 連不上。如果它只支援 http，請在網址前加上 http://。"
+  removeNote: 伺服器上的檔案不受影響。這裡存的密碼，還有觀看記錄和播放清單裡它的影片，會一起刪除。
+  tryHttp: "用 https 連不上。如果它只支援 http，請在位址前加上 http://。"
+  whole: 只寫伺服器的名稱或 IP，就能看到它分享的所有資料夾。
 
 field:
-  address: 網址
+  address: 位址
   clear: 清除
   hide: 隱藏密碼
   kept: 沿用原來的密碼
@@ -146,9 +153,12 @@ field:
   user: 使用者名稱
 
 playlist:
+  addAddress: 新增網路位址
+  addFiles: 加入檔案
   addTo: 加入播放清單
   added: "已加入 %{name}"
   count: "%{count} 部"
+  drop: "放開就加入 %{name}"
   one: "1 部"
   nothing: 空的
   deleteAsk: "要刪除「%{name}」嗎？"
@@ -172,31 +182,35 @@ label:
   both: "%{title}，%{note}"
 
 error:
-  address: "這個網址不完整。要以 https:// 或 http:// 開頭。"
+  address: "這個位址不完整。要以 https://、http://、smb:// 或 nfs:// 開頭。"
   busy: 伺服器忙不過來。過一會兒再試。
   capture: 這一格畫面沒能儲存。
   certificate: 伺服器的憑證不受信任。如果是自己的伺服器，請在它的設定裡開啟「信任自簽憑證」。
   changed: 伺服器上的檔案變了。請重新開啟。
   closed: 播放已經結束。請重新開啟。
   denied: 沒有讀取影片的權限。請在系統設定裡允許 Kadro 存取影片。
+  dialect: 對方沒有可用的 SMB 2、SMB 3 或 NFS 3。較舊的裝置，要先在它的設定裡開啟 SMB 2。
   empty: 這裡什麼也沒有。
+  export: 這個資料夾沒有分享給這台裝置。請檢查它的名稱；在伺服器的 NFS 設定裡允許這台裝置，也允許來自非特權連接埠的連線。
   extension: Microsoft Store 裡有解碼它的擴充功能。安裝後再試一次。
   file: 打不開這個檔案。它可能被移走了，或者不允許讀取。
   forbidden: 這個帳號沒有權限開啟它。
   notFound: 那裡沒有這個檔案。它可能改了名稱，或者被刪除了。
   notMedia: 這個網址給的是網頁，不是影片。需要影片的直接連結。
+  numbers: "這裡要填編號，例如 1000:100。"
   other: 出了點問題。請再試一次。
   passwordNeeded: 需要密碼。
   loginNeeded: 開啟它需要使用者名稱和密碼。
   pictures: 沒能取出畫面。
-  protocol: 看不懂伺服器的回應。請確認網址指向的是 WebDAV。
+  protocol: 看不懂伺服器的回應。請檢查位址和通訊協定。
   server: 伺服器出錯了。過一會兒再試。
   storage: 無法寫入磁碟。看看空間是不是滿了。
   timeout: 伺服器沒有回應。請檢查網路，或者過一會兒再試。
   unauthorized: 使用者名稱或密碼不對。
   unavailable: 這個系統上不能這樣做。
+  unlisted: "伺服器沒有列出它分享的資料夾。請把資料夾寫進位址，例如 smb://nas/films。"
   unplayable: 系統的解碼器放不了這部影片。
-  unreachable: 連不上伺服器。請檢查網址和網路。
+  unreachable: 連不上伺服器。請檢查位址和網路。
   plugins: 裝上 GStreamer 的 libav 外掛就能播放。
   undecoded: "這台裝置解不了 %{format}。"
   unreadable: 沒有讀取它的權限。
@@ -205,15 +219,20 @@ settings:
   about: 關於
   aboutNote: 世界語裡的「畫格」
   appearance: 主題
-  cache: 看過的部分存在本機
+  cache: 網路影片的快取
   cacheBudget: 最多佔用
   cacheClear: 清除
   cacheCleared: 已清除
-  cacheUsed: "已用 %{used}"
-  cloud: 雲端
+  cacheFolder: 快取的位置
+  cacheNote: "已用 %{used}。看過的部分再看時不必重新下載。"
+  clearAll: 清除所有快取
+  cloud: 網路
   connections: 同時連線數
   connectionsNote: 多幾個比較不會卡頓。有的雲端硬碟只允許一兩個。
+  covers: 影片封面
+  coversNote: "已用 %{used}。清除後，用到時會重新產生。"
   dark: 深色
+  dataFolder: 片庫的位置
   gestures: 手勢
   hardware: 硬體解碼
   hardwareNote: 用顯示卡解碼影片，更省電。畫面不對的時候可以關掉。
@@ -223,6 +242,8 @@ settings:
   keepSpeedNote: 關閉後，每部都從 1× 開始。
   keys: 快速鍵
   language: 語言
+  left: 停下時的畫面
+  leftNote: "已用 %{used}。繼續觀看和觀看記錄會用到，清除記錄時一起刪除。"
   license: 自由軟體，以 Apache-2.0 授權發布。
   notices: 開源軟體授權
   light: 淺色
@@ -232,8 +253,11 @@ settings:
   resume: 從上次的位置繼續
   resumeNote: 關閉後，每次都從頭播放。
   sample: 字幕看起來是這樣的
+  serverCovers: 顯示伺服器上影片的封面
+  serverCoversNote: 第一次看到時，每部要從伺服器取幾 MB 資料，之後用存在本機的。在計量付費的網路上不取。
   skip: 快轉和倒轉的秒數
   skipNote: ← → 鍵和播放鍵兩旁的按鈕。
+  storage: 儲存空間
   subtitles: 字幕
   subtitlesNote: 找影片旁邊名稱相同的字幕檔，沒有就用影片內附的。
   subtitlesOn: 自動載入字幕

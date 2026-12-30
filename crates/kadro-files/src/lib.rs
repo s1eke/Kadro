@@ -47,15 +47,39 @@ pub fn in_order(a: (&str, bool), b: (&str, bool)) -> Ordering {
     b.1.cmp(&a.1).then_with(|| compare(a.0, b.0))
 }
 
-/// What is in a folder, hidden files left out.
+/// Whether a name is one of those that systems and servers give to what they
+/// keep for themselves: hidden files, bins, pictures of other files.
+pub fn is_litter(name: &str) -> bool {
+    const KNOWN: &[&str] =
+        &["@eaDir", "#recycle", "#snapshot", "$RECYCLE.BIN", "System Volume Information", "lost+found"];
+    name.starts_with('.') || KNOWN.iter().any(|known| known.eq_ignore_ascii_case(name))
+}
+
+/// Windows marks what it does not show.
+fn is_hidden(entry: &fs::DirEntry) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const HIDDEN: u32 = 0x2;
+        entry.metadata().is_ok_and(|data| data.file_attributes() & HIDDEN != 0)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = entry;
+        false
+    }
+}
+
+/// What is in a folder, but for what is not meant to be seen.
 pub fn browse(folder: &Path) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(folder)? {
+        let entry = entry.ok().filter(|entry| !is_hidden(entry));
         // One that went away meanwhile, or has a name that is no text.
-        let Some(entry) = entry.ok().and_then(|entry| read(&entry.path())) else {
+        let Some(entry) = entry.and_then(|entry| read(&entry.path())) else {
             continue;
         };
-        if !entry.name.starts_with('.') {
+        if !is_litter(&entry.name) {
             entries.push(entry);
         }
     }
@@ -178,7 +202,16 @@ mod tests {
 
     #[test]
     fn lists_a_folder() {
-        let files = ["ep10.mkv", "ep2.mkv", "ep2.srt", ".hidden.mkv", "Season 2/a.mkv", "b/c"];
+        let files = [
+            "ep10.mkv",
+            "ep2.mkv",
+            "ep2.srt",
+            ".hidden.mkv",
+            "Season 2/a.mkv",
+            "b/c",
+            "$RECYCLE.BIN/old.mkv",
+            "@eaDir/ep2.mkv/thumb.jpg",
+        ];
         let folder = folder(&files);
         let entries = browse(folder.path()).unwrap();
         assert_eq!(names(&entries), ["b", "Season 2", "ep2.mkv", "ep2.srt", "ep10.mkv"]);

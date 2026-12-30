@@ -81,17 +81,35 @@ pub struct Config {
     /// How long to go on trying while nothing at all gets through. As long as
     /// a player has something to play, it goes on longer.
     pub patience: Duration,
+    /// Whether what comes is kept on the disk, for the next time.
+    pub kept: bool,
 }
+
+const MIB: u64 = 1024 * 1024;
 
 impl Default for Config {
     fn default() -> Self {
-        const MIB: u64 = 1024 * 1024;
         Config {
             connections: 4,
             memory: 96 * MIB,
             ahead: Duration::from_secs(90),
             ahead_bytes: 16 * MIB..256 * MIB,
             patience: Duration::from_secs(60),
+            kept: true,
+        }
+    }
+}
+
+impl Config {
+    /// For a picture out of a file that nobody plays: it leaves nothing behind,
+    /// and does not wait for long.
+    pub fn for_a_look() -> Self {
+        Config {
+            connections: 2,
+            memory: 24 * MIB,
+            patience: Duration::from_secs(10),
+            kept: false,
+            ..Config::default()
         }
     }
 }

@@ -1,4 +1,4 @@
-import { computed, type JSX, keyboardFrame, safeArea, Scroll, signal, Text, View, windowSize } from "nsh";
+import { computed, type JSX, keyboardFrame, linkedSignal, safeArea, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Dialog as Base } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Button, type ButtonKind } from "./button";
@@ -8,13 +8,21 @@ import { SURFACE } from "./menu";
 const room = computed(() => {
   const { top, bottom } = safeArea();
   const keyboard = keyboardFrame().height;
-  const height = windowSize().height - top - Math.max(bottom, keyboard);
+  const whole = windowSize().height;
+  const height = whole - top - Math.max(bottom, keyboard);
   // A phone on its side with its keyboard out: enough for the title and one field.
   const low = height < 240;
   const edge = low ? 2 : 12;
+  const maxHeight = height - 2 * edge;
   return {
     low,
-    style: { maxHeight: height - 2 * edge, marginBottom: keyboard > 0 ? keyboard + edge : ("auto" as const) },
+    /** Of one that is `now` high, and was `first` when it came up in the middle. What changes in it moves its lower edge
+     * alone, or what the pointer is on would jump away. */
+    style(first: number, now: number) {
+      if (keyboard > 0) return { maxHeight, marginBottom: keyboard + edge };
+      const lowest = whole - bottom - edge - now;
+      return first > 0 ? { maxHeight, marginTop: Math.max(top + edge, Math.min((whole - first) / 2, lowest)) } : { maxHeight };
+    },
   };
 });
 
@@ -36,6 +44,7 @@ export function Dialog(props: {
   children?: JSX.Element;
 }) {
   const low = () => room().low;
+  const heights = linkedSignal(() => (props.open, { first: 0, now: 0 }));
   const buttons = () => (
     <>
       <Button size={low() ? "sm" : undefined} text={t("action.cancel")} onPress={() => props.onClose()} />
@@ -57,34 +66,43 @@ export function Dialog(props: {
       accessibilityDescription={props.message}
       backdropClass="bg-scrim"
       class={`m-auto w-[440px] max-w-[92%] shrink rounded-panel ${SURFACE}`}
-      style={room().style}
+      style={room().style(heights().first, heights().now)}
       android={{ statusBarTranslucent: true }}
       onOpenChange={(event) => {
         if (!event.open) props.onClose();
       }}
     >
-      <View class={`flex-row items-center gap-2 ${low() ? "pl-5 pr-2 pt-1" : "px-5 pt-5"}`}>
-        <View class="min-w-0 flex-1 gap-1">
-          <Text class={`text-heading font-semibold text-foreground ${low() ? "line-clamp-1" : ""}`}>{props.title}</Text>
-          <If when={!low() && props.message}>
-            {(message) => <Text class="text-body text-muted-foreground">{message()}</Text>}
-          </If>
+      <View
+        class="min-h-0 shrink"
+        onLayout={({ bounds }) => {
+          // With the lines above and below.
+          const now = bounds.size.height + 2;
+          heights.update(({ first }) => ({ first: first || now, now }));
+        }}
+      >
+        <View class={`flex-row items-center gap-2 ${low() ? "pl-5 pr-2 pt-1" : "px-5 pt-5"}`}>
+          <View class="min-w-0 flex-1 gap-1">
+            <Text class={`text-heading font-semibold text-foreground ${low() ? "line-clamp-1" : ""}`}>{props.title}</Text>
+            <If when={!low() && props.message}>
+              {(message) => <Text class="text-body text-muted-foreground">{message()}</Text>}
+            </If>
+          </View>
+          <If when={low()}>{buttons()}</If>
         </View>
-        <If when={low()}>{buttons()}</If>
+        <If when={props.children}>
+          <Scroll
+            class="min-h-0 shrink"
+            contentClass={`px-5 ${low() ? "gap-2 pb-1.5" : "gap-4 pt-4"}`}
+            // With the keyboard up, the first tap on a switch turns it.
+            keyboardShouldPersistTaps="handled"
+          >
+            {props.children}
+          </Scroll>
+        </If>
+        <If when={!low()}>
+          <View class="flex-row justify-end gap-2 p-5">{buttons()}</View>
+        </If>
       </View>
-      <If when={props.children}>
-        <Scroll
-          class="min-h-0 shrink"
-          contentClass={`px-5 ${low() ? "gap-2 pb-1.5" : "gap-4 pt-4"}`}
-          // With the keyboard up, the first tap on a switch turns it.
-          keyboardShouldPersistTaps="handled"
-        >
-          {props.children}
-        </Scroll>
-      </If>
-      <If when={!low()}>
-        <View class="flex-row justify-end gap-2 p-5">{buttons()}</View>
-      </If>
     </Base>
   );
 }

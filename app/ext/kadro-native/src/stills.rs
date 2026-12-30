@@ -1,10 +1,11 @@
-//! Pictures out of videos, and where they are kept.
+//! Pictures out of videos, and where those are kept that go with a video.
+//! Covers for lists have a [place](crate::covers) of their own.
 
 use std::{
+    collections::HashSet,
     fs,
-    hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use crate::values::Failure;
@@ -73,6 +74,9 @@ pub const WIDTH: u32 = 640;
 /// The width of a picture over the seek bar.
 const PREVIEW_WIDTH: u32 = 400;
 
+/// A picture as old as that is not one that is about to be remembered.
+const AN_HOUR: Duration = Duration::from_secs(3600);
+
 /// Below this many bytes for each 1000 pixels a JPEG shows next to nothing.
 const EMPTY: usize = 40;
 
@@ -111,8 +115,6 @@ fn pixels(jpeg: &[u8]) -> Option<usize> {
 pub struct Pictures {
     /// Where videos were left. They cannot be made again without the video.
     left: Option<PathBuf>,
-    /// Of files in folders.
-    files: Option<PathBuf>,
     /// Of videos that are open, as long as they are.
     open: Option<PathBuf>,
 }
@@ -133,7 +135,7 @@ impl Pictures {
             // Of the last run, if it ended early.
             let _ = fs::remove_dir_all(cache.join("open"));
         }
-        Pictures { left: made(data, "stills"), files: made(cache, "stills"), open: made(cache, "open") }
+        Pictures { left: made(data, "stills"), open: made(cache, "open") }
     }
 
     /// Keeps the picture of where a video was left.
@@ -156,24 +158,25 @@ impl Pictures {
         }
     }
 
-    /// The picture of a file in a folder, taken the first time.
-    pub fn of_file(&self, path: &str) -> Option<String> {
-        let data = fs::metadata(path).ok()?;
-        let mut hasher = DefaultHasher::new();
-        (path, data.len(), data.modified().ok()).hash(&mut hasher);
-        let name = format!("{:016x}", hasher.finish());
-        let picture = self.files.as_ref()?.join(name).with_extension("jpg");
-        if picture.is_file() {
-            return Some(picture.to_str()?.to_owned());
-        }
-        let uri = address_of(Path::new(path)).ok()?;
-        // One that cannot be decoded is tried again when Kadro starts anew: the
-        // decoder may have been busy, or missing.
-        match Stills::open(&uri, Some(WIDTH)).and_then(|stills| stills.telling()) {
-            Ok(taken) => write(picture, &taken),
-            Err(error) => {
-                log::debug!("no picture of {path}: {error}");
-                None
+    /// How much room those of where videos were left take, in bytes.
+    pub fn used(&self) -> u64 {
+        self.all_left().map(|(_, data)| data.len()).sum()
+    }
+
+    fn all_left(&self) -> impl Iterator<Item = (PathBuf, fs::Metadata)> {
+        let files = self.left.as_ref().and_then(|left| fs::read_dir(left).ok());
+        files.into_iter().flatten().flatten().filter_map(|file| Some((file.path(), file.metadata().ok()?)))
+    }
+
+    /// Deletes pictures of where videos were left that are not among `known`: of
+    /// one that ended in between, for one.
+    pub fn tidy(&self, known: &HashSet<String>) {
+        let old = |data: &fs::Metadata| {
+            data.modified().is_ok_and(|time| time.elapsed().is_ok_and(|since| since > AN_HOUR))
+        };
+        for (path, data) in self.all_left() {
+            if old(&data) && path.to_str().is_some_and(|path| !known.contains(path)) {
+                let _ = fs::remove_file(path);
             }
         }
     }
@@ -253,6 +256,21 @@ mod tests {
             true => assert_eq!(Path::new(&address), film),
             false => assert_eq!(url::Url::parse(&address).unwrap().to_file_path(), Ok(film)),
         }
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn pictures_that_nobody_knows_are_deleted() {
+        let folder = std::env::temp_dir().join(format!("kadro-left-{}", std::process::id()));
+        let pictures = Pictures::new(Some(&folder), None);
+        let [known, gone, new] = [1, 2, 3].map(|media| pictures.keep_left(media, b"jpeg").unwrap());
+        for path in [&known, &gone] {
+            let file = fs::File::options().append(true).open(path).unwrap();
+            file.set_modified(SystemTime::now() - 2 * AN_HOUR).unwrap();
+        }
+        assert_eq!(pictures.used(), 12);
+        pictures.tidy(&HashSet::from([known.clone()]));
+        assert_eq!([&known, &gone, &new].map(|path| Path::new(path).exists()), [true, false, true]);
         fs::remove_dir_all(&folder).unwrap();
     }
 

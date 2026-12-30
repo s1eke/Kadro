@@ -1,15 +1,15 @@
 // What can be done with a video in a list: the same wherever it is listed.
-import { type Known, Library } from "kadro-native";
+import { type Known, Library, System } from "kadro-native";
 import { Clipboard, platform } from "nsh";
-import { revealPath } from "nsh/desktop";
 import { t } from "nsh/i18n";
+import { open } from "../nav";
 import { type Item, playAmong, playerShown, playNext } from "../player/queue";
 import type { FrameProps } from "../ui/film";
 import type { Entry } from "../ui/menu";
 import { say } from "../ui/toast";
 import { askName } from "./asks";
 import { clock, span, timecode } from "./format";
-import { isLocal, keyOf, lengthOf, markOf, playlists, seenOf, stillOf } from "./library";
+import { addressOf, isLocal, keyOf, lengthOf, markOf, playlists, seenOf, stillOf } from "./library";
 import { codeOf, explain } from "./words";
 
 export const known = ({ place, title, guessed }: Item): Known => ({ place, title: guessed ? undefined : title });
@@ -25,6 +25,9 @@ export async function attempt<T>(work: () => Promise<T>): Promise<T | undefined>
   }
 }
 
+/** Shows a file in the system's file manager, or what is in a folder. */
+export const reveal = (path: string) => void attempt(() => System.reveal(path));
+
 /** Makes a playlist, of `items` if there are any. */
 export async function newPlaylist(items: readonly Item[] = []): Promise<number | undefined> {
   const name = await askName({ title: t("playlist.new"), action: t("action.create"), value: "" });
@@ -37,6 +40,12 @@ export async function newPlaylist(items: readonly Item[] = []): Promise<number |
     }
     return id;
   });
+}
+
+/** Makes an empty playlist and goes to it: filling it comes next. */
+export async function startPlaylist() {
+  const id = await newPlaylist();
+  if (id !== undefined) open({ name: "playlist", id });
 }
 
 /** The menu that puts `items` into a playlist. */
@@ -59,6 +68,7 @@ export function addTo(items: () => readonly Item[]): Entry[] {
 /** What a video's context menu offers. `more` goes before what takes it away. */
 export function entriesOf(item: Item, more: Entry[] = []): Entry[] {
   const { place, media } = item;
+  const address = addressOf(place);
   const begun = !!media && media.position > 0;
   return [
     { label: begun ? t("action.resume") : t("action.play"), icon: "play", run: () => void playAmong(item) },
@@ -67,12 +77,12 @@ export function entriesOf(item: Item, more: Entry[] = []): Entry[] {
     { label: t("playlist.addTo"), icon: "list-plus", more: () => addTo(() => [item]) },
     "-",
     place.kind === "file" &&
-      platform.desktop && { label: t("action.reveal"), icon: "folder-open", run: () => revealPath(place.path) },
-    place.kind === "url" && !isLocal(place) && {
+      platform.desktop && { label: t("action.reveal"), icon: "folder-open", run: () => reveal(place.path) },
+    !!address && {
       label: t("action.copyAddress"),
       icon: "copy",
       run: () => {
-        void Clipboard.writeText(place.path);
+        void Clipboard.writeText(address);
         say(t("state.copied"), { icon: "check" });
       },
     },
@@ -96,7 +106,7 @@ export function noteOf(item: Item): string | undefined {
 
 /** A video as a frame of film. */
 export function frameOf(item: Item): FrameProps {
-  const still = stillOf(item.place, item.media);
+  const still = stillOf(item);
   const length = lengthOf(item);
   return {
     still,

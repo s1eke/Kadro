@@ -7,6 +7,7 @@
 //! It is for tests only: it reads any file under the folder it is given. It
 //! writes none: one that is deleted is there again the next time.
 
+pub mod nfs;
 mod secure;
 
 use std::{

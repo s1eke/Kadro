@@ -1,17 +1,25 @@
 //! What the modules share: the library, the streams, and what is playing.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, RwLock},
+    time::Duration,
 };
 
 use kadro_library::{Library, NewSource, Source, secret};
-use kadro_stream::{Access, Dav, Http, Streams, parse_address};
+use kadro_stream::{Access, Drive, Http, Streams, drive::lies_in, parse_address};
+use nsh_core::prelude::blocking;
 use tokio::{runtime::Runtime, sync::Semaphore};
 use url::Url;
 
-use crate::{player::Open, stills::Pictures, values::Failure};
+use crate::{
+    covers::Covers,
+    player::Open,
+    stills::Pictures,
+    system::joined,
+    values::{Failure, Place, PlaceKind},
+};
 
 /// How much of what was played from the network is kept on the disk, until
 /// the user chooses.
@@ -24,12 +32,20 @@ pub struct Core {
     pub http: Http,
     pub streams: Streams,
     pub pictures: Pictures,
+    pub covers: Covers,
     /// What is open for playing, by number.
     pub open: Mutex<HashMap<u32, Arc<Open>>>,
+    /// The streams that are open for covers.
+    pub lent: Mutex<HashSet<u32>>,
     /// Decoding pictures for lists: a few at a time.
     pub decoding: Arc<Semaphore>,
     /// Passwords asked for since the start, by server.
     passwords: Mutex<HashMap<i64, String>>,
+    /// The servers that were asked for something, as they were added, with
+    /// their connections.
+    drives: Mutex<HashMap<i64, (Source, Drive)>>,
+    /// Those that nobody added, by how the addresses begin that led to them.
+    strays: Mutex<HashMap<String, Drive>>,
     data: Option<PathBuf>,
     /// Kadro's own: streams go on whatever the interface does. It lives as
     /// long as the process.
@@ -93,12 +109,24 @@ pub fn start(data: Option<PathBuf>, cache: Option<PathBuf>) -> Result<Arc<Core>,
         http: Http::new()?,
         streams: runtime.block_on(streams)?,
         pictures: Pictures::new(data.as_deref(), cache.as_deref()),
+        covers: Covers::new(cache.as_deref()),
         open: Mutex::default(),
+        lent: Mutex::default(),
         decoding: Arc::new(Semaphore::new(2)),
         passwords: Mutex::default(),
+        drives: Mutex::default(),
+        strays: Mutex::default(),
         data,
         runtime,
     });
+    if made.data.is_some() && !made.forgetful {
+        let core = made.clone();
+        runtime.spawn(async move {
+            // The start has more pressing things to do.
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            tokio::task::spawn_blocking(move || core.tidy());
+        });
+    }
     *core = Some(made.clone());
     Ok(made)
 }
@@ -106,6 +134,43 @@ pub fn start(data: Option<PathBuf>, cache: Option<PathBuf>) -> Result<Arc<Core>,
 fn open_library(folder: &Path) -> Result<Library, Failure> {
     std::fs::create_dir_all(folder)?;
     Ok(Library::open(&folder.join("library.db"))?)
+}
+
+/// Something on a server with folders, one the user added or one that an address
+/// led to.
+pub struct Spot {
+    pub drive: Drive,
+    /// Where it is there.
+    pub path: String,
+    server: Server,
+}
+
+enum Server {
+    Added(i64),
+    /// What the address begins with, a login included.
+    Stray(String),
+}
+
+impl Spot {
+    /// Something else on the same server.
+    pub fn place(&self, path: &str) -> Place {
+        match &self.server {
+            Server::Added(source) => Place::server(*source, path),
+            Server::Stray(beginning) => Place::address(format!("{beginning}{path}")),
+        }
+    }
+}
+
+/// Whether an address is one of a server with folders, which can be asked what
+/// lies beside it.
+pub fn is_share(address: &str) -> bool {
+    address.starts_with("smb://") || address.starts_with("nfs://")
+}
+
+/// [`Core::spot`], off the interface's thread.
+pub async fn spot(place: &Place) -> Result<Option<Spot>, Failure> {
+    let (core, place) = (core()?, place.clone());
+    joined(blocking(move || core.spot(&place)).await)
 }
 
 /// The name a server's password is kept under.
@@ -119,21 +184,30 @@ impl Core {
         self.data.as_deref()
     }
 
-    /// Keeps a server's password. `false` when the system has no place for
-    /// it, and it is known only until the app quits. It may wait for the
-    /// user: not for the interface's thread.
-    pub fn save_password(&self, source: i64, password: &str) -> bool {
-        let mut passwords = self.passwords.lock().unwrap();
-        passwords.insert(source, password.to_owned());
-        drop(passwords);
+    /// Deletes pictures the library knows nothing of any more.
+    fn tidy(&self) {
+        match self.library.stills() {
+            Ok(known) => self.pictures.tidy(&known.into_iter().collect()),
+            Err(error) => log::warn!("the pictures were not looked through: {error}"),
+        }
+    }
+
+    /// Keeps the password of the server with the number `id`, which was
+    /// `before` until now. `false` when the system has no place for it, and it
+    /// is known only until the app quits. It may wait for the user: not for
+    /// the interface's thread.
+    pub fn save_password(&self, id: i64, before: Option<&Source>, password: &str) -> bool {
+        self.passwords.lock().unwrap().insert(id, password.to_owned());
+        self.drives.lock().unwrap().remove(&id);
         if self.forgetful {
             // The server goes with the app, and its number is another's in
             // the library that did not open.
             return true;
         }
         let saved = match password {
-            "" => secret::delete(&password_name(source)),
-            _ => secret::save(&password_name(source), password),
+            "" if !before.is_some_and(has_password) => return true,
+            "" => secret::delete(&password_name(id)),
+            _ => secret::save(&password_name(id), password),
         };
         if let Err(error) = &saved {
             log::warn!("the password is not kept: {error}");
@@ -141,79 +215,147 @@ impl Core {
         saved.is_ok()
     }
 
-    pub fn forget_password(&self, source: i64) {
-        self.passwords.lock().unwrap().remove(&source);
-        if self.forgetful {
+    pub fn forget_password(&self, source: &Source) {
+        self.passwords.lock().unwrap().remove(&source.id);
+        self.drives.lock().unwrap().remove(&source.id);
+        if self.forgetful || !has_password(source) {
             return;
         }
-        if let Err(error) = secret::delete(&password_name(source)) {
+        if let Err(error) = secret::delete(&password_name(source.id)) {
             log::warn!("the password was not deleted: {error}");
         }
     }
 
-    /// The server the user added as `id`, ready to be asked. It may wait for
-    /// the password store: not for the interface's thread.
-    pub fn dav(&self, id: i64) -> Result<Dav, Failure> {
-        let source = self.library.source(id)?;
-        let source = source.ok_or_else(|| Failure::new("notFound", "the server was removed"))?;
-        let known = self.passwords.lock().unwrap().get(&id).cloned();
-        let password = match known {
-            Some(password) => password,
-            None if source.user.is_empty() || self.forgetful => String::new(),
-            None => {
-                let password = match secret::load(&password_name(id)) {
-                    Ok(password) => password.unwrap_or_default(),
-                    // Without it the server refuses, and the app asks for it.
-                    Err(error) => {
-                        log::warn!("the password was not read: {error}");
-                        return self.dav_with(&source, "");
-                    }
-                };
-                self.passwords.lock().unwrap().insert(id, password.clone());
-                password
-            }
-        };
-        self.dav_with(&source, &password)
+    /// The password of a server. `None` when the system does not give it:
+    /// the server refuses then, and the app asks for it.
+    fn password_of(&self, source: &Source) -> Option<String> {
+        if let Some(password) = self.passwords.lock().unwrap().get(&source.id) {
+            return Some(password.clone());
+        }
+        if self.forgetful || !has_password(source) {
+            return Some(String::new());
+        }
+        let password = secret::load(&password_name(source.id));
+        let password = password.inspect_err(|error| log::warn!("the password was not read: {error}"));
+        let password = password.ok()?.unwrap_or_default();
+        self.passwords.lock().unwrap().insert(source.id, password.clone());
+        Some(password)
     }
 
-    /// What opens `address`: the login of the server it lies on, if the user
-    /// added that one. It may wait for the password store: not for the
-    /// interface's thread.
-    pub fn access_to(&self, address: &Url) -> Result<Access, Failure> {
+    /// The server the user added as `id`, ready to be asked. It may wait for
+    /// the password store: not for the interface's thread.
+    pub fn drive(&self, id: i64) -> Result<Drive, Failure> {
+        let source = self.library.source(id)?;
+        let source = source.ok_or_else(|| Failure::new("notFound", "the server was removed"))?;
+        if let Some((known, drive)) = self.drives.lock().unwrap().get(&id)
+            && *known == source
+        {
+            return Ok(drive.clone());
+        }
+        let password = self.password_of(&source);
+        let access = access(&source.user, password.as_deref().unwrap_or_default(), source.any_certificate);
+        let drive = Drive::new(self.http.clone(), &source.address, access)?;
+        if password.is_some() {
+            self.drives.lock().unwrap().insert(id, (source, drive.clone()));
+        }
+        Ok(drive)
+    }
+
+    /// The server with the number `id` was asked as `drive` before it was kept: it
+    /// goes on with those connections.
+    pub fn keep_drive(&self, id: i64, drive: Drive) -> Result<(), Failure> {
+        if let Some(source) = self.library.source(id)? {
+            self.drives.lock().unwrap().insert(id, (source, drive));
+        }
+        Ok(())
+    }
+
+    /// Where something is on a server with folders. `None` for what is not on
+    /// one: a file here, or an address of a web server, which lists nothing.
+    /// It may wait for the password store: not for the interface's thread.
+    pub fn spot(&self, place: &Place) -> Result<Option<Spot>, Failure> {
+        let (drive, path, server) = match (place.kind, place.source) {
+            (PlaceKind::File, _) => return Ok(None),
+            (PlaceKind::Server, None) => return Err(Failure::new("address", "a place on no server")),
+            (PlaceKind::Server, Some(source)) => {
+                (self.drive(source)?, place.path.clone(), Server::Added(source))
+            }
+            (PlaceKind::Url, _) => {
+                let mut address = parse_address(&place.path)?;
+                if !matches!(address.scheme(), "smb" | "nfs") {
+                    return Ok(None);
+                }
+                let added = self.source_at(&address)?.filter(|_| address.username().is_empty());
+                let path = address.path().to_owned();
+                address.set_path("");
+                let beginning = address.to_string();
+                let drive = match added {
+                    Some(source) => self.drive(source.id)?,
+                    None => self.stray(&beginning)?,
+                };
+                (drive, path, Server::Stray(beginning))
+            }
+        };
+        Ok(Some(Spot { drive, path, server }))
+    }
+
+    fn stray(&self, beginning: &str) -> Result<Drive, Failure> {
+        let mut strays = self.strays.lock().unwrap();
+        if let Some(drive) = strays.get(beginning) {
+            return Ok(drive.clone());
+        }
+        let drive = Drive::new(self.http.clone(), beginning, Access::default())?;
+        // Their connections stay open: not of all there ever were.
+        if strays.len() >= 8 {
+            strays.clear();
+        }
+        strays.insert(beginning.to_owned(), drive.clone());
+        Ok(drive)
+    }
+
+    /// The server on which `address` lies, if the user added that one.
+    fn source_at(&self, address: &Url) -> Result<Option<Source>, Failure> {
         let sources = self.library.sources()?.into_iter();
         let on = sources.filter(|source| lies_on(address, &source.address));
         // Of one server within another, the inner.
-        match on.max_by_key(|source| source.address.len()) {
-            Some(source) => Ok(self.dav(source.id)?.access().clone()),
-            None => Ok(Access::default()),
-        }
+        Ok(on.max_by_key(|source| source.address.len()))
+    }
+
+    /// What opens an address of a web server: the login of the server it lies
+    /// on, if the user added that one. It may wait for the password store: not
+    /// for the interface's thread.
+    pub fn access_to(&self, address: &Url) -> Result<Access, Failure> {
+        Ok(self.source_at(address)?.map_or_else(Access::default, |source| {
+            let password = self.password_of(&source).unwrap_or_default();
+            access(&source.user, &password, source.any_certificate)
+        }))
     }
 
     /// The server `new` with the password of the one added as `id`, which
     /// stays with the host it was given for.
-    pub fn dav_like(&self, id: i64, new: &NewSource) -> Result<Dav, Failure> {
-        // Asks the password store, if nobody did yet.
-        let old = self.dav(id)?;
-        let password = self.passwords.lock().unwrap().get(&id).cloned();
-        let password = password.unwrap_or_default();
+    pub fn drive_like(&self, id: i64, new: &NewSource) -> Result<Drive, Failure> {
+        let old = self.library.source(id)?;
+        let old = old.ok_or_else(|| Failure::new("notFound", "the server was removed"))?;
+        let password = self.password_of(&old).unwrap_or_default();
         let access = access(&new.user, &password, new.any_certificate);
-        let dav = Dav::new(self.http.clone(), &new.address, access)?;
-        if !password.is_empty() && old.address().host_str() != dav.address().host_str() {
+        let drive = Drive::new(self.http.clone(), &new.address, access)?;
+        let same = parse_address(&old.address)?.host_str() == drive.address().host_str();
+        if !password.is_empty() && !same {
             return Err(Failure::new("passwordNeeded", "another host"));
         }
-        Ok(dav)
+        Ok(drive)
     }
+}
 
-    fn dav_with(&self, source: &Source, password: &str) -> Result<Dav, Failure> {
-        let access = access(&source.user, password, source.any_certificate);
-        Ok(Dav::new(self.http.clone(), &source.address, access)?)
-    }
+/// Whether the system may have a password for a server. Where it cannot,
+/// it is not asked: it may have to ask the user first.
+fn has_password(source: &Source) -> bool {
+    !source.user.is_empty() && !source.address.starts_with("nfs:")
 }
 
 /// A login goes to the server it is for, and to what lies below its address.
 fn lies_on(address: &Url, server: &str) -> bool {
-    parse_address(server)
-        .is_ok_and(|server| address.origin() == server.origin() && address.path().starts_with(server.path()))
+    parse_address(server).is_ok_and(|server| lies_in(address, &server))
 }
 
 pub fn access(user: &str, password: &str, any_certificate: bool) -> Access {
@@ -242,5 +384,17 @@ mod tests {
         assert!(!on("https://nas.local:5006/dav/a.mkv", "https://nas.local/dav/"));
         assert!(!on("https://nas.local.example.com/dav/a.mkv", "https://nas.local/dav/"));
         assert!(!on("https://nas.local@example.com/dav/a.mkv", "https://nas.local/dav/"));
+        // However it is written.
+        assert!(on(
+            "https://nas.local/d%61v/My%20Films%20(1)/a.mkv",
+            "https://nas.local/dav/My Films %281%29/"
+        ));
+        assert!(on("https://nas.local/dav//films", "https://nas.local/dav/films/"));
+        assert!(on("smb://NAS/Films/Season 1/a.mkv", "smb://nas/films/season%201/"));
+        assert!(on("smb://nas/ÄRA/a.mkv", "smb://nas/%C3%A4ra/"));
+        assert!(on("nfs://nas/volume1/a.mkv", "nfs://nas/"));
+        assert!(!on("nfs://nas/volume1/a.mkv", "nfs://nas/Volume1/"));
+        assert!(!on("smb://nas/films/a.mkv", "nfs://nas/films/"));
+        assert!(!on("smb://nas:4450/films/a.mkv", "smb://nas/films/"));
     }
 }

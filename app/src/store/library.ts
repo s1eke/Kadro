@@ -3,10 +3,9 @@
 import {
   Browser,
   type Changes,
-  type Entry,
-  type Known,
   Library,
   type Media,
+  type Picture,
   type Place,
   Player,
   type Source,
@@ -15,9 +14,11 @@ import {
   System,
   type UsualFolder,
 } from "kadro-native";
-import { computed, platform, resource, signal, type Signal, untracked } from "nsh";
-import { readAddress } from "./address";
+import { computed, effect, network, platform, resource, signal, type Signal, untracked } from "nsh";
+import { root } from "../nav";
+import { isShare, readAddress, tidyPath } from "./address";
 import { restore, settings } from "./settings";
+import { codeOf } from "./words";
 
 export const started = signal<Started | null>(null);
 /** Kadro could not start: why. */
@@ -56,6 +57,9 @@ const sourcesKey = when(() => changes().sources);
 export const unfinished = resource(historyKey, () => Library.unfinished(24));
 export const playlists = resource(playlistsKey, () => Library.playlists(), { initialValue: [] });
 export const servers = resource(sourcesKey, () => Sources.list(), { initialValue: [] });
+
+/** Has them here for what cannot wait for the first page to show them. */
+export const loadServers = async () => servers.mutate(await Sources.list());
 
 const usual = resource(when(() => Number(allFiles())), () => Browser.usualFolders(), {
   initialValue: [] as UsualFolder[],
@@ -99,12 +103,53 @@ export const arrivals = resource(
 export const samePlace = (a: Place, b: Place) =>
   a.kind === b.kind && a.path === b.path && (a.source ?? null) === (b.source ?? null);
 
+/** An address to compare with others: without a login, and for shares, which do not tell large letters from small
+ * ones, in small ones. */
+function comparable(address: string): string | null {
+  const url = readAddress(address);
+  const at = url && `${url.protocol}//${url.host}${tidyPath(url.pathname)}`;
+  return at && url.protocol === "smb:" ? at.toLowerCase() : at;
+}
+
+/** The longest first: of one server within another, the inner. */
+const roots = computed(() =>
+  servers()
+    .map((server) => ({ server, address: comparable(server.address) ?? "?" }))
+    .sort((a, b) => b.address.length - a.address.length),
+);
+
 /** The server a video is on, if the user added it: what opens the server opens the video. */
 export function serverOf(place: Place): Source | undefined {
-  if (place.kind === "dav") return servers().find((server) => server.id === place.source);
-  const url = place.kind === "url" ? readAddress(place.path) : null;
-  const on = servers().filter((server) => url && (url.origin + url.pathname).startsWith(server.address));
-  return on.sort((a, b) => b.address.length - a.address.length)[0];
+  if (place.kind === "server") return servers().find((server) => server.id === place.source);
+  const address = place.kind === "url" ? comparable(place.path) : null;
+  return address ? roots().find((root) => `${address}/`.startsWith(root.address))?.server : undefined;
+}
+
+/** Where a server begins. */
+export const topOf = (server: Source): Place => ({ kind: "server", source: server.id, path: "/" });
+
+/** The path a server's address ends with. */
+const pathOf = (server: Source | undefined) => tidyPath(URL.parse(server?.address ?? "")?.pathname ?? "/");
+
+/** Whether this is a server itself, and no folder on it. */
+export const isTop = (place: Place) =>
+  place.kind === "server" && (place.path === "/" || place.path === pathOf(serverOf(place)));
+
+/** What an address leads to. On a server the user added that is the same as in its folders: one film, one place. */
+export function placeAt(address: string): Place {
+  const place: Place = { kind: "url", path: address };
+  const [url, server] = [readAddress(address), serverOf(place)];
+  // A key or a login in it may be what opens it.
+  if (!url || !server || url.search || url.username) return place;
+  const top = pathOf(server);
+  return { kind: "server", source: server.id, path: top + tidyPath(url.pathname).slice(top.length) };
+}
+
+/** The address of a video that is not on this device. */
+export function addressOf(place: Place): string | null {
+  if (place.kind === "url") return isLocal(place) ? null : place.path;
+  const url = URL.parse(serverOf(place)?.address ?? "");
+  return url && `${url.protocol}//${url.host}${place.path}`;
 }
 
 /** On this device: a file, or what another app on it hands over (Android). */
@@ -112,82 +157,155 @@ export const isLocal = (place: Place) => place.kind === "file" || place.path.sta
 
 export const keyOf = (place: Place) => `${place.kind}:${place.source ?? ""}:${place.path}`;
 
-/** Whether pictures can be taken out of the videos of this device. */
-const pictures = () => started()?.stills ?? false;
+/** A video in a list, with what the list knows of its file. */
+interface Listed {
+  place: Place;
+  media?: Media | null;
+  duration?: number | null;
+  size?: number | null;
+  modified?: number | null;
+}
 
-const taken = new Map<string, { place: Place; still: Signal<string | null | undefined> }>();
-const asked: Place[] = [];
-let taking = 0;
+interface Cover {
+  of: Listed;
+  /** Its path. `undefined` while it is looked for, `null` when there is none. */
+  still: Signal<string | null | undefined>;
+}
+
+const covers = new Map<string, Cover>();
+/** Those to look for, the last one first: that is the one in view. */
+const asked: Cover[] = [];
+/** Those that were not taken because of a film that plays, or because the user does not want it. */
+const later = new Set<Cover>();
+let looking = 0;
 /** Those taken a second time. */
 const retaken = new Set<string>();
 
-function takeNext() {
-  while (taking < 2) {
-    // The last one asked for is the one in view.
-    const place = asked.pop();
-    if (!place) return;
-    taking++;
-    Player.still(place)
-      .catch(() => null)
-      .then((path) => {
-        taken.get(keyOf(place))?.still.set(path);
-        taking--;
-        takeNext();
-      });
+/** It has a folder, and a cover may be taken out of it: not of what is on the web, where an address may be good for
+ * one player only. */
+const hasCover = (place: Place) => place.kind !== "url" || isShare(place.path);
+
+/** Whether the line to the servers is free for covers. A film that plays has it for itself, and where the user pays for
+ * it, a cover is not worth it. */
+const free = () => {
+  const { expensive, constrained } = network();
+  return settings.serverCovers() && root.routes().length < 2 && !expensive && !constrained;
+};
+
+const pictureOf = ({ place, size, modified }: Listed, take: boolean) =>
+  Player.still(place, size ?? null, modified ?? null, take);
+
+async function look(cover: Cover) {
+  const { place } = cover.of;
+  let take = place.kind === "file" || untracked(free);
+  let found: Picture | null = null;
+  try {
+    found = await pictureOf(cover.of, take);
+  } catch (error) {
+    // A film was opened meanwhile.
+    if (codeOf(error) === "closed") take = false;
+  }
+  if (!found && !take) later.add(cover);
+  if (found?.length) tellLength(place, found.length);
+  cover.still.set(found?.path ?? null);
+}
+
+function lookForNext() {
+  while (looking < 2) {
+    const cover = asked.pop();
+    if (!cover) return;
+    looking++;
+    void look(cover).finally(() => {
+      looking--;
+      lookForNext();
+    });
   }
 }
 
+/** Takes the covers that had to wait as soon as they may be taken. */
+export function useCovers() {
+  effect(() => {
+    if (!free()) return;
+    queueMicrotask(() => {
+      for (const cover of later) {
+        cover.still.set(undefined);
+        asked.push(cover);
+      }
+      later.clear();
+      lookForNext();
+    });
+  });
+}
+
 /**
- * The picture of a video in a list: where it was left, else one taken out of
- * the file now. `undefined` while that goes on, `null` when there is none.
+ * The picture of a video in a list: where it was left, else its cover, which is taken out of it now if need be.
+ * `undefined` while that goes on, `null` when there is none.
  */
-export function stillOf(place: Place, media: Media | null | undefined): string | null | undefined {
-  if (media?.still) return media.still;
-  if (place.kind !== "file" || !pictures()) return null;
-  const before = taken.get(keyOf(place));
+export function stillOf(item: Listed): string | null | undefined {
+  if (item.media?.still) return item.media.still;
+  if (!started()?.stills || !hasCover(item.place)) return null;
+  const key = keyOf(item.place);
+  const before = covers.get(key);
   if (before) return before.still();
-  const still = signal<string | null | undefined>(undefined);
-  taken.set(keyOf(place), { place, still });
-  asked.push(place);
+  const cover: Cover = { of: item, still: signal<string | null | undefined>(undefined) };
+  covers.set(key, cover);
+  asked.push(cover);
   // Whoever scrolls through a thousand files wants the last screenful.
   const passed = asked.length > 80 ? asked.shift() : undefined;
-  if (passed) taken.delete(keyOf(passed));
-  queueMicrotask(takeNext);
-  return still();
+  if (passed) covers.delete(keyOf(passed.of.place));
+  queueMicrotask(lookForNext);
+  return cover.still();
 }
 
 /** A picture cannot be shown. It may be gone: a phone short of room empties what its apps can make again. */
 export function retake(path: string) {
-  const lost = [...taken.values()].find(({ still }) => untracked(still) === path);
+  const lost = [...covers.values()].find(({ still }) => untracked(still) === path);
   if (!lost) return;
   // One that is there, and no good, is not taken again and again.
   const again = !retaken.has(path);
   retaken.add(path);
   lost.still.set(again ? undefined : null);
   if (!again) return;
-  asked.push(lost.place);
-  takeNext();
+  asked.push(lost);
+  lookForNext();
+}
+
+/** The covers were deleted. Those in view are taken again, others when they come into view. */
+export function forgetCovers() {
+  const gone = [...covers.values()];
+  covers.clear();
+  asked.length = 0;
+  later.clear();
+  for (const { still } of gone) still.set(undefined);
 }
 
 const lengths = new Map<string, Signal<number | null>>();
 
 /**
- * How long a video in a list plays: what the library knows, else what its
- * file says. `null` until that is read, and for what says nothing.
+ * How long a video in a list plays: what the library knows, else what its file says, or what was learned with its
+ * cover. `null` until that is read, and for what says nothing.
  */
-export function lengthOf(item: { place: Place; duration?: number | null }): number | null {
+export function lengthOf(item: Listed): number | null {
   if (item.duration) return item.duration;
-  if (item.place.kind !== "file") return null;
-  const key = keyOf(item.place);
-  let length = lengths.get(key);
-  if (!length) {
-    const found = (length = signal<number | null>(null));
-    lengths.set(key, found);
-    void Browser.length(item.place)
-      .then((seconds) => found.set(seconds))
-      .catch(() => {});
-  }
-  return length();
+  return hasCover(item.place) ? lengthAt(item)() : null;
+}
+
+function lengthAt(item: Listed): Signal<number | null> {
+  const { place } = item;
+  const known = lengths.get(keyOf(place));
+  if (known) return known;
+  const length = signal<number | null>(null);
+  lengths.set(keyOf(place), length);
+  const found =
+    place.kind === "file" ? Browser.length(place) : pictureOf(item, false).then((picture) => picture?.length ?? null);
+  void found.then((seconds) => seconds && length.set(seconds)).catch(() => {});
+  return length;
+}
+
+function tellLength(place: Place, seconds: number) {
+  const known = lengths.get(keyOf(place));
+  if (known) known.set(seconds);
+  else lengths.set(keyOf(place), signal<number | null>(seconds));
 }
 
 /** How much of it was seen, 0 to 1. `null` before it was played. */
@@ -216,6 +334,3 @@ export function markOf(title: string): string {
   }
   return ([...title.trim()][0] ?? "K").toUpperCase();
 }
-
-export const known = (entry: Entry | Media): Known =>
-  "folder" in entry ? { place: entry.place, title: entry.media?.title } : { place: entry.place, title: entry.title };

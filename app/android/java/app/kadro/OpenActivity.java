@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -21,6 +22,9 @@ public final class OpenActivity extends Activity {
     /** More than anyone shares at once. */
     private static final int MOST = 500;
 
+    /** What Kadro plays from by itself. */
+    private static final List<String> NETWORK = Arrays.asList("http", "https", "smb", "nfs");
+
     private static final List<String> TAKEN = new ArrayList<>();
 
     /** Created by the system, from the manifest. */
@@ -29,7 +33,7 @@ public final class OpenActivity extends Activity {
     /**
      * The addresses that came since the last call.
      *
-     * @return {@code content:}, {@code http:} and {@code https:} addresses
+     * @return {@code content:} addresses, and those of {@link #NETWORK}
      */
     public static String[] take() {
         synchronized (TAKEN) {
@@ -69,7 +73,7 @@ public final class OpenActivity extends Activity {
             String scheme = uri.getScheme();
             String owner = String.valueOf(uri.getAuthority());
             boolean file = ContentResolver.SCHEME_CONTENT.equals(scheme) && !owner.startsWith(getPackageName());
-            if (file || "http".equals(scheme) || "https".equals(scheme)) found.add(uri);
+            if (file || NETWORK.contains(scheme)) found.add(uri);
         }
         return found;
     }

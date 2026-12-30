@@ -4,9 +4,10 @@ import { t } from "nsh/i18n";
 import { layout } from "../nav";
 import { fromMedia, play } from "../player/queue";
 import { attempt, entriesOf, noteOf } from "../store/actions";
+import { addressAsk } from "../store/asks";
 import { clock } from "../store/format";
 import { changes, keyOf, lengthOf, markOf, playlists, seenOf, stillOf } from "../store/library";
-import { listEntries, sumOf } from "../store/playlists";
+import { addFiles, listEntries, sumOf } from "../store/playlists";
 import { Button, Trigger } from "../ui/button";
 import { Icon } from "../ui/icon";
 import { type Entry, Menu } from "../ui/menu";
@@ -74,7 +75,24 @@ export function PlaylistPage(props: { id: number }) {
             items.loading() ? (
               <Waiting />
             ) : (
-              <Empty mark="1" title={t("playlist.empty")} note={t("playlist.emptyNote")} />
+              <Empty mark="1" title={t("playlist.empty")} note={t("playlist.emptyNote")}>
+                <If when={list()}>
+                  {(list) => (
+                    <>
+                      <Button
+                        icon="file-plus"
+                        text={t("menu.asks", { label: t("playlist.addFiles") })}
+                        onPress={() => void addFiles(list())}
+                      />
+                      <Button
+                        icon="link"
+                        text={t("menu.asks", { label: t("playlist.addAddress") })}
+                        onPress={() => addressAsk.set({ list: list() })}
+                      />
+                    </>
+                  )}
+                </If>
+              </Empty>
             )
           }
         >
@@ -148,7 +166,7 @@ function ItemRow(props: {
           <>
             <Text class="w-6 text-right font-mono text-code text-muted-foreground">{props.index + 1}</Text>
             <Thumb
-              still={stillOf(media().place, media())}
+              still={stillOf({ place: media().place, media: media() })}
               mark={markOf(media().title)}
               seen={seenOf(media())}
               shared={keyOf(media().place)}

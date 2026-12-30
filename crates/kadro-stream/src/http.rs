@@ -16,6 +16,7 @@ use crate::{
     Error, Result,
     auth::Login,
     client::{Answer, Client},
+    drive,
     source::{FileInfo, Opened, RemoteFile},
 };
 
@@ -133,9 +134,13 @@ impl Http {
 }
 
 /// The address in `text`. `webdav:`, `dav:` and their secure kin are HTTP under
-/// other names, which file managers use.
+/// other names, which file managers use. Those of file servers, `smb:` and
+/// `nfs:`, are always written the same way in what it gives.
 pub fn parse_address(text: &str) -> Result<Url> {
     let text = text.trim();
+    if let Some(scheme) = drive::scheme_of(text).filter(|scheme| matches!(scheme.as_str(), "smb" | "nfs")) {
+        return drive::parse(&scheme, text);
+    }
     let plain = text.split_once("://").and_then(|(scheme, rest)| {
         let scheme = match scheme.to_ascii_lowercase().as_str() {
             "webdav" | "dav" => "http",

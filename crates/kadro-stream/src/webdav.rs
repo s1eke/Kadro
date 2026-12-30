@@ -12,7 +12,12 @@ use quick_xml::{
 use reqwest::{Method, header};
 use url::Url;
 
-use crate::{Access, Entry, Error, Http, HttpFile, Result, http::split_login, parse_address};
+use crate::{
+    Access, Entry, Error, Http, HttpFile, Result,
+    drive::{rewritten, written},
+    http::split_login,
+    parse_address,
+};
 
 /// What to ask about each file.
 const PROPERTIES: &str = r#"<?xml version="1.0" encoding="utf-8"?>
@@ -44,9 +49,7 @@ impl Dav {
         if let Some(login) = login {
             access.login = Some(Arc::new(login));
         }
-        if !root.path().ends_with('/') {
-            root.set_path(&format!("{}/", root.path()));
-        }
+        root.set_path(&written(&format!("{}/", root.path())));
         root.set_query(None);
         root.set_fragment(None);
         Ok(Dav { http, root, access })
@@ -55,11 +58,6 @@ impl Dav {
     /// The address without a login, to show and to keep.
     pub fn address(&self) -> &Url {
         &self.root
-    }
-
-    /// What opens it.
-    pub fn access(&self) -> &Access {
-        &self.access
     }
 
     /// What is in the folder at `path`, as the server orders it.
@@ -111,7 +109,7 @@ impl Dav {
             return Err(Error::Address(format!("the path {path:?}")));
         }
         let mut url = self.root.clone();
-        url.set_path(path);
+        url.set_path(&written(path));
         Ok(url)
     }
 }
@@ -223,7 +221,7 @@ fn children(entries: Vec<Entry>, asked: &str) -> Vec<Entry> {
             continue;
         };
         entry.name = decoded(name);
-        entry.path = format!("{asked}/{name}");
+        entry.path = format!("{asked}/{}", rewritten(name));
         if entry.folder {
             entry.path.push('/');
             entry.size = None;
@@ -286,7 +284,25 @@ mod tests {
 <response><href>http://10.0.0.2:5005/video/</href><propstat><prop><resourcetype><collection/></resourcetype></prop></propstat></response>
 <response><href>http://10.0.0.2:5005/video/a&amp;b&#39;s.mp4</href><propstat><prop><resourcetype/><getcontentlength>5</getcontentlength></prop></propstat></response>
 </multistatus>"#;
-        assert_eq!(names(xml, "/video/"), [("a&b's.mp4".into(), "/video/a&b's.mp4".into(), false, Some(5))]);
+        assert_eq!(
+            names(xml, "/video/"),
+            [("a&b's.mp4".into(), "/video/a%26b's.mp4".into(), false, Some(5))]
+        );
+    }
+
+    #[test]
+    fn writes_the_path_of_a_film_one_way() {
+        let listed = |href: &str| {
+            let xml = format!(
+                r#"<multistatus xmlns="DAV:"><response><href>/v/</href></response><response><href>{href}</href></response></multistatus>"#
+            );
+            names(&xml, "/v/").remove(0).1
+        };
+        let path = "/v/100%25%20%5Bx%5D%20(1).mkv";
+        assert_eq!(listed("/v/100%25%20%5bx%5d%20%281%29.mkv"), path);
+        assert_eq!(listed("/v/100% [x] (1).mkv"), path);
+        // The name is not UTF-8, and stays what it is.
+        assert_eq!(listed("/v/%b5%E7.mkv"), "/v/%B5%E7.mkv");
     }
 
     #[test]
@@ -319,6 +335,7 @@ mod tests {
         assert_eq!(root(" http://nas:5005 ").unwrap(), "http://nas:5005/");
         assert_eq!(root("davs://nas/x").unwrap(), "https://nas/x/");
         assert_eq!(root("dav://nas/x/").unwrap(), "http://nas/x/");
+        assert_eq!(root("nas/影片 (1)").unwrap(), "https://nas/%E5%BD%B1%E7%89%87%20(1)/");
         assert_eq!(root("https://me:pw@nas/").unwrap(), "https://nas/");
         assert!(root("ftp://nas/").is_err());
         assert!(root("").is_err());

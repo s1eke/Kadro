@@ -1,5 +1,5 @@
 //! What Kadro remembers, in one SQLite file: the videos it has played and
-//! where each was left, playlists, cloud sources and settings. Passwords are
+//! where each was left, playlists, servers and settings. Passwords are
 //! not in it: they go to the system's own store, see [`secret`].
 //!
 //! Every method opens and ends its own transaction and takes well under a

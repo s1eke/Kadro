@@ -196,7 +196,8 @@ impl Streams {
     /// Opens a file for playing.
     pub async fn open(&self, file: impl RemoteFile, name: Option<String>, config: Config) -> Result<Ready> {
         let file: Arc<dyn RemoteFile> = Arc::new(file);
-        let opening = Session::open(file.clone(), self.disk.clone(), config).await?;
+        let disk = self.disk.clone().filter(|_| config.kept);
+        let opening = Session::open(file.clone(), disk, config).await?;
         let info = match &opening {
             Opening::Seekable(session) => session.info().clone(),
             Opening::Sequential(info) => info.clone(),

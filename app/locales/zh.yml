@@ -7,7 +7,7 @@ action:
   cancel: 取消
   close: 关闭
   copy: 复制
-  copyAddress: 复制网址
+  copyAddress: 复制地址
   create: 新建
   delete: 删除
   more: 更多
@@ -33,7 +33,7 @@ state:
   wait: 稍等…
 
 nav:
-  cloud: 云端
+  cloud: 网络
   device: 本机
   deviceVideos: 本机视频
   files: 文件
@@ -88,8 +88,10 @@ folder:
   empty: 这里没有视频
   emptyNote: 只列出视频和文件夹，别的文件不显示。
   keep: 固定到侧栏
+  keepInFiles: 固定到「文件」
   notFound: "这里没有「%{search}」"
   remove: 从侧栏移除
+  removeFromFiles: 从「文件」移除
   search: 筛选
   storage: 内部存储
   videos: 视频
@@ -106,8 +108,8 @@ column:
   length: 时长
 
 open:
-  address: 打开网址
-  addressNote: 视频的直接链接。边看边存，拖动进度条不用重新等。
+  address: 打开网络地址
+  addressNote: "视频的直接链接，或者共享的文件夹，比如 smb://nas/films。边看边存，拖动进度条不用重新等。"
   choose: 选择文件…
   drop: 松开就播放
   file: 打开文件
@@ -127,12 +129,17 @@ server:
   anyCertificateNote: 只对这台服务器有效。家里的 NAS 常常需要。
   connect: 连接
   edit: 修改服务器
-  note: 支持 WebDAV 的网盘或 NAS。
+  noFolder: 服务器上没有这个文件夹。检查地址里的名字。
   notRemembered: 这台设备没有钥匙串，密码只在这次运行中有效。
+  note: NAS、共享了文件夹的电脑，或者支持 WebDAV 的网盘。
+  numbers: 用户和组的编号（可选）
+  numbersNote: NFS 没有密码，只认编号。文件读不了时，填它们在服务器上的主人的编号。
+  protocol: 协议
   remove: 移除服务器
   removeAsk: "移除「%{name}」？"
-  removeNote: 服务器上的文件不受影响，这里存的密码会删除。
+  removeNote: 服务器上的文件不受影响。这里存的密码，还有历史和播放列表里它的影片，会一起删除。
   tryHttp: "用 https 连不上。如果它只支持 http，在地址前加上 http://。"
+  whole: 只写服务器的名字或 IP，就能看到它共享的所有文件夹。
 
 field:
   address: 地址
@@ -146,9 +153,12 @@ field:
   user: 用户名
 
 playlist:
+  addAddress: 添加网络地址
+  addFiles: 添加文件
   addTo: 添加到播放列表
   added: "已添加到 %{name}"
   count: "%{count} 部"
+  drop: "松开就添加到 %{name}"
   one: "1 部"
   nothing: 空的
   deleteAsk: "删除「%{name}」？"
@@ -172,29 +182,33 @@ label:
   both: "%{title}，%{note}"
 
 error:
-  address: "这个地址不完整。要以 https:// 或 http:// 开头。"
+  address: "这个地址不完整。要以 https://、http://、smb:// 或 nfs:// 开头。"
   busy: 服务器忙不过来。过一会儿再试。
   capture: 这一格画面没能保存。
   certificate: 服务器的证书不受信任。如果是自己的服务器，在它的设置里打开「信任自签名证书」。
   changed: 服务器上的文件变了。重新打开试试。
   closed: 播放已经结束。重新打开试试。
   denied: 没有读取视频的权限。在系统设置里允许 Kadro 访问视频。
+  dialect: 对方没有可用的 SMB 2、SMB 3 或 NFS 3。老一些的设备，要先在它的设置里打开 SMB 2。
   empty: 这里什么也没有。
+  export: 这个文件夹没有共享给这台设备。检查它的名字；在服务器的 NFS 设置里允许这台设备，也允许来自非特权端口的连接。
   extension: 微软应用商店里有解码它的扩展。装好后再试一次。
   file: 打不开这个文件。它可能被移走了，或者不允许读取。
   forbidden: 这个账号没有权限打开它。
   notFound: 那里没有这个文件。它可能改了名字，或者被删除了。
   notMedia: 这个地址给出的是网页，不是视频。需要视频的直接链接。
+  numbers: "这里要填编号，比如 1000:100。"
   other: 出了点问题。再试一次。
   passwordNeeded: 需要密码。
   loginNeeded: 打开它需要用户名和密码。
   pictures: 没能取出画面。
-  protocol: 服务器的回答看不懂。确认地址指向的是 WebDAV。
+  protocol: 服务器的回答看不懂。检查地址，和它用的协议。
   server: 服务器出错了。过一会儿再试。
   storage: 写不进磁盘。看看空间是不是满了。
   timeout: 服务器没有回应。检查网络，或者过一会儿再试。
   unauthorized: 用户名或密码不对。
   unavailable: 这个系统上不能这样做。
+  unlisted: "服务器没有列出它共享的文件夹。把文件夹写进地址，比如 smb://nas/films。"
   unplayable: 系统的解码器放不了这个视频。
   unreachable: 连不上服务器。检查地址和网络。
   plugins: 装上 GStreamer 的 libav 插件就能播放。
@@ -205,15 +219,20 @@ settings:
   about: 关于
   aboutNote: 世界语里的「画格」
   appearance: 主题
-  cache: 看过的部分存在本机
+  cache: 网络影片的缓存
   cacheBudget: 最多占用
   cacheClear: 清除
   cacheCleared: 已清除
-  cacheUsed: "已用 %{used}"
-  cloud: 云端
+  cacheFolder: 缓存的位置
+  cacheNote: "已用 %{used}。看过的部分再看时不用重新下载。"
+  clearAll: 清除全部缓存
+  cloud: 网络
   connections: 同时连接数
   connectionsNote: 多几个更不容易卡顿。有的网盘只允许一两个。
+  covers: 影片封面
+  coversNote: "已用 %{used}。清除后，用到时再重新生成。"
   dark: 深色
+  dataFolder: 片库的位置
   gestures: 手势
   hardware: 硬件解码
   hardwareNote: 用显卡解码视频，更省电。画面不对的时候可以关掉。
@@ -223,6 +242,8 @@ settings:
   keepSpeedNote: 关闭后，每部都从 1× 开始。
   keys: 快捷键
   language: 语言
+  left: 停下时的画面
+  leftNote: "已用 %{used}。继续观看和历史里用到它们，清空历史时一起删除。"
   license: 自由软件，以 Apache-2.0 许可发布。
   notices: 开源软件许可
   light: 浅色
@@ -232,8 +253,11 @@ settings:
   resume: 从上次的位置继续
   resumeNote: 关闭后，每次都从头播放。
   sample: 字幕看起来是这样的
+  serverCovers: 显示服务器上影片的封面
+  serverCoversNote: 第一次看到时，每部要从服务器取几 MB 数据，之后用存在本机的。按流量计费的网络上不取。
   skip: 快进快退的秒数
   skipNote: ← → 键和播放键两旁的按钮。
+  storage: 存储
   subtitles: 字幕
   subtitlesNote: 找影片旁边名字相同的字幕文件，没有就用影片自带的。
   subtitlesOn: 自动加载字幕

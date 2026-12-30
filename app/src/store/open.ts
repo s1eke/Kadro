@@ -3,32 +3,35 @@ import { Browser, type Entry } from "kadro-native";
 import { platform } from "nsh";
 import { type ApplicationSecondInstance, FileDialog } from "nsh/desktop";
 import { t } from "nsh/i18n";
-import { open } from "../nav";
-import { fromAddress, fromEntry, play, playAmong } from "../player/queue";
+import { open, root } from "../nav";
+import { fromAddress, fromEntry, type Item, play, playAmong } from "../player/queue";
 import { say } from "../ui/toast";
 import { attempt } from "./actions";
-import { isAddress } from "./address";
-import { allFiles, allowed } from "./library";
-import { change, settings } from "./settings";
+import { isAddress, isShare, nameAt, tidyAddress } from "./address";
+import { serverAsk } from "./asks";
+import { allFiles, allowed, isLocal, isTop, loadServers, placeAt, serverOf } from "./library";
+import { keepFolder } from "./sources";
 
 const EXTENSIONS = [
   "3g2", "3gp", "asf", "avi", "divx", "f4v", "flv", "m2ts", "m2v", "m4v", "mkv", "mov", "mp4", "mpeg",
   "mpg", "mts", "mxf", "ogm", "ogv", "rm", "rmvb", "ts", "vob", "webm", "wmv",
 ];
 
-/** Plays files the user chose. One brings the others of its folder along. */
-export async function openFiles() {
+/** Asks for files, and tells the videos they are. `undefined` when the user thought better of it. */
+export async function chooseFiles(title: string, action: string): Promise<readonly Entry[] | undefined> {
   if (platform.os === "android") {
     const chosen = await attempt(() => Browser.choose());
-    if (chosen && chosen.length > 0) playEntries(chosen);
-    return;
+    return chosen?.length ? chosen : undefined;
   }
-  const paths = await FileDialog.openFiles({
-    title: t("open.file"),
-    buttonLabel: t("action.play"),
-    filters: [{ name: t("open.videos"), extensions: EXTENSIONS }],
-  });
-  await playPaths(paths);
+  const filters = [{ name: t("open.videos"), extensions: EXTENSIONS }];
+  const paths = await FileDialog.openFiles({ title, buttonLabel: action, filters });
+  return paths.length > 0 ? attempt(() => Browser.videos([...paths])) : undefined;
+}
+
+/** Plays files the user chose. One brings the others of its folder along. */
+export async function openFiles() {
+  const chosen = await chooseFiles(t("open.file"), t("action.play"));
+  if (chosen) playEntries(chosen);
 }
 
 /** Android: asks for the leave to look into every folder. */
@@ -41,26 +44,28 @@ export async function lookIntoFolders() {
 /** Shows a folder the user chose, and keeps it among the folders. */
 export async function addFolder() {
   const path = await FileDialog.openFolder({ title: t("open.folder"), buttonLabel: t("action.add") });
-  if (path) keepFolder(path);
-}
-
-export function keepFolder(path: string) {
-  if (settings.hiddenFolders().includes(path)) {
-    change("hiddenFolders", settings.hiddenFolders().filter((hidden) => hidden !== path));
-  } else if (!settings.folders().includes(path)) {
-    change("folders", [...settings.folders(), path]);
-  }
-  openFolder(path);
-}
-
-export function openFolder(path: string) {
-  open({ name: "folder", place: { kind: "file", path }, title: folderName(path) });
+  if (!path) return;
+  const [place, title] = [{ kind: "file" as const, path }, folderName(path)];
+  keepFolder(place, title);
+  open({ name: "folder", place, title });
 }
 
 /** The last part of a path. */
 export const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 
 const isFilm = (path: string) => EXTENSIONS.includes(/\.([^./\\]+)$/.exec(path)?.[1]?.toLowerCase() ?? "");
+
+/** An address of a file server that leads to a folder there. */
+export const isFolder = (address: string) => isShare(address) && !isFilm(address);
+
+/** Plays what is at an address. Of a folder on a server it shows what is in it, once the server is added. */
+export function openAddress(address: string) {
+  if (!isFolder(address)) return void playAmong(fromAddress(address));
+  const place = placeAt(address.endsWith("/") ? address : `${address}/`);
+  if (place.kind !== "server") return serverAsk.set({ address });
+  root.popToRoot();
+  open({ name: "folder", place, title: isTop(place) ? serverOf(place)!.name : nameAt(address) });
+}
 
 /** Plays what is at `paths`, files and folders alike. */
 export async function playPaths(paths: readonly string[]) {
@@ -74,12 +79,13 @@ export async function playPaths(paths: readonly string[]) {
  * Anybody may start the app with anything. On Windows the development host tells its own options too: they stand
  * before a `--`, and in a test there is nothing but them.
  */
-export function playArguments({ args, cwd }: ApplicationSecondInstance) {
+export async function playArguments({ args, cwd }: ApplicationSecondInstance) {
   const end = args.indexOf("--");
   const given = end < 0 && args.includes("--dev-server") ? [] : args.slice(end + 1);
   const named = given.filter((arg) => !arg.startsWith("-"));
-  const addresses = named.filter((arg) => isAddress(arg) && !/^file:/i.test(arg));
-  if (addresses.length > 0) return play(addresses.map(fromAddress));
+  // Windows opens \\nas\films by itself, as the files that they are to it.
+  const addresses = named.filter((arg) => /^[^\\]/.test(arg) && isAddress(tidyAddress(arg)) && !/^file:/i.test(arg));
+  if (addresses.length > 0) return playAddresses(addresses);
   const whole = (path: string) => (/^(?:[/\\]|[a-z]:[/\\])/i.test(path) || !cwd ? path : `${cwd}/${path}`);
   const paths = named.flatMap((arg) => (isAddress(arg) ? pathsOf([arg]) : [whole(arg)]));
   void playPaths(paths.filter((path) => !isFilm(path)));
@@ -88,20 +94,54 @@ export function playArguments({ args, cwd }: ApplicationSecondInstance) {
   if (films.length > 0) void attempt(() => Browser.videos(films));
 }
 
+/** What the user dropped on Kadro, from a file manager or a browser. */
+export interface Dropped {
+  uris: readonly string[];
+  links: readonly string[];
+}
+
+export async function playDropped({ uris, links }: Dropped) {
+  const paths = await filesOf(uris);
+  if (paths.length > 0) return playPaths(paths);
+  if (links.length > 0) await playAddresses(links);
+}
+
+async function playAddresses(given: readonly string[]) {
+  const addresses = given.map(tidyAddress);
+  await attempt(loadServers);
+  const paths = await filesOf(addresses);
+  if (paths.length === addresses.length) return playPaths(paths);
+  if (addresses.length === 1) openAddress(addresses[0]!);
+  else play(addresses.map(fromAddress));
+}
+
+/** The files here that addresses lead to, those on a network drive too that the desktop has open. */
+export async function filesOf(uris: readonly string[]): Promise<string[]> {
+  const files = uris.map((uri) => (uri.startsWith("file:") ? pathsOf([uri])[0] : mounted(uri)));
+  return (await Promise.all(files)).filter((path) => path != null);
+}
+
+/** On Linux the desktop may have a login that Kadro does not know. What is on its own servers Kadro opens itself. */
+async function mounted(address: string): Promise<string | null> {
+  if (platform.os !== "linux" || /^https?:/i.test(address) || serverOf({ kind: "url", path: address })) return null;
+  return Browser.mounted(address).catch(() => null);
+}
+
 /** Android: plays what other apps opened with Kadro. */
 export async function playHandedOver() {
   const found = await attempt(() => Browser.handedOver());
-  if (found && found.length > 0) playEntries(found);
+  if (!found || found.length === 0) return;
+  await attempt(loadServers);
+  const items = found.map((entry) => (isLocal(entry.place) ? fromEntry(entry) : fromAddress(tidyAddress(entry.place.path))));
+  playItems(items);
 }
 
-function playEntries(found: readonly Entry[]) {
-  if (found.length === 0) {
-    say(t("open.none"), { bad: true });
-  } else if (found.length === 1) {
-    void playAmong(fromEntry(found[0]!));
-  } else {
-    play(found.map(fromEntry));
-  }
+const playEntries = (found: readonly Entry[]) => playItems(found.map(fromEntry));
+
+function playItems(items: readonly Item[]) {
+  if (items.length === 0) say(t("open.none"), { bad: true });
+  else if (items.length === 1) void playAmong(items[0]!);
+  else play(items);
 }
 
 /** What `file:` addresses point to. */
@@ -109,7 +149,10 @@ export function pathsOf(uris: readonly string[]): string[] {
   return uris
     .filter((uri) => uri.startsWith("file://"))
     .map((uri) => {
-      const path = decodeURIComponent(new URL(uri).pathname);
+      const { hostname, pathname } = new URL(uri);
+      const path = decodeURIComponent(pathname);
+      // file://nas/films
+      if (hostname) return `\\\\${hostname}${path.replaceAll("/", "\\")}`;
       // file:///C:/Films
       return /^\/[A-Za-z]:/.test(path) ? path.slice(1).replaceAll("/", "\\") : path;
     });

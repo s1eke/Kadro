@@ -7,7 +7,7 @@ import { t } from "nsh/i18n";
 import { open, root, type Route } from "../nav";
 import { type Commands, inPlayer } from "../player/commands";
 import { KEYS } from "../player/keys";
-import { newPlaylist } from "../store/actions";
+import { startPlaylist } from "../store/actions";
 import { addressAsk, serverAsk } from "../store/asks";
 import { addFolder, openFiles } from "../store/open";
 import type { Entry } from "../ui/menu";
@@ -68,11 +68,11 @@ export function useMenuBar() {
         label: t("menu.file"),
         submenu: told([
           { label: asks(t("open.file")), keys: "mod+o", run: () => void openFiles() },
-          { label: asks(t("open.address")), keys: "mod+u", run: () => addressAsk.set(true) },
+          { label: asks(t("open.address")), keys: "mod+u", run: () => addressAsk.set({}) },
           "-",
           { label: asks(t("open.folder")), keys: "mod+shift+o", run: () => void addFolder() },
           { label: asks(t("server.add")), run: () => serverAsk.set({}) },
-          { label: t("playlist.newMenu"), run: () => void newPlaylist() },
+          { label: t("playlist.newMenu"), run: () => void startPlaylist() },
         ]),
       },
       {

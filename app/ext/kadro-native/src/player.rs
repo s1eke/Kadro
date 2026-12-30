@@ -4,7 +4,7 @@
 use std::{
     fmt::Display,
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicU32, Ordering},
@@ -15,7 +15,7 @@ use std::{
 use kadro_library::title_of;
 #[cfg(any(target_os = "linux", windows))]
 use kadro_stream::index::tracks;
-use kadro_stream::{Config, Contents, HttpFile, Playing, Ready, parse_address};
+use kadro_stream::{Config, Contents, HttpFile, Playing, Ready, RemoteFile, parse_address};
 use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
 use tokio::time::timeout;
@@ -26,7 +26,8 @@ use crate::android::{
     films::{self, Wrapped},
 };
 use crate::{
-    core::{Core, core},
+    core::{Core, core, spot},
+    covers::{self, Cover},
     facts::{Facts, Lacks},
     glimpses::Glimpses,
     inside::Readers,
@@ -120,6 +121,21 @@ pub struct Progress {
     /// It is lost for good: the code of why.
     #[prop(nullable)]
     pub failed: Option<String>,
+}
+
+/// A picture of a video for lists.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct Picture {
+    pub path: String,
+    /// How long the video plays, in seconds, if it was found out with it.
+    #[prop(nullable)]
+    pub length: Option<f64>,
+}
+
+impl From<Cover> for Picture {
+    fn from(cover: Cover) -> Self {
+        Picture { path: cover.path, length: cover.length }
+    }
 }
 
 /// Whose player had better pause.
@@ -227,25 +243,10 @@ impl Player {
     pub async fn open(video: Known) -> Result<Opened, JsError> {
         let core = core()?;
         let place = video.place.clone();
-        let found = match place.kind {
-            PlaceKind::File => {
-                let path = PathBuf::from(&place.path);
-                #[cfg(target_os = "android")]
-                crate::android::ask_to_read(&path).await?;
-                let address = blocking(move || stills::address_of(&path)).await;
-                Found::Direct(joined(address)?, true)
-            }
-            PlaceKind::Url => open_address(&core, &place.path).await?,
-            PlaceKind::Dav => {
-                let source = place.source.ok_or_else(|| Failure::new("address", "no server"))?;
-                let dav = {
-                    let core = core.clone();
-                    joined(blocking(move || core.dav(source)).await)?
-                };
-                let file = dav.file(&place.path).map_err(Failure::from)?;
-                Found::Stream(open_stream(&core, file, name_of(&place.path)).await?)
-            }
-        };
+        if place.kind != PlaceKind::File {
+            stop_covers(&core);
+        }
+        let found = find(&core, &place).await?;
         let remote = !matches!(found, Found::Direct(_, true));
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let ready = blocking(move || {
@@ -672,20 +673,127 @@ impl Player {
         Owner::detached().run(|| drop(spawn(end)));
     }
 
-    /// The path of a picture of a file on this device, for lists. `null`
-    /// when there is none.
-    pub async fn still(place: Place) -> Option<String> {
-        if place.kind != PlaceKind::File {
-            return None;
-        }
-        let core = core().ok()?;
-        let turn = core.decoding.clone().acquire_owned().await.ok()?;
-        let taken = blocking(move || {
-            let _turn = turn;
-            core.pictures.of_file(&place.path)
-        });
-        taken.await.ok()?
+    /// A picture of a video on this device or on a server, for lists. `size` and
+    /// `modified` are what the list says of its file, if anything: one that
+    /// changed gets another picture. `null` when there is none, which it does not
+    /// change without `take`. Rejects with `closed` when a video is opened
+    /// meanwhile, which has the line for itself.
+    pub async fn still(
+        place: Place,
+        size: Option<f64>,
+        modified: Option<f64>,
+        take: bool,
+    ) -> Result<Option<Picture>, JsError> {
+        let told = covers::version(size.map(|size| size as u64), modified.map(|time| time as u64));
+        Ok(cover_of(core()?, place, told, take).await?.map(Picture::from))
     }
+}
+
+/// The cover of a film. If there is none and it may `take` one, it does so now. `told`
+/// is the state of its file by the list it is in.
+async fn cover_of(
+    core: Arc<Core>,
+    place: Place,
+    told: Option<u64>,
+    take: bool,
+) -> Result<Option<Cover>, Failure> {
+    let known = {
+        let (core, place) = (core.clone(), place.clone());
+        blocking(move || {
+            let version = match place.kind {
+                PlaceKind::File => {
+                    let file = kadro_files::read(Path::new(&place.path));
+                    let file = file.ok_or_else(|| Failure::new("notFound", "it is gone"))?;
+                    covers::version(file.size, file.modified)
+                }
+                _ => told,
+            };
+            Ok((core.covers.find(&place, version), version))
+        })
+    };
+    let (known, version) = joined(known.await)?;
+    if known.is_some() || !take || !stills::POSSIBLE {
+        return Ok(known);
+    }
+    let turn = core.decoding.clone().acquire_owned().await;
+    let turn = turn.map_err(|error| Failure::new("closed", error))?;
+    let (look, lent) = match place.kind {
+        PlaceKind::File => {
+            let path = PathBuf::from(&place.path);
+            let address = blocking(move || stills::address_of(&path)).await;
+            (vec![joined(address)?], None)
+        }
+        _ => {
+            let Some(spot) = spot(&place).await? else {
+                // An address on the web may be good for one player only.
+                return Ok(None);
+            };
+            let file = spot.drive.file(&spot.path)?;
+            let ready = open_stream(&core, file, name_of(&spot.path), Config::for_a_look()).await?;
+            let lent = Lent::new(&core, ready.id)?;
+            (addresses_of(&core, &ready).1, Some(lent))
+        }
+    };
+    let taken = blocking(move || {
+        let _turn = turn;
+        look.iter().find_map(|address| {
+            let taken = Stills::open(address, Some(stills::WIDTH)).and_then(|video| video.telling());
+            taken.inspect_err(|error| log::debug!("no picture of a video: {error}")).ok()
+        })
+    });
+    let taken = taken.await.map_err(|error| Failure::new("closed", error))?;
+    let length = match &lent {
+        Some(lent) => lent.length().await?,
+        None => None,
+    };
+    // One that cannot be decoded is tried again when Kadro starts anew: the decoder
+    // may have been busy, or missing.
+    let Some(jpeg) = taken else { return Ok(None) };
+    let kept = blocking(move || Ok(core.covers.keep(&place, version, length, &jpeg)));
+    joined(kept.await)
+}
+
+/// A stream that is open for a cover, until a film is to be played.
+struct Lent {
+    core: Arc<Core>,
+    stream: u32,
+}
+
+impl Lent {
+    fn new(core: &Arc<Core>, stream: u32) -> Result<Self, Failure> {
+        core.lent.lock().unwrap().insert(stream);
+        let lent = Lent { core: core.clone(), stream };
+        // One may have been opened while the server was asked.
+        if !core.open.lock().unwrap().is_empty() {
+            return Err(Failure::new("closed", "a film plays"));
+        }
+        Ok(lent)
+    }
+
+    /// How long the film plays, if its index is here. It fails when the stream
+    /// was closed: what came of it until then is no cover.
+    async fn length(&self) -> Result<Option<f64>, Failure> {
+        if !self.core.lent.lock().unwrap().contains(&self.stream) {
+            return Err(Failure::new("closed", "a film is to be played"));
+        }
+        let (core, stream) = (self.core.clone(), self.stream);
+        let contents = async move { timeout(SHORTLY, core.streams.contents(stream)).await };
+        let contents = self.core.runtime.spawn(contents).await.ok().and_then(Result::ok).flatten();
+        Ok(contents.and_then(|contents| Some(contents.index?.duration)))
+    }
+}
+
+impl Drop for Lent {
+    fn drop(&mut self) {
+        self.core.lent.lock().unwrap().remove(&self.stream);
+        self.core.streams.close(self.stream);
+    }
+}
+
+/// A film is to be played: covers give the line back.
+fn stop_covers(core: &Core) {
+    let lent = std::mem::take(&mut *core.lent.lock().unwrap());
+    lent.into_iter().for_each(|stream| core.streams.close(stream));
 }
 
 impl Open {
@@ -746,8 +854,25 @@ enum Found {
     Stream(Ready),
 }
 
-async fn open_address(core: &Arc<Core>, address: &str) -> Result<Found, Failure> {
-    let url = parse_address(address)?;
+/// Finds a video where it is, for its player.
+async fn find(core: &Core, place: &Place) -> Result<Found, Failure> {
+    if place.kind == PlaceKind::File {
+        let path = PathBuf::from(&place.path);
+        #[cfg(target_os = "android")]
+        crate::android::ask_to_read(&path).await?;
+        let address = blocking(move || stills::address_of(&path)).await;
+        return Ok(Found::Direct(joined(address)?, true));
+    }
+    let mut config = Config::default();
+    let connections = core.library.setting("connections")?;
+    if let Some(connections) = connections.and_then(|number| number.parse().ok()) {
+        config.connections = connections;
+    }
+    if let Some(spot) = spot(place).await? {
+        let file = spot.drive.file(&spot.path)?;
+        return Ok(Found::Stream(open_stream(core, file, name_of(&spot.path), config).await?));
+    }
+    let url = parse_address(&place.path)?;
     if !matches!(url.scheme(), "http" | "https") {
         // `rtsp:` and others, where the system's player knows them.
         let local = url.scheme() == "content";
@@ -755,30 +880,28 @@ async fn open_address(core: &Arc<Core>, address: &str) -> Result<Found, Failure>
     }
     let name = name_of(url.path());
     let access = {
-        let (core, url) = (core.clone(), url.clone());
-        joined(blocking(move || core.access_to(&url)).await)?
+        let url = url.clone();
+        joined(blocking(move || crate::core::core()?.access_to(&url)).await)?
     };
     let file = HttpFile::new(core.http.clone(), url, access)?;
-    Ok(Found::Stream(open_stream(core, file, name).await?))
+    Ok(Found::Stream(open_stream(core, file, name, config).await?))
 }
 
-async fn open_stream(core: &Core, file: HttpFile, name: Option<String>) -> Result<Ready, Failure> {
-    let mut config = Config::default();
-    let connections = core.library.setting("connections")?;
-    if let Some(connections) = connections.and_then(|number| number.parse().ok()) {
-        config.connections = connections;
-    }
+async fn open_stream(
+    core: &Core,
+    file: impl RemoteFile,
+    name: Option<String>,
+    config: Config,
+) -> Result<Ready, Failure> {
+    let runtime = core.runtime;
     let core = crate::core::core()?;
-    let opening = core.runtime.spawn({
-        let core = core.clone();
-        async move {
-            let ready = core.streams.open(file, name, config).await?;
-            #[cfg(target_os = "android")]
-            if ready.cached {
-                films::wrap(&core, ready.id).await;
-            }
-            Ok::<_, kadro_stream::Error>(ready)
+    let opening = runtime.spawn(async move {
+        let ready = core.streams.open(file, name, config).await?;
+        #[cfg(target_os = "android")]
+        if ready.cached {
+            films::wrap(&core, ready.id).await;
         }
+        Ok::<_, kadro_stream::Error>(ready)
     });
     Ok(opening.await.map_err(|error| Failure::new("closed", error))??)
 }

@@ -96,7 +96,7 @@ function Nothing() {
         <Button kind="primary" icon="film" text={t("open.file")} onPress={() => void openFiles()} />
         <Button icon="folder-plus" text={t("open.folder")} onPress={() => void addFolder()} />
       </If>
-      <Button icon="link" text={t("open.address")} onPress={() => addressAsk.set(true)} />
+      <Button icon="link" text={t("open.address")} onPress={() => addressAsk.set({})} />
       <Button icon="server" text={t("server.add")} onPress={() => serverAsk.set({})} />
     </Empty>
   );

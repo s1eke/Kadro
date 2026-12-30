@@ -35,7 +35,7 @@ const MOUNT: Program = (100_005, 3);
 /// Who knows where the others listen, and where it does itself.
 const PORTS: Program = (100_000, 2);
 const PORTS_AT: u16 = 111;
-const PORT: u16 = 2049;
+pub(crate) const PORT: u16 = 2049;
 
 /// Who calls where the system numbers its users for itself alone: nobody.
 const NOBODY: u32 = 65534;

@@ -33,7 +33,7 @@ state:
   wait: お待ちください…
 
 nav:
-  cloud: クラウド
+  cloud: ネットワーク
   device: この端末
   deviceVideos: 端末内の動画
   files: ファイル
@@ -88,8 +88,10 @@ folder:
   empty: ここに動画はありません
   emptyNote: 動画とフォルダーだけを表示しています。ほかのファイルは表示されません。
   keep: サイドバーに固定
+  keepInFiles: 「ファイル」に固定
   notFound: "「%{search}」はここにありません"
   remove: サイドバーから外す
+  removeFromFiles: 「ファイル」から外す
   search: 絞り込み
   storage: 内部ストレージ
   videos: 動画
@@ -107,7 +109,7 @@ column:
 
 open:
   address: アドレスを開く
-  addressNote: 動画への直接リンクです。見た部分は保存されるので、戻しても待ち直しません。
+  addressNote: "動画への直接リンクか、smb://nas/films のような共有フォルダーです。見た部分は保存されるので、戻しても待ち直しません。"
   choose: ファイルを選択…
   drop: ドロップして再生
   file: ファイルを開く
@@ -127,12 +129,17 @@ server:
   anyCertificateNote: このサーバーだけに有効です。家庭の NAS でよく必要になります。
   connect: 接続
   edit: サーバーを編集
-  note: WebDAV に対応したクラウドや NAS。
+  noFolder: サーバーにそのフォルダーはありません。アドレスの名前を確認してください。
   notRemembered: この端末にはキーチェーンがないため、パスワードは終了するまで有効です。
+  note: NAS、フォルダーを共有しているコンピューター、WebDAV に対応したクラウド。
+  numbers: ユーザーとグループの番号（任意）
+  numbersNote: NFS は番号で利用者を見分けます。ファイルを読めないときは、サーバーでの持ち主の番号を入れてください。
+  protocol: プロトコル
   remove: サーバーを削除
   removeAsk: "「%{name}」を削除しますか？"
-  removeNote: サーバー上のファイルはそのままです。ここに保存したパスワードは削除されます。
+  removeNote: サーバーのファイルはそのままです。保存したパスワードと、履歴やプレイリストにあるこのサーバーの動画は削除されます。
   tryHttp: "https では応答がありません。http だけのサーバーなら、アドレスの前に http:// を付けてください。"
+  whole: サーバーの名前か IP だけを書くと、共有されているフォルダーがすべて表示されます。
 
 field:
   address: アドレス
@@ -146,9 +153,12 @@ field:
   user: ユーザー名
 
 playlist:
+  addAddress: アドレスを追加
+  addFiles: ファイルを追加
   addTo: プレイリストに追加
   added: "%{name} に追加しました"
   count: "%{count} 本"
+  drop: "ドロップして %{name} に追加"
   one: "1 本"
   nothing: 空
   deleteAsk: "「%{name}」を削除しますか？"
@@ -172,29 +182,33 @@ label:
   both: "%{title}、%{note}"
 
 error:
-  address: "アドレスが不完全です。https:// か http:// で始めてください。"
+  address: "アドレスが不完全です。https://、http://、smb://、nfs:// のどれかで始めてください。"
   busy: サーバーが混み合っています。しばらくしてからもう一度お試しください。
   capture: このコマを保存できませんでした。
   certificate: サーバーの証明書を信頼できません。ご自身のサーバーなら、設定で「自己署名証明書を信頼する」をオンにしてください。
   changed: サーバー上のファイルが変わりました。もう一度開いてください。
   closed: 再生は終了しています。もう一度開いてください。
   denied: 動画を読み取る権限がありません。システム設定で Kadro に許可してください。
+  dialect: サーバーが SMB 2、SMB 3、NFS 3 のどれにも対応していません。古い機器では、設定で SMB 2 を有効にしてください。
   empty: ここには何もありません。
+  export: このフォルダーはこの端末に共有されていません。名前を確認し、サーバーの NFS 設定で、この端末と、非特権ポートからの接続を許可してください。
   extension: Microsoft Store にデコード用の拡張機能があります。インストールしてから、もう一度お試しください。
   file: このファイルを開けません。移動されたか、読み取りが許可されていない可能性があります。
   forbidden: このアカウントには開く権限がありません。
   notFound: ファイルが見つかりません。名前が変わったか、削除された可能性があります。
   notMedia: このアドレスは動画ではなくウェブページです。動画への直接リンクが必要です。
+  numbers: "1000:100 のように番号を入れてください。"
   other: 問題が発生しました。もう一度お試しください。
   passwordNeeded: パスワードが必要です。
   loginNeeded: 開くにはユーザー名とパスワードが必要です。
   pictures: 画像を取り出せませんでした。
-  protocol: サーバーの応答を理解できません。WebDAV のアドレスか確認してください。
+  protocol: サーバーの応答を理解できません。アドレスとプロトコルを確認してください。
   server: サーバーでエラーが発生しました。しばらくしてからもう一度お試しください。
   storage: ディスクに書き込めません。空き容量を確認してください。
   timeout: サーバーが応答しません。ネットワークを確認するか、しばらくしてからもう一度お試しください。
   unauthorized: ユーザー名かパスワードが違います。
   unavailable: このシステムではできません。
+  unlisted: "サーバーが共有フォルダーの一覧を出しません。smb://nas/films のように、フォルダーまで書いてください。"
   unplayable: この動画はシステムのデコーダーでは再生できません。
   unreachable: サーバーに接続できません。アドレスとネットワークを確認してください。
   plugins: GStreamer の libav プラグインを入れると再生できます。
@@ -205,15 +219,20 @@ settings:
   about: Kadro について
   aboutNote: エスペラント語で「コマ」
   appearance: テーマ
-  cache: ストリーミングした動画を端末に保存
+  cache: ストリーミングした動画
   cacheBudget: 上限
   cacheClear: 消去
   cacheCleared: 消去しました
-  cacheUsed: "%{used} 使用中"
-  cloud: クラウド
+  cacheFolder: キャッシュの場所
+  cacheNote: "%{used} 使用中。見た部分は、もう一度見るときに読み込み直しません。"
+  clearAll: キャッシュをすべて消去
+  cloud: ネットワーク
   connections: サーバーへの同時接続数
   connectionsNote: 多いほど止まりにくくなります。1〜2 本しか許可しないサービスもあります。
+  covers: サムネイル
+  coversNote: "%{used} 使用中。消去しても、必要なときに作り直します。"
   dark: ダーク
+  dataFolder: ライブラリの場所
   gestures: ジェスチャー
   hardware: ハードウェアデコード
   hardwareNote: 動画のデコードにグラフィックカードを使い、電力を抑えます。映像がおかしいときはオフにしてください。
@@ -223,6 +242,8 @@ settings:
   keepSpeedNote: オフにすると、どの動画も 1× から始まります。
   keys: ショートカット
   language: 言語
+  left: 中断した場面
+  leftNote: "%{used} 使用中。履歴に付く画像で、履歴と一緒に消えます。"
   license: Apache-2.0 ライセンスのフリーソフトウェアです。
   notices: オープンソースライセンス
   light: ライト
@@ -232,8 +253,11 @@ settings:
   resume: 前回の続きから再生
   resumeNote: オフにすると、毎回最初から再生します。
   sample: 字幕はこのように表示されます
+  serverCovers: サーバーの動画のサムネイル
+  serverCoversNote: 初めて表示するときだけサーバーから数 MB を読み、そのあとは端末に保存したものを使います。従量制の回線では作りません。
   skip: スキップする秒数
   skipNote: ← → キーと、再生ボタンの両側のボタン。
+  storage: ストレージ
   subtitles: 字幕
   subtitlesNote: 動画と同じ名前の字幕ファイルを隣から探し、なければ動画内の字幕を使います。
   subtitlesOn: 字幕を自動で読み込む

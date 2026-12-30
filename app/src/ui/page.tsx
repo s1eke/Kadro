@@ -1,7 +1,7 @@
 import { type JSX, platform, Text, View } from "nsh";
 import { NavPage, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
-import { layout, nav, touch } from "../nav";
+import { layout, nav, touch, useCovered } from "../nav";
 import { Button } from "./button";
 
 /** Android's header keeps clear of a cut-out at the window's side, also when the sidebar is what lies there. */
@@ -21,6 +21,7 @@ export function Page(props: {
   children: JSX.Element;
 }) {
   const deep = nav.routes().length > 1;
+  const covered = useCovered();
   const Bar = () => (
     <View class="h-full min-w-0 flex-1 flex-row items-center gap-2 px-(--page) max-sm:px-4">
       <If when={deep}>
@@ -60,7 +61,10 @@ export function Page(props: {
           <Bar />
         </View>
       </If>
-      {props.children}
+      {/* NSH hides covered pages from Android's screen readers, but only until the player over all of them closes. */}
+      <View class="min-h-0 flex-1" accessibilityElementsHidden={covered()}>
+        {props.children}
+      </View>
     </NavPage>
   );
 }

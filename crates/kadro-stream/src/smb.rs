@@ -29,7 +29,7 @@ use crate::{
 };
 
 /// Where servers listen.
-const PORT: u16 = 445;
+pub(crate) const PORT: u16 = 445;
 /// How long a server may take to pick up.
 const CONNECTS_IN: Duration = Duration::from_secs(5);
 /// How long it may take to answer. One that wakes its disks up first tells
@@ -97,9 +97,8 @@ impl Smb {
         };
         let above: String = names.iter().map(|name| format!("/{}", escape(name))).collect();
         let entries = found.into_iter().filter(|entry| {
-            // What Windows itself does not show.
-            let hidden = [FileAttributes::HIDDEN, FileAttributes::SYSTEM];
-            let hidden = hidden.iter().any(|attribute| entry.attributes.0 & attribute != 0);
+            // Windows itself does not show that.
+            let hidden = entry.attributes.0 & FileAttributes::HIDDEN != 0;
             !hidden && !matches!(entry.name.as_str(), "." | "..")
         });
         Ok(entries
