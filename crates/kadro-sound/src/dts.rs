@@ -40,14 +40,11 @@ impl Coded for Dts {
         let mut at = 0;
         while bytes.len() - at >= FRAME.len() {
             let here = &bytes[at..];
-            let size = if here.starts_with(&EXTENSION) {
-                extension_size(here)
-            } else if here.starts_with(&FRAME) {
-                parse_frame_header(here).ok().map(|header| header.frame_size_bytes as usize)
-            } else {
+            if !here.starts_with(&EXTENSION) && !here.starts_with(&FRAME) {
                 at += 1;
                 continue;
-            };
+            }
+            let size = part(here).map(|(size, _)| size);
             // Damaged, or its head is not all there yet.
             let Some(size) = size.filter(|&size| size >= FRAME.len()) else {
                 if here.len() < 32 {
@@ -77,7 +74,7 @@ impl Dts {
         let header = parse_frame_header(bytes).ok()?;
         let rate = header.sample_rate_hz()?;
         let mut speakers = speakers(&header)?;
-        let count = (header.blocks_per_frame as usize + 1) * header.sample_count_per_block as usize;
+        let count = samples_of(&header);
         let core = match &mut self.core {
             Some(core) if core.channels() == speakers.len() => core,
             core => core.insert(Core::new(speakers.len())),
@@ -98,6 +95,30 @@ impl Dts {
         };
         Some(Piece { time, rate, speakers, samples })
     }
+}
+
+/// How long a frame or an extension is, and how many samples it has in each channel.
+fn part(bytes: &[u8]) -> Option<(usize, usize)> {
+    if bytes.starts_with(&EXTENSION) {
+        return Some((extension_size(bytes)?, 0));
+    }
+    let header = parse_frame_header(bytes).ok()?;
+    Some((header.frame_size_bytes as usize, samples_of(&header)))
+}
+
+fn samples_of(header: &DtsFrameHeader) -> usize {
+    (header.blocks_per_frame as usize + 1) * header.sample_count_per_block as usize
+}
+
+/// The samples in the frames of a packet.
+pub fn samples(packet: &[u8]) -> usize {
+    let mut rest = packet;
+    let mut count = 0;
+    while let Some((size, samples)) = part(rest) {
+        count += samples;
+        rest = rest.get(size.max(FRAME.len())..).unwrap_or_default();
+    }
+    count
 }
 
 /// The speakers of a frame's channels but for the low one. What has more than two

@@ -10,7 +10,7 @@ use std::{
     time::Instant,
 };
 
-use kadro_sound::{Decoder, Format, Pcm, SECOND, Sound};
+use kadro_sound::{Counter, Decoder, Format, Pcm, SECOND, Sound};
 
 /// The bits of the speakers, their names in the files, and their tones.
 const SPEAKERS: [(&str, u32, f64); 9] = [
@@ -509,6 +509,67 @@ fn two_speakers_hear_all_of_it() {
     }
 }
 
+/// Voices are to stay in front, and what is behind there, whatever a film has.
+#[test]
+fn others_speakers_take_over() {
+    const SURROUND: u32 = 0x3f;
+    const ALL: u32 = 0x63f;
+    let half = LOUD * 0.5f64.sqrt();
+    for (film, wanted, heard) in [
+        // The pair at the sides is the one behind, where there is no other.
+        ("5.1.eac3", SURROUND, vec![("SL", "BL", LOUD), ("SR", "BR", LOUD)]),
+        ("5.1.eac3", ALL, vec![("SL", "SL", LOUD), ("SR", "SR", LOUD)]),
+        ("7.1.opus", SURROUND, vec![("BL", "BL", LOUD), ("SL", "BL", half), ("SR", "BR", half)]),
+        ("FL+FR+FC+BC.ac3", SURROUND, vec![("BC", "BL", half), ("BC", "BR", half), ("FC", "FC", LOUD)]),
+        ("FC.ac3", SURROUND, vec![("FC", "FC", LOUD)]),
+        ("stereo.dts", 1 << 2, vec![("FL", "FC", half), ("FR", "FC", half)]),
+    ] {
+        let film = films().into_iter().find(|one| one.name == film).unwrap();
+        let sounds: Vec<Sound> = film.sounds(0).iter().map(|sound| sound.on(wanted)).collect();
+        assert!(sounds.iter().all(|sound| sound.speakers == wanted), "{}", film.name);
+        let (channels, settled) = (wanted.count_ones() as usize, film.settled());
+        let samples = &joined(&sounds)[settled.start * channels..settled.end * channels];
+        let there: Vec<_> = SPEAKERS.iter().filter(|speaker| wanted & speaker.1 != 0).collect();
+        for (tone_of, _, tone) in SPEAKERS.iter().filter(|speaker| film.speakers & speaker.1 != 0) {
+            for (channel, (name, ..)) in there.iter().enumerate() {
+                let told = heard.iter().find(|(from, to, _)| from == tone_of && to == name);
+                let same = tone_of == name && !heard.iter().any(|(from, ..)| from == tone_of);
+                let expected = told.map_or(if same { LOUD } else { 0.0 }, |(.., loud)| *loud);
+                let loud = loudness(samples, channels, channel, film.rate, *tone);
+                assert!((loud - expected).abs() < 0.01, "{}: {tone_of} in {name}: {loud}", film.name);
+            }
+        }
+    }
+}
+
+/// A film in another wrapping has to say where everything is before it is decoded.
+#[test]
+fn a_packet_tells_how_long_it_is() {
+    for film in films() {
+        let mut decoder = film.decoder();
+        let first = &decoder.decode(&film.packets[0], Some(0));
+        let each = first.first().map_or(0, |sound| sound.samples.len() / sound.channels());
+        let counter = Counter::new(&film.format, film.rate, each);
+        // Those of FLAC and with heads are not asked for.
+        let counted = !matches!(film.format, Format::Flac { .. } | Format::Aac { heads: true, .. });
+        assert_eq!(counter.is_some(), counted, "{}", film.name);
+        let Some(counter) = counter else { continue };
+        for (at, packet) in film.packets.iter().enumerate().skip(1) {
+            let sounds = decoder.decode(packet, Some(film.time(at)));
+            let count: usize = sounds.iter().map(|sound| sound.samples.len() / sound.channels()).sum();
+            assert_eq!(counter.count(packet), count, "{}, packet {at}", film.name);
+        }
+        if film.marked() {
+            let two = film.packets[..2].concat();
+            let each = [0, 1].map(|at| counter.count(&film.packets[at]));
+            assert_eq!(counter.count(&two), each[0] + each[1], "{}", film.name);
+        }
+        for damaged in [&[][..], &film.packets[0][..1], &[0; 100], &[0xff; 100]] {
+            assert!(counter.count(damaged) <= 20_000, "{}", film.name);
+        }
+    }
+}
+
 /// Films come from anywhere, and their packets may hold anything. With
 /// `KADRO_ROUNDS` it tries as often as that says.
 #[test]
@@ -551,8 +612,11 @@ fn nothing_in_a_packet_does_harm() {
                 }
             }
             let mut decoder = film.decoder();
+            let counter = Counter::new(&film.format, film.rate, 1024);
             for (at, packet) in packets.iter().enumerate() {
                 let began = Instant::now();
+                let count = counter.as_ref().map_or(0, |counter| counter.count(packet));
+                assert!(count <= packet.len().max(2) * 2880, "{} in round {round}: {count}", film.name);
                 let sounds = decoder.decode(packet, Some(film.time(at)));
                 assert!(began.elapsed().as_millis() < 2000, "{} in round {round}", film.name);
                 let length: i64 = sounds.iter().map(Sound::length).sum();

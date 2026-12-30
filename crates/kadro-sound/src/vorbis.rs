@@ -19,12 +19,17 @@ pub struct Vorbis {
 
 impl Vorbis {
     pub fn new(head: &[u8], setup: &[u8]) -> Option<Vorbis> {
-        let head = read_header_ident(head).ok()?;
-        let sizes = (head.blocksize_0, head.blocksize_1);
-        let setup = read_header_setup(setup, head.audio_channels, sizes).ok()?;
-        let known = (1..=8).contains(&head.audio_channels);
-        known.then(|| Vorbis { head, setup, before: PreviousWindowRight::new(), last: 0 })
+        let (head, setup) = heads(head, setup)?;
+        Some(Vorbis { head, setup, before: PreviousWindowRight::new(), last: 0 })
     }
+}
+
+/// Reads the first and the third of the packets a file begins with.
+pub fn heads(head: &[u8], setup: &[u8]) -> Option<(IdentHeader, SetupHeader)> {
+    let head = read_header_ident(head).ok()?;
+    let sizes = (head.blocksize_0, head.blocksize_1);
+    let setup = read_header_setup(setup, head.audio_channels, sizes).ok()?;
+    (1..=8).contains(&head.audio_channels).then_some((head, setup))
 }
 
 impl Coded for Vorbis {

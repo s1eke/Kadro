@@ -11,6 +11,7 @@
 
 mod aac;
 mod ac3;
+mod counter;
 mod dts;
 mod flac;
 mod frames;
@@ -21,6 +22,7 @@ mod vorbis;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+pub use counter::Counter;
 pub use pcm::Pcm;
 
 /// The unit times are told in: so many of them are a second.
@@ -118,49 +120,95 @@ impl Sound {
         self.speakers.count_ones() as usize
     }
 
-    /// The same sound for two speakers. The left and the right one are as loud as they
-    /// were, and the others are added to them, so voices stay as loud beside the
+    /// The same sound for two speakers.
+    pub fn stereo(&self) -> Sound {
+        self.on(STEREO)
+    }
+
+    /// The same sound for these speakers. Those it has already are as loud as they were,
+    /// and what the others had is added to them, so voices stay as loud beside the
     /// music as they are meant to be; systems that turn everything down for it leave
     /// films far too quiet. The low channel is for a speaker of its own.
-    pub fn stereo(&self) -> Sound {
-        use speaker::*;
-        const HALF: f32 = std::f32::consts::FRAC_1_SQRT_2;
-        if self.speakers == STEREO {
+    pub fn on(&self, speakers: u32) -> Sound {
+        if self.speakers == speakers {
             return self.clone();
         }
-        let parts: Vec<(f32, f32)> = (0..u32::BITS)
-            .map(|bit| 1 << bit)
-            .filter(|speaker| self.speakers & speaker != 0)
-            .map(|speaker| match speaker {
-                FRONT_LEFT => (1.0, 0.0),
-                FRONT_RIGHT => (0.0, 1.0),
-                // The only one there is.
-                FRONT_CENTER if self.speakers & STEREO == 0 => (1.0, 1.0),
-                FRONT_CENTER => (HALF, HALF),
-                LOW => (0.0, 0.0),
-                BACK_LEFT | SIDE_LEFT | FRONT_LEFT_OF_CENTER | TOP_FRONT_LEFT | TOP_BACK_LEFT => (HALF, 0.0),
-                BACK_RIGHT | SIDE_RIGHT | FRONT_RIGHT_OF_CENTER | TOP_FRONT_RIGHT | TOP_BACK_RIGHT => {
-                    (0.0, HALF)
-                }
-                _ => (HALF * HALF, HALF * HALF),
-            })
-            .collect();
-        let mut samples = Vec::with_capacity(self.samples.len() / parts.len().max(1) * 2);
-        for all in self.samples.chunks_exact(parts.len().max(1)) {
-            let (mut left, mut right) = (0.0, 0.0);
-            for (sample, part) in all.iter().zip(&parts) {
-                left += sample * part.0;
-                right += sample * part.1;
-            }
-            samples.extend([left, right]);
+        let place = |speaker: u32| (speakers & (speaker - 1)).count_ones() as usize;
+        // From where to where, and how loud.
+        let mut parts = Vec::new();
+        for (from, speaker) in each(self.speakers).enumerate() {
+            let heard = shares(speaker, self.speakers, speakers).into_iter().flatten();
+            parts.extend(heard.map(|(speaker, loud)| (from, place(speaker), loud)));
         }
-        Sound { time: self.time, rate: self.rate, speakers: STEREO, samples }
+        let (channels, wanted) = (self.channels().max(1), speakers.count_ones() as usize);
+        let mut samples = vec![0.0; self.samples.len() / channels * wanted];
+        let all = self.samples.chunks_exact(channels).zip(samples.chunks_exact_mut(wanted.max(1)));
+        for (had, made) in all {
+            for (from, to, loud) in &parts {
+                made[*to] += had[*from] * loud;
+            }
+        }
+        Sound { time: self.time, rate: self.rate, speakers, samples }
     }
 
     /// How long it is, in parts of a [`SECOND`].
     pub fn length(&self) -> i64 {
         length(self.samples.len() / self.channels().max(1), self.rate)
     }
+}
+
+/// The speakers in a set of them, in the order of their bits.
+fn each(speakers: u32) -> impl Iterator<Item = u32> {
+    (0..u32::BITS).map(|bit| 1 << bit).filter(move |speaker| speakers & speaker != 0)
+}
+
+/// Where what a speaker has, out of those a sound is for, is heard when there are only
+/// the `wanted` ones, and how loud.
+fn shares(speaker: u32, had: u32, wanted: u32) -> [Option<(u32, f32)>; 2] {
+    use speaker::*;
+    const HALF: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    const BACK: u32 = BACK_LEFT | BACK_RIGHT;
+    const SIDES: u32 = SIDE_LEFT | SIDE_RIGHT;
+    if wanted & speaker != 0 {
+        return [Some((speaker, 1.0)), None];
+    }
+    if speaker == LOW {
+        return [None; 2];
+    }
+    if wanted & STEREO != STEREO {
+        // There is only one.
+        return [each(wanted).next().map(|one| (one, HALF)), None];
+    }
+    // A pair of surrounds stands in for the other one, and is as loud where that has
+    // nothing of its own.
+    let other = match speaker {
+        SIDE_LEFT => BACK_LEFT,
+        SIDE_RIGHT => BACK_RIGHT,
+        BACK_LEFT => SIDE_LEFT,
+        BACK_RIGHT => SIDE_RIGHT,
+        _ => 0,
+    };
+    if wanted & other != 0 {
+        return [Some((other, if had & other == 0 { 1.0 } else { HALF })), None];
+    }
+    let behind = [BACK, SIDES].into_iter().find(|pair| wanted & pair == *pair);
+    let (left, right, loud) = match speaker {
+        // The only one there is.
+        FRONT_CENTER if had & STEREO == 0 => (true, true, 1.0),
+        FRONT_CENTER => (true, true, HALF),
+        BACK_LEFT | SIDE_LEFT | FRONT_LEFT_OF_CENTER | TOP_FRONT_LEFT | TOP_BACK_LEFT => (true, false, HALF),
+        BACK_RIGHT | SIDE_RIGHT | FRONT_RIGHT_OF_CENTER | TOP_FRONT_RIGHT | TOP_BACK_RIGHT => {
+            (false, true, HALF)
+        }
+        BACK_CENTER if behind.is_some() => (true, true, HALF),
+        _ => (true, true, HALF * HALF),
+    };
+    let pair = match (speaker, behind) {
+        (BACK_CENTER | TOP_BACK_LEFT | TOP_BACK_RIGHT, Some(behind)) => behind,
+        _ => STEREO,
+    };
+    let mut pair = each(pair);
+    [left, right].map(|one| pair.next().filter(|_| one).map(|speaker| (speaker, loud)))
 }
 
 /// What a decoder of one format gives.
