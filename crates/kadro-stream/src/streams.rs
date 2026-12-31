@@ -23,7 +23,7 @@ use tokio::{
 
 use crate::{
     Config, Contents, Descriptor, Disk, Error, Goal, Index, Opening, Pace, Result, Role, Session,
-    descriptor::{BEYOND, start},
+    descriptor::{Appetite, start},
     index::{
         Source, is_matroska, mkv,
         texts::{Reading, Said, Subtitle},
@@ -900,7 +900,10 @@ impl Stream {
         let sound = self.sound.load(Ordering::Relaxed);
         let decoded = self.film.get().is_some_and(|film| film.decodes(sound));
         let contents = self.contents.get().or(self.beginning.get());
-        let appetite = contents.map(|contents| contents.appetite(sound, decoded));
+        let appetite = match self.session.as_ref().and_then(Session::steady) {
+            Some(player) => Some(Appetite::steady(player.needs())),
+            None => contents.map(|contents| contents.appetite(sound, decoded)),
+        };
         Pace {
             bitrate: index.bitrate(time, AHEAD),
             rate: *self.rate.lock().unwrap(),
@@ -924,12 +927,13 @@ impl Stream {
         // caught up.
         let far = time - index.point(time).time > CLOSE;
         let needed = index.stretch(time, start.film);
-        let needed = needed.start..needed.end + BEYOND;
+        let beyond = pace.appetite.beyond();
+        let needed = needed.start..needed.end + beyond;
         // While it opens the file it takes in the beginning, wherever it is sent. It is not to
         // start before it can: Android's answers nobody until it gets there.
         let first = index.stretch(0.0, pace.appetite.opens());
         let opens = !self.begun.load(Ordering::Relaxed) && needed.start > first.start;
-        let first = opens.then(|| first.start..first.end + 2 * BEYOND);
+        let first = opens.then(|| first.start..first.end + 2 * beyond);
         let ranges = first.into_iter().chain([needed]).collect();
         Some(Goal { ranges, place: index.stretch(time, 0.0).end, pause: far || opens || start.pause })
     }

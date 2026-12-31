@@ -2,6 +2,7 @@
 //! that reads the address it is given.
 
 mod android;
+mod windows;
 
 use std::{
     path::Path,

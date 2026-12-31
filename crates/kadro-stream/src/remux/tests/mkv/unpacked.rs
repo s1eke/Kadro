@@ -1,7 +1,7 @@
 //! A film packet by packet, as Windows' player takes it.
 
 use super::*;
-use crate::{index::mkv::blocks::begin, remux::packets::Packet};
+use crate::{Steady, index::mkv::blocks::begin, remux::packets::Packet};
 
 /// In the order in which the film lists them.
 const ALL: &[u64] = &[UNKNOWN, PICTURES, PLAIN, SAMPLES];
@@ -229,6 +229,45 @@ async fn opened(made: &Made, total: u64) -> (Streams, u32, Origin) {
     let file = HttpFile::new(Http::new().unwrap(), url, Access::default()).unwrap();
     let id = streams.open(file, None, Config::default()).await.unwrap().id;
     (streams, id, origin)
+}
+
+/// A player that has nothing in hand so far.
+struct Waits;
+
+impl Steady for Waits {
+    fn left(&self) -> Option<f64> {
+        None
+    }
+
+    fn needs(&self) -> f64 {
+        1.4
+    }
+}
+
+/// First the place is looked for, then it is known roughly, and then it is found: all that is
+/// one wait, and everybody can see it.
+#[tokio::test(flavor = "multi_thread")]
+async fn says_all_the_way_that_the_player_waits() {
+    let made = Recipe { cued: Cued::Never, clip: Some(EAC3), seconds: 120, ..Recipe::default() }.make();
+    let (streams, id, _origin) = opened(&made, 500_000).await;
+    let session = streams.session(id).unwrap();
+    session.asks(Arc::new(Waits));
+    assert!(streams.unpack(id).await);
+    let begun = Instant::now();
+    streams.go(id, 81.3, 1.0);
+    let held = session.held();
+    let says = async {
+        while *held.borrow() {
+            let waits = streams.progress(id, 81.3).unwrap().waiting;
+            // A moment's wait is not worth a word.
+            assert!(waits || begun.elapsed() < Duration::from_millis(250), "{:?}", begun.elapsed());
+            sleep(Duration::from_millis(5)).await;
+        }
+        begun.elapsed()
+    };
+    let (found, waited) = tokio::join!(streams.packets(id, 81.3, Role::Player), says);
+    assert!(found.is_ok() && waited > Duration::from_secs(1), "{waited:?}");
+    streams.close(id);
 }
 
 /// What Windows reads by itself on this device is left to it.

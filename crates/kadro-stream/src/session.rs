@@ -27,7 +27,7 @@ use tokio::{
 use crate::{
     Error, Result,
     bits::Bits,
-    descriptor::{Appetite, BEYOND},
+    descriptor::{Appetite, Steady},
     disk::{Disk, FileKey, Hold},
     line::{Line, SPEED_OVER},
     plan::{self, BLOCK, Link, Need, Stock, Window},
@@ -147,6 +147,8 @@ struct Inner {
     changed: Notify,
     /// Whether the player had better pause, see [`Session::hold`].
     held: watch::Sender<bool>,
+    /// See [`Session::asks`].
+    steady: Mutex<Option<Arc<dyn Steady>>>,
 }
 
 struct State {
@@ -190,11 +192,15 @@ struct State {
     /// goal was reached.
     goal: Option<Goal>,
     reached: Option<Instant>,
+    /// It ran dry before that, and was not sent anywhere.
+    dry: bool,
     /// Since when it is wanted, and how long that takes.
     since: Instant,
     wait: Wait,
     /// Where the player goes is being looked for.
     finding: bool,
+    /// Since when the player had better pause, for any of that.
+    held: Option<Instant>,
     /// Who has it open. There may be somebody who takes over from another one.
     open: BTreeSet<u64>,
     /// Those of them nobody watches any more: their players get nothing, nor does
@@ -484,9 +490,11 @@ impl Session {
             unsure: false,
             goal: None,
             reached: None,
+            dry: false,
             since: asked,
             wait: Wait::Short,
             finding: false,
+            held: None,
             open: BTreeSet::from([0]),
             let_go: HashSet::new(),
             jobs: Vec::new(),
@@ -508,6 +516,7 @@ impl Session {
             state: Mutex::new(state),
             changed: Notify::new(),
             held: watch::Sender::new(false),
+            steady: Mutex::default(),
         });
         {
             let mut state = inner.lock();
@@ -726,6 +735,7 @@ impl Session {
         state.unsure = goal.is_none();
         // Whatever it needed before, it was at the place it leaves.
         state.goal = goal;
+        state.dry = false;
         state.since = now;
         let far = state.finding || self.0.away(&state) > MOMENT;
         state.wait = if far { Wait::Far } else { Wait::Short };
@@ -761,6 +771,21 @@ impl Session {
     /// that would play on in fits and starts.
     pub fn held(&self) -> watch::Receiver<bool> {
         self.0.held.subscribe()
+    }
+
+    /// Whether that is because it runs dry where it is, and not for what it needs where it
+    /// was sent.
+    pub fn is_dry(&self) -> bool {
+        self.0.lock().dry
+    }
+
+    /// Its player says by itself when it runs dry.
+    pub fn asks(&self, player: Arc<dyn Steady>) {
+        *self.0.steady.lock().unwrap_or_else(|e| e.into_inner()) = Some(player);
+    }
+
+    pub(crate) fn steady(&self) -> Option<Arc<dyn Steady>> {
+        self.0.steady.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Whether what the player needs where it is sent takes more than a moment to come.
@@ -853,8 +878,12 @@ impl Session {
     }
 
     pub fn status(&self) -> Status {
+        // Such a player goes on taking in the film while it stands still.
+        let steady = self.steady().is_some();
         let state = self.0.lock();
         let now = Instant::now();
+        // A moment's wait is not worth a word.
+        let long = |since: Instant| now - since > Duration::from_millis(200);
         Status {
             buffered: state
                 .have
@@ -864,11 +893,11 @@ impl Session {
                 .collect(),
             speed: state.line.speed(now, SPEED_OVER),
             capacity: state.line.capacity(),
-            // A moment's wait is not worth a word.
-            waiting: state.readers.values().any(|cursor| {
-                cursor.role == Role::Player
-                    && cursor.waiting.is_some_and(|since| now - since > Duration::from_millis(200))
-            }),
+            waiting: steady && state.held.is_some_and(long)
+                || state
+                    .readers
+                    .values()
+                    .any(|cursor| cursor.role == Role::Player && cursor.waiting.is_some_and(long)),
             wait: self.0.wait(&state),
             trouble: state
                 .trouble
@@ -972,6 +1001,7 @@ impl Reader {
         let lasts = |pace: Pace| pace.appetite.lasts() / pace.rate.max(1.0);
         let lasts = state.pace.map_or(0.0, lasts);
         if state.reached.is_none_or(|reached| reached.elapsed().as_secs_f64() > lasts) {
+            state.dry = state.goal.is_none() && !state.finding;
             self.inner.aspire(&mut state, self.id, film, true);
         }
     }
@@ -1452,7 +1482,7 @@ impl Inner {
         };
         let cursor = &state.readers[&reader];
         let bytes = pace.bitrate * film * state.share(cursor, Instant::now());
-        let range = cursor.pos..cursor.pos + bytes as u64 + BEYOND;
+        let range = cursor.pos..cursor.pos + bytes as u64 + pace.appetite.beyond();
         state.goal = Some(Goal { place: range.start, ranges: vec![range], pause });
         (state.since, state.wait) = (Instant::now(), Wait::Short);
         self.judge(state);
@@ -1477,6 +1507,7 @@ impl Inner {
         }
         let pauses = |goal: &Goal| goal.pause || wait != Wait::Short;
         let held = state.finding || state.goal.as_ref().is_some_and(pauses);
+        state.held = held.then(|| state.held.unwrap_or_else(Instant::now));
         self.held.send_if_modified(|was| std::mem::replace(was, held) != held);
     }
 

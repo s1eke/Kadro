@@ -12,9 +12,12 @@
 //! the picture that runs out: it stands still while the sound goes on, and
 //! what was to be seen in the meantime is skipped. So [`Session::held`] tells
 //! when it had better pause, and when there is enough to go on.
+//!
+//! Windows' player reads such a file as well, from inside the process. It is a [`Steady`] one.
 
 use std::{
     ops::Range,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -77,15 +80,36 @@ const PATIENCE: f64 = 3.0;
 const PATIENCE_LEAST: f64 = 0.12;
 const PATIENCE_MOST: f64 = 0.6;
 
+/// A player that takes in all it can get for some seconds ahead, as soon as it comes, and
+/// knows what it has.
+pub trait Steady: Send + Sync {
+    /// For how many more seconds of film it has all it needs, if nothing more comes. Nothing
+    /// when it stands still.
+    fn left(&self) -> Option<f64>;
+    /// How many seconds of film it has to have in hand to show anything.
+    fn needs(&self) -> f64;
+}
+
+/// How often it is asked for that when it waits.
+const ASKED: Duration = Duration::from_millis(30);
+/// With so many seconds left, at the usual speed, it has to pause.
+const LOW: f64 = 0.2;
+/// Those it takes in as fast as they come.
+const STEADY: f64 = 3.0;
+/// How far ahead it is seen to that it does not run dry, in seconds.
+const FORESEEN: usize = 6;
+
 /// How much a player takes in at a time, which depends on what the film is made
 /// of. Measured (API 30 and 36) with packets of sound of 20 to 96 ms, and with 2
 /// to 60 pictures a second.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Appetite {
-    /// The seconds of sound it takes in at a time.
+    /// The seconds of sound it takes in at a time. None if it is [`Steady`].
     sound: f64,
     /// The seconds a picture is seen for.
     picture: f64,
+    /// Those a steady one has to have in hand.
+    needs: f64,
 }
 
 impl Default for Appetite {
@@ -100,7 +124,22 @@ impl Appetite {
         Appetite {
             sound: PACKETS * packet.unwrap_or(USUAL_PACKET).as_secs_f64(),
             picture: 1.0 / frame_rate.unwrap_or(USUAL_RATE),
+            needs: 0.0,
         }
+    }
+
+    /// That of a [`Steady`] player.
+    pub(crate) fn steady(needs: f64) -> Self {
+        Appetite { sound: 0.0, picture: 1.0 / USUAL_RATE, needs }
+    }
+
+    pub(crate) fn is_steady(&self) -> bool {
+        self.sound == 0.0
+    }
+
+    /// How many bytes behind those it needs are read with them.
+    pub(crate) fn beyond(&self) -> u64 {
+        if self.is_steady() { 2 * BEYOND } else { BEYOND }
     }
 
     /// The seconds of film it begins with at the most, when it has them. It does
@@ -117,6 +156,9 @@ impl Appetite {
 
     /// The seconds of film it has taken in soon after it began.
     pub(crate) fn soon(&self) -> f64 {
+        if self.is_steady() {
+            return self.needs + STEADY;
+        }
         (3.0 * self.sound + 0.3).max(PICTURES_SOON * self.picture)
     }
 
@@ -151,6 +193,10 @@ pub fn start(session: &Session, pace: Pace) -> Start {
         pace,
     };
     let appetite = pace.appetite;
+    if appetite.is_steady() {
+        // It would begin with next to nothing more.
+        return Start { film: appetite.needs + line.falls_short(), pause: true };
+    }
     let pictures = PICTURES_SOON * appetite.picture - line.brings(appetite.lasts());
     let film = line.needs().max(pictures);
     Start {
@@ -165,6 +211,7 @@ pub fn start(session: &Session, pace: Pace) -> Start {
 ///
 /// The numbers are those with which a player simulated after the real one
 /// (`tests/android`) does not have to wait again.
+#[derive(Clone, Copy)]
 struct Line {
     pace: Pace,
     /// It brings so many times what is used up.
@@ -208,6 +255,19 @@ impl Line {
         film.max(appetite.first()) + self.spare()
     }
 
+    /// By how many seconds of film it will be behind a [`Steady`] player at the most: with so
+    /// many more in hand, all the rest comes in time. If the line does not keep up, it will not
+    /// in any case. Then the next wait is to be a good while off, but nobody wants to wait for
+    /// that now.
+    fn falls_short(&self) -> f64 {
+        let line = if self.headroom < FEEDS { Line { headroom: 1.0, ..*self } } else { *self };
+        let short = (1..=10 * FORESEEN).map(|tenths| {
+            let film = tenths as f64 / 10.0;
+            film - line.brings(film)
+        });
+        short.fold(0.0, f64::max) + UNEVEN + line.spare()
+    }
+
     /// The seconds of film to have in hand beyond that, on a line that is tight.
     fn spare(&self) -> f64 {
         let tight = ((TIGHT - self.headroom) * 2.0).clamp(0.0, 1.0);
@@ -217,6 +277,9 @@ impl Line {
     /// The seconds of film a player that ran dry needs in hand to go on. It has
     /// taken in so many since it last rested.
     fn lacks(&self, taken: f64) -> f64 {
+        if self.pace.appetite.is_steady() {
+            return self.falls_short().max(LEAST);
+        }
         if self.headroom < FEEDS {
             // The line does not keep up, whatever it did before. The next wait is
             // to be a good while off.
@@ -248,7 +311,7 @@ struct Place {
 impl Descriptor {
     pub fn new(session: Session, role: Role) -> Self {
         Descriptor {
-            patience: Patience { held: session.held(), late: Duration::ZERO },
+            patience: Patience { held: session.held(), late: Duration::ZERO, steady: session.steady() },
             session,
             role,
             places: Vec::new(),
@@ -329,6 +392,8 @@ struct Patience {
     held: watch::Receiver<bool>,
     /// How long it has been waiting of late.
     late: Duration,
+    /// Whether it runs dry, if it says so itself.
+    steady: Option<Arc<dyn Steady>>,
 }
 
 impl Patience {
@@ -353,11 +418,15 @@ impl Patience {
                 }
             }
             let asked = Instant::now();
-            let next = timeout(most.saturating_sub(self.late), reader.next()).await;
+            let wait = if self.steady.is_some() { ASKED } else { most.saturating_sub(self.late) };
+            let next = timeout(wait, reader.next()).await;
             self.late += asked.elapsed();
+            let low = LOW * pace.rate.max(1.0);
+            let lasts = |player: &Arc<dyn Steady>| player.left().is_none_or(|left| left > low);
+            let lasts = self.steady.as_ref().is_some_and(lasts);
             match next {
                 Ok(data) => return data,
-                Err(_) if reader.is_passed() => {}
+                Err(_) if lasts || reader.is_passed() => {}
                 Err(_) => {
                     let line = Line { pace, headroom: reader.speed() / pace.demand(), link: reader.link() };
                     reader.hold(line.lacks(reader.lasts(*since)));

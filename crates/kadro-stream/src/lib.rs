@@ -49,7 +49,7 @@ pub mod streams;
 pub mod webdav;
 
 pub use auth::Login;
-pub use descriptor::{Appetite, Descriptor};
+pub use descriptor::{Appetite, Descriptor, Steady};
 pub use disk::Disk;
 pub use drive::{Drive, Entry};
 pub use error::{Error, Result};
