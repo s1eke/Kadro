@@ -242,13 +242,8 @@ export function createSubtitles(session: Session) {
       shown.set(now);
       coming.set(soon);
     });
-  function look() {
-    clearTimeout(timer);
-    const now = track();
-    if (!now) return tell([], []);
-    const time = place();
-    void follow(now, time);
-    const { cues, reach } = now;
+  /** The first that begins after `time`. */
+  function after({ cues }: Track, time: number): number {
     let low = 0;
     let high = cues.length;
     while (low < high) {
@@ -256,14 +251,38 @@ export function createSubtitles(session: Session) {
       if (cues[middle]!.start <= time) low = middle + 1;
       else high = middle;
     }
+    return low;
+  }
+  /** What is on the screen at `time`, the first to appear first. */
+  function at(now: Track, time: number): Cue[] {
     const active: Cue[] = [];
-    let next = cues[low]?.start ?? Infinity;
-    for (let n = low - 1; n >= 0 && reach[n]! > time; n--) {
-      const cue = cues[n]!;
-      if (cue.end <= time) continue;
-      active.unshift(cue);
-      next = Math.min(next, cue.end);
+    for (let n = after(now, time) - 1; n >= 0 && now.reach[n]! > time; n--) {
+      if (now.cues[n]!.end > time) active.unshift(now.cues[n]!);
     }
+    return active;
+  }
+  /** What is on the screen now, and what will be each time that something appears in the next `seconds`. */
+  function ahead(seconds: number): (readonly Cue[])[] {
+    const now = track();
+    const moments: (readonly Cue[])[] = [shown()];
+    if (!now || !session.running()) return moments;
+    const time = place();
+    const until = time + seconds * session.speed();
+    for (let n = after(now, time); n < now.cues.length && now.cues[n]!.start < until; n++) {
+      moments.push(at(now, now.cues[n]!.start));
+    }
+    return moments;
+  }
+  function look() {
+    clearTimeout(timer);
+    const now = track();
+    if (!now) return tell([], []);
+    const time = place();
+    void follow(now, time);
+    const { cues } = now;
+    const low = after(now, time);
+    const active = at(now, time);
+    const next = Math.min(cues[low]?.start ?? Infinity, ...active.map(({ end }) => end));
     const soon: Cue[] = [];
     for (let n = low; n < cues.length && cues[n]!.start < time + SOON * session.speed(); n++) {
       if (cues[n]!.pictures.length > 0) soon.push(cues[n]!);
@@ -288,5 +307,5 @@ export function createSubtitles(session: Session) {
     clearTimeout(patient);
   });
 
-  return { files, track, shown, coming, failure, choose, add, take, toggle, nameOf };
+  return { files, track, shown, coming, ahead, failure, choose, add, take, toggle, nameOf };
 }

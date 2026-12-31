@@ -33,6 +33,13 @@ async function controls(app: App) {
   await app.wait(300);
 }
 
+/** Has it say that there is no film in this very file, and gives the place of that. */
+async function says(app: App) {
+  await app.dropFiles("id:video", [film("../desktop/playing.test.tsx")]);
+  await app.waitFor("role:alert");
+  return app.layout("role:alert")!;
+}
+
 /** Seconds of film in `ms` of the wall's clock. */
 async function gone(app: App, ms: number) {
   const from = clock(app).now;
@@ -117,6 +124,21 @@ describe("a film", () => {
     await app.keyboard.press("mod+left");
     await app.keyboard.press("mod+left");
     await app.waitFor("Good morning.", { timeout: 20_000 });
+  }, 60_000);
+
+  test("says nothing where lines will be", async () => {
+    const app = await plays("Harbour (2019).mp4");
+    await app.dropFiles("id:video", [film("../lines.srt")]);
+    // Two lines come after a minute.
+    while (clock(app).now < 45) await app.keyboard.press("right");
+    await app.waitUntil(() => clock(app).now >= 55, { timeout: 20_000 });
+    const { y, height } = await says(app);
+    // Under the pointer it stays.
+    await app.hover("role:alert");
+    await app.waitFor("text:And one with it.", { timeout: 20_000 });
+    expect(app.layout("role:alert")!.y).toBe(y);
+    const lines = ["One at the time.", "And one with it."].map((text) => app.layout(`text:${text} >> nth=0`)!.y);
+    expect(y + height).toBeLessThan(Math.min(...lines));
   }, 60_000);
 
   test("repeats a part of it", async () => {
@@ -243,6 +265,8 @@ describe("a film", () => {
     const film = { height: (1180 * 9) / 16, top: (760 - (1180 * 9) / 16) / 2 };
     expect(Math.abs(x + width / 2 - 590)).toBeLessThanOrEqual(1);
     expect(Math.abs(y + height - film.top - (film.height * 1010) / 1080)).toBeLessThanOrEqual(1);
+    const said = await says(app);
+    expect(said.y + said.height).toBeLessThan(app.layout("id:painted")!.y);
     for (let n = 0; n < 2; n++) await app.keyboard.press("right");
     await app.waitFor("id:painted", { state: "gone", timeout: 20_000 });
   }, 60_000);

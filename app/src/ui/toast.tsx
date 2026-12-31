@@ -1,4 +1,4 @@
-import { cleanup, Overlay, safeArea, signal, Text } from "nsh";
+import { cleanup, computed, effect, Overlay, safeArea, signal, Text, type ViewRef, windowSize } from "nsh";
 import { Toast, type ToastEntry, ToastManager, ToastStack } from "nsh/base";
 import { layout } from "../nav";
 import { playerShown } from "../player/queue";
@@ -12,6 +12,8 @@ interface Notice {
   bad?: boolean;
   /** What can be done about it. */
   action?: { text: string; run: () => void };
+  /** When it goes, unless the pointer is on it. */
+  until: number;
 }
 
 const manager = new ToastManager();
@@ -26,13 +28,14 @@ function sync() {
 }
 
 /** Says something for a while, at the lower edge. What it gives takes that back. */
-export function say(text: string, more?: Omit<Notice, "text">) {
+export function say(text: string, more?: Omit<Notice, "text" | "until">) {
   // A key that is held says the same thing again and again.
   const same = manager.visible(3).find(({ id, status }) => status !== "ending" && notices.get(id)?.text === text);
   if (same) return () => dismiss(same.id);
   const id = `notice-${++next}`;
-  notices.set(id, { text, ...more });
-  manager.push(id, null, { timeout: more?.action || more?.bad ? 7000 : 3500 });
+  const timeout = more?.action || more?.bad ? 7000 : 3500;
+  notices.set(id, { text, ...more, until: performance.now() + timeout });
+  manager.push(id, null, { timeout });
   sync();
   return () => dismiss(id);
 }
@@ -42,11 +45,13 @@ function dismiss(id: string) {
   sync();
 }
 
-/** How high the things at the lower edge of the player are. It says so itself. */
-export const overControls = signal(0);
-
-/** What stands at the lower edge: the player's things, or the tabs. */
-const clear = () => (playerShown() ? overControls() : layout() === "narrow" ? 72 : 24);
+/**
+ * How far above the player's lower edge a message covers nothing for `ms`: at `from`, or higher. The player says so
+ * itself.
+ */
+export const clearInPlayer = signal<((from: number, ms: number) => number) | null>(null);
+/** How high a message is, with two lines of text. */
+export const TALL = 64;
 
 /** Shows what `say` says. The shell has one. */
 export function Notices() {
@@ -65,11 +70,29 @@ function Stack() {
     if (manager.advance(open).changed) sync();
   }, 50);
   cleanup(() => clearInterval(timer));
+
+  /** What they made way for may come again: they stay up there, unless the window changes. */
+  const place = computed<{ where: string; up: number }>((before) => {
+    const clear = playerShown() ? clearInPlayer() : null;
+    const { width, height } = windowSize();
+    const where = `${clear !== null} ${width} ${height}`;
+    if (!clear) return { where, up: layout() === "narrow" ? 72 : 24 };
+    const until = Math.max(...shown().map(({ id }) => notices.get(id)?.until ?? 0));
+    return { where, up: clear(before?.where === where ? before.up : 0, Math.max(0, until - performance.now())) };
+  });
+  const up = computed(() => place().up);
+  let view: ViewRef | undefined;
+  effect(() => {
+    up();
+    view?.animateLayout({ type: "bezier", bezier: [0.2, 0, 0, 1], duration: 150 });
+  });
+
   return (
     <Overlay
+      ref={(overlay: ViewRef) => (view = overlay)}
       // Moved up, not padded: what stands below it must hear its presses.
       class="pointer-events-box-none inset-x-0 items-center px-4"
-      style={{ bottom: safeArea().bottom + clear() }}
+      style={{ bottom: safeArea().bottom + up() }}
     >
       <ToastStack
         placement="bottomCenter"

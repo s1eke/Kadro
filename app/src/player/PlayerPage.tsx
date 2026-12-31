@@ -35,10 +35,10 @@ import { Leader, Still } from "../ui/film";
 import { Icon } from "../ui/icon";
 import { ContextMenu } from "../ui/menu";
 import { Failed } from "../ui/state";
-import { overControls, say } from "../ui/toast";
+import { clearInPlayer, say, TALL } from "../ui/toast";
 import { beforeClosing } from "../ui/window";
 import { BOTTOM, fade, LowerBand, type PlayerParts, ThumbControls, TOP, UpperBand } from "./Controls";
-import { CueLayer } from "./Cues";
+import { clearOf, CueLayer, standing } from "./Cues";
 import { createCommands, inPlayer } from "./commands";
 import { FilmFacts } from "./FilmFacts";
 import { KEYS } from "./keys";
@@ -106,17 +106,24 @@ export function PlayerPage() {
   const room = () => ({ left: 0, top: 0, ...windowSize() });
   /** How high the card over the controls is, while there is one. */
   const card = signal(0);
-  effect(() => {
-    // Without one it is the time that is pointed at on the seek bar.
-    const high = card() > 0 ? 24 + card() + 8 : touch ? 16 : 40;
-    queueMicrotask(() => overControls.set(BOTTOM + high));
-  });
-  /** What of the edges the controls cover, or that card above them. */
+  /** How far up the lower edge is covered while the controls are there, or that card over them. */
+  const edge = () => (card() > 0 ? above() + card() : BOTTOM + (touch ? safeArea().bottom : 0)) + 12;
+  /** What of the edges is covered now. */
   const covered = () => {
     const { top, bottom } = touch ? safeArea() : { top: 0, bottom: 0 };
-    const shown = stage.shown() ? { above: TOP + top + 8, below: BOTTOM + bottom + 12 } : { above: 0, below: bottom };
-    return card() > 0 ? { ...shown, below: above() + card() + 12 } : shown;
+    const shown = stage.shown();
+    return { above: shown ? TOP + top + 8 : 0, below: shown || card() > 0 ? edge() : bottom };
   };
+  /** Messages stand over the controls, there or not, and over the subtitles as they are with them. */
+  const clear = (from: number, ms: number) => {
+    const { bottom } = safeArea();
+    // Without a card it is the time that is pointed at on the seek bar.
+    const least = Math.max(from, BOTTOM + (card() > 0 ? 24 + card() + 8 : touch ? 16 : 40));
+    const lines = subtitles.ahead(ms / 1000).flatMap((cues) => standing(cues, picture(), room(), edge()));
+    return Math.max(least, Math.min(clearOf(lines, bottom + least, TALL), windowSize().height - TALL) - bottom);
+  };
+  queueMicrotask(() => clearInPlayer.set(clear));
+  cleanup(() => queueMicrotask(() => clearInPlayer() === clear && clearInPlayer.set(null)));
 
   async function dropped(given: Dropped) {
     const paths = await filesOf(given.uris);

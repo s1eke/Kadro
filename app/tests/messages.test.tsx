@@ -1,5 +1,5 @@
 // What is said at the lower edge: how long it stays, and where it stands.
-import { expect, open, test } from "nsh/test";
+import { type App, describe, expect, open, test } from "nsh/test";
 
 test("a message goes by itself, but not from under the pointer", async () => {
   const app = await open("./parts/messages.tsx", { platform: "linux", width: 800, height: 600, clock: {} });
@@ -17,4 +17,87 @@ test("a message goes by itself, but not from under the pointer", async () => {
   expect(app.shows("It is back")).toBe(true);
   await app.clock!.runFor(2000);
   expect(app.shows("It is back")).toBe(false);
+});
+
+describe("over a film", () => {
+  const here = (name: string) => new URL(`./${encodeURI(name)}`, import.meta.url).href;
+  const HEIGHT = 760;
+
+  /** What `lines.srt` has in the first seconds, with half a second of nothing before each. */
+  const LINES = [
+    "One line.",
+    "Two lines,\nthe second below the first.",
+    "Here is one that nobody divided: it is too long for the picture, so it goes on in another line and, long as it is, in a third.",
+  ];
+
+  /** A film that nothing decodes, with those lines. */
+  async function plays() {
+    const app = await open("../App.tsx", { platform: "linux", width: 1180, height: HEIGHT, locale: "en-US" });
+    await app.waitFor("id:library");
+    await app.dropFiles("id:library", [here("films/Harbour (2019).mp4")]);
+    await app.waitFor("id:player");
+    await app.dropFiles("id:play", [here("lines.srt")]);
+    return app;
+  }
+  /** Has it say that there is no film in there. */
+  async function says(app: App) {
+    await app.dropFiles("id:play", [here("messages.test.tsx")]);
+    await app.waitFor("role:alert");
+  }
+  /** How far above the window's lower edge the message is. */
+  const above = (app: App) => {
+    const { y, height } = app.layout("role:alert")!;
+    return HEIGHT - y - height;
+  };
+  /** How high a text is. It is there nine times: eight are its outline. */
+  const high = (app: App, text: string) => app.layout(`text:${text} >> nth=0`)!.height;
+
+  test("a message stands over the controls, and over the lines that are there", async () => {
+    const app = await plays();
+    await says(app);
+    const free = above(app);
+    expect(free).toBe(128);
+    // With the controls lines begin 100 points above the edge. The message goes up for them, and never down.
+    let up = free;
+    for (const text of LINES) {
+      // They come half a second earlier.
+      await app.keyboard.press(",");
+      await app.waitFor(`text:${text}`);
+      await app.waitUntil(() => above(app) > up);
+      up = 100 + high(app, text) + 12;
+      expect(above(app)).toBe(up);
+      await app.keyboard.press(",");
+      await app.waitFor(`text:${text}`, { state: "gone" });
+      expect(above(app)).toBe(up);
+    }
+    expect(up).toBeGreaterThan(200);
+    // A window of another size has other places.
+    await app.setViewport(1180, HEIGHT - 60);
+    expect(above(app)).toBe(free + 60);
+  });
+
+  test("on a phone it goes over a line only where there is no room under it", async () => {
+    const app = await open("../App.tsx", { platform: "android", width: 412, height: 915, locale: "en-US", network: "live" });
+    await app.waitFor("id:library");
+    await app.press("Open address");
+    await app.type("label:Address", "http://127.0.0.1:18391/Lighthouse/Lighthouse%20E01.mkv");
+    await app.submit("label:Address");
+    await app.waitFor("id:player");
+    // Paused, it keeps its controls.
+    await app.keyboard.press("space");
+    for (let n = 0; n < 4; n++) await app.keyboard.press(",");
+    await app.waitFor("text:Good morning.", { timeout: 10_000 });
+    await app.keyboard.press("i");
+    const boxes = async () => {
+      await app.press("label:Copy");
+      await app.waitFor("role:status");
+      return { said: app.layout("role:status")!, line: app.layout("text:Good morning. >> nth=0")! };
+    };
+    const upright = await boxes();
+    expect(upright.said.y).toBeGreaterThan(upright.line.y + upright.line.height);
+    await app.setViewport(915, 412);
+    const { said, line } = await boxes();
+    // The controls take 104 points, and the line stands 12 over them.
+    expect(412 - said.y - said.height).toBeGreaterThanOrEqual(116 + line.height + 12);
+  });
 });
