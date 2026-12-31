@@ -2,7 +2,7 @@
 import "./assets/fonts/MartianMono-CnMd.ttf";
 import "./assets/fonts/MartianMono-CnRg.ttf";
 import { Player, System } from "kadro-native";
-import { effect, lifecycle, mount, setColorScheme, View } from "nsh";
+import { effect, lifecycle, mount, platform, setColorScheme, View } from "nsh";
 import { NavStack } from "nsh/base";
 import { Application, Window } from "nsh/desktop";
 import { setLocale, t } from "nsh/i18n";
@@ -19,7 +19,7 @@ import { Questions } from "./src/ui/dialog";
 import { Failed } from "./src/ui/state";
 import { Notices, say } from "./src/ui/toast";
 import { useTouchSizes } from "./src/ui/touch";
-import { fitScreen, show, titleBar } from "./src/ui/window";
+import { fitScreen, keepPlace, leaveFullScreen, show, titleBar } from "./src/ui/window";
 
 useTouchSizes();
 void start();
@@ -34,6 +34,7 @@ const ALONE = 1000;
 
 function App() {
   fitScreen();
+  keepPlace();
   // The lights go out for a film.
   effect(() => {
     const scheme = playerShown() || opening() ? "dark" : settings.appearance();
@@ -103,8 +104,11 @@ function Beginning() {
   );
 }
 
-mount(() => (
-  <Window id="main" restoreBounds titleBar={titleBar()}>
-    {App}
-  </Window>
-));
+const begin = () =>
+  mount(() => (
+    <Window id="main" restoreBounds titleBar={titleBar()}>
+      {App}
+    </Window>
+  ));
+if (platform.desktop) void leaveFullScreen().catch(() => {}).then(begin);
+else begin();

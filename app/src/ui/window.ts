@@ -1,6 +1,6 @@
 // The window, whose title bar the app draws itself.
 import { System } from "kadro-native";
-import { cleanup, effect, platform } from "nsh";
+import { cleanup, computed, effect, platform, Storage } from "nsh";
 import { currentWindow, titleBar as area, type TitleBarOptions, Window } from "nsh/desktop";
 
 /** The title bar, with the window's own buttons in it or without them. `nsh.json` has the same for the first moment. */
@@ -38,6 +38,37 @@ export function fitScreen() {
     const x = Math.max(room.origin.x, Math.min(origin.x, room.origin.x + room.size.width - width));
     const y = Math.max(room.origin.y, Math.min(origin.y, room.origin.y + room.size.height - height));
     queueMicrotask(() => win.setBounds({ origin: { x, y }, size: { width, height } }));
+  });
+}
+
+/** Where NSH keeps how the window is, for `restoreBounds`. */
+const KEPT = "nsh.window:main";
+/** Where Kadro does, as long as the window does not fill the screen. */
+const BEFORE = "window.before";
+
+/**
+ * Kadro may be closed while a film fills the screen, or go down with the computer. Its window would fill the screen the
+ * next time too, with the library in it and without its buttons. So it opens as it was before that. This is to be done
+ * before it opens: nobody sees anything of it then.
+ */
+export async function leaveFullScreen() {
+  const kept = await Storage.getItem(KEPT);
+  if (!kept || JSON.parse(kept).mode !== "fullScreen") return;
+  const before = await Storage.getItem(BEFORE);
+  await (before ? Storage.setItem(KEPT, before) : Storage.removeItem(KEPT));
+}
+
+/** Keeps how the window is while it does not fill the screen, for `leaveFullScreen`. */
+export function keepPlace() {
+  if (!platform.desktop) return;
+  const win = currentWindow();
+  const place = computed(() => {
+    const now = win.state()?.placement;
+    return now && now.mode !== "fullScreen" ? JSON.stringify(now) : null;
+  });
+  effect(() => {
+    const now = place();
+    if (now) void Storage.setItem(BEFORE, now).catch(() => {});
   });
 }
 
