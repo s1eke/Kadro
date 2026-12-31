@@ -128,9 +128,11 @@ mod tests {
                 let begun = tokio::time::Instant::now();
                 Box::pin(async move {
                     most.fetch_max(now.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
-                    let turn = line.lock().await;
-                    tokio::time::sleep(Duration::from_millis(each)).await;
-                    drop(turn);
+                    if each > 0 {
+                        // Not for no time either: on Windows that may be 15 ms.
+                        let _turn = line.lock().await;
+                        tokio::time::sleep(Duration::from_millis(each)).await;
+                    }
                     tokio::time::sleep_until(begun + Duration::from_millis(delay)).await;
                     now.fetch_sub(1, Ordering::Relaxed);
                     Ok(vec![(range.start / PIECE) as u8; (range.end - range.start) as usize].into())

@@ -9,7 +9,8 @@ use super::tests::{Rig, with_speakers};
 fn tones(rig: &Rig) -> [Vec<u32>; 2] {
     rig.run_for(Duration::from_millis(300));
     let sound = rig.hear(Duration::from_millis(500));
-    assert!(sound.len() > 40_000, "{}", sound.len());
+    // Of 48,000. GStreamer 1.24 lacks some at the beginning of LATM.
+    assert!(sound.len() > 36_000, "{}", sound.len());
     [0, 1].map(|side| {
         let sound: Vec<_> = sound[side..].iter().step_by(2).map(|value| f64::from(*value)).collect();
         let loud = |hz: f64| {
