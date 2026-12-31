@@ -14,3 +14,14 @@ workspace = true
 kadro-origin = { path = "../kadro-origin" }
 kadro-stream = { path = "../kadro-stream" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_UI_WindowsAndMessaging",
+] }
+# What `windows`' macros write names it.
+windows-core = "0.62.2"

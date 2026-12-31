@@ -2,11 +2,14 @@
 //! through `kadro-stream`.
 //!
 //! The crates with the players have them watch. It takes minutes and a film, so only
-//! when asked to: `-p kadro-gst` on Linux, `-p kadro-mf` on Windows.
+//! when asked to: `-p kadro-gst` on Linux, `-p kadro-native` on Windows.
 //!
 //! ```sh
 //! KADRO_FILM=film.mkv cargo test --release -p kadro-gst -- --ignored --nocapture smooth
 //! ```
+
+#[cfg(windows)]
+pub mod engine;
 
 use std::{
     cell::Cell,
@@ -37,12 +40,23 @@ pub trait Player {
 /// What the app would tell its core meanwhile. Nothing, when the film comes from the
 /// server itself.
 #[derive(Clone, Copy)]
-pub struct Core<'a>(Option<(&'a Streams, u32)>);
+pub struct Core<'a> {
+    stream: Option<(&'a Streams, u32)>,
+    /// When the user chose the film.
+    asked: Instant,
+}
+
+impl Core<'_> {
+    /// The number of the stream, if the film comes through one.
+    pub fn stream(&self) -> Option<u32> {
+        self.stream.map(|(_, id)| id)
+    }
+}
 
 /// How it went: seconds, but for the shares.
 #[derive(Debug, Default)]
 pub struct Run {
-    /// From opening it to the picture moving.
+    /// From choosing it to the picture moving.
     begins: f64,
     /// By speed, the share of the time the picture stood still after that.
     still: Vec<(f64, f64)>,
@@ -84,8 +98,9 @@ fn lines() -> [(&'static str, Conditions); 2] {
 }
 
 /// Has the film `KADRO_FILM` names watched by `play`, which opens the address and hands
-/// the player to [`watch`]. It has to be five minutes long.
-pub fn compare(play: impl Fn(&str, Core) -> Run) {
+/// the player to [`watch`]: from the server, and as one of these streams. It has to be five
+/// minutes long.
+pub fn compare(streams: &Streams, play: impl Fn(&str, Core) -> Run) {
     let film = PathBuf::from(std::env::var("KADRO_FILM").expect("KADRO_FILM names a film"));
     let name = film.file_name().unwrap().to_str().unwrap();
     let folder = film.parent().unwrap();
@@ -99,17 +114,15 @@ pub fn compare(play: impl Fn(&str, Core) -> Run) {
             (origin, url)
         };
         let (_origin, url) = start(conditions.clone());
-        println!("  direct  {}", play(&url, Core(None)));
+        println!("  direct  {}", play(&url, Core { stream: None, asked: Instant::now() }));
 
         let (_origin, url) = start(conditions);
-        let streams = runtime.block_on(Streams::start(None, 0)).unwrap();
         let file = HttpFile::new(Http::new().unwrap(), url.parse().unwrap(), Access::default());
         let asked = Instant::now();
         let ready = streams.open(file.unwrap(), None, Config::default());
         let ready = runtime.block_on(ready).unwrap();
-        let opened = asked.elapsed().as_secs_f64();
-        let mut ours = play(&ready.url, Core(Some((&streams, ready.id))));
-        ours.begins += opened;
+        let ours = play(&ready.url, Core { stream: Some((streams, ready.id)), asked });
+        streams.close(ready.id);
         println!("  kadro   {ours}");
         for (rate, share) in &ours.still {
             assert!(*share < 0.05, "{line}: at {rate}× it stood still {share}");
@@ -120,10 +133,10 @@ pub fn compare(play: impl Fn(&str, Core) -> Run) {
 /// Watches it at three speeds, then goes to and fro in it.
 pub fn watch(player: &dyn Player, core: Core) -> Run {
     let mut viewer = Viewer { player, core, rate: 1.0, told: Cell::new(None) };
-    let ready = viewer.until(|| player.ready());
+    viewer.until(|| player.ready());
     player.play();
-    let begins = ready + viewer.until(|| player.time() > 0.2) - 0.2;
-    let mut run = Run { begins, ..Run::default() };
+    viewer.until(|| player.time() > 0.2);
+    let mut run = Run { begins: core.asked.elapsed().as_secs_f64() - 0.2, ..Run::default() };
     for rate in [1.0, 2.0, 3.0] {
         viewer.set_rate(rate);
         run.still.push((rate, viewer.still(12.0)));
@@ -147,7 +160,7 @@ impl Viewer<'_> {
     fn turn(&self) {
         self.player.turn();
         // What the app does once a second.
-        if let Some((streams, id)) = self.core.0
+        if let Some((streams, id)) = self.core.stream
             && self.told.get().is_none_or(|at| at.elapsed() > Duration::from_secs(1))
         {
             self.told.set(Some(Instant::now()));
@@ -156,13 +169,12 @@ impl Viewer<'_> {
         }
     }
 
-    fn until(&self, done: impl Fn() -> bool) -> f64 {
+    fn until(&self, done: impl Fn() -> bool) {
         let start = Instant::now();
         while !done() {
             assert!(start.elapsed() < Duration::from_secs(60), "stuck");
             self.turn();
         }
-        start.elapsed().as_secs_f64()
     }
 
     fn set_rate(&mut self, rate: f64) {
@@ -194,7 +206,7 @@ impl Viewer<'_> {
     /// Goes to `time`, held there on the seek bar for `held` seconds.
     fn jump(&self, time: f64, held: f64) -> f64 {
         let aim = |time| {
-            if let Some((streams, id)) = self.core.0 {
+            if let Some((streams, id)) = self.core.stream {
                 streams.aim(id, time);
             }
         };

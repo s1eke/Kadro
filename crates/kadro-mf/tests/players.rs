@@ -2,8 +2,6 @@
 //! play by itself, or plays badly.
 #![cfg(windows)]
 
-mod engine;
-
 use std::{
     path::Path,
     sync::mpsc::Receiver,
@@ -11,19 +9,14 @@ use std::{
 };
 
 use kadro_mf::{Film, choose_sound, decode_sounds, film, on_card, watch};
+use kadro_viewer::engine::{self, player};
 use windows::{
-    Win32::{
-        Media::MediaFoundation::{
-            IMFMediaEngine, MF_MEDIA_ENGINE_EVENT, MF_MEDIA_ENGINE_EVENT_CANPLAY,
-            MF_MEDIA_ENGINE_EVENT_ENDED, MF_MEDIA_ENGINE_EVENT_ERROR,
-            MF_MEDIA_ENGINE_EVENT_STREAMRENDERINGERROR,
-        },
-        System::Ole::OleInitialize,
+    Win32::Media::MediaFoundation::{
+        IMFMediaEngine, MF_MEDIA_ENGINE_EVENT, MF_MEDIA_ENGINE_EVENT_CANPLAY, MF_MEDIA_ENGINE_EVENT_ENDED,
+        MF_MEDIA_ENGINE_EVENT_ERROR, MF_MEDIA_ENGINE_EVENT_STREAMRENDERINGERROR,
     },
     core::BSTR,
 };
-
-use engine::player;
 
 /// The address of a film of one of the crates.
 fn address(film: &str) -> String {
@@ -52,7 +45,7 @@ fn wait_for(
 
 #[test]
 fn a_film_lets_its_sound_be_chosen() {
-    unsafe { OleInitialize(None).unwrap() };
+    engine::begin();
     watch().unwrap();
     watch().unwrap();
     decode_sounds().unwrap();
@@ -103,7 +96,7 @@ fn on(src: &str) -> Vec<usize> {
 /// What Windows' own decoder does well goes through ours.
 #[test]
 fn a_usual_film_still_plays() {
-    unsafe { OleInitialize(None).unwrap() };
+    engine::begin();
     watch().unwrap();
     decode_sounds().unwrap();
     let src = address("kadro-mf/tests/films/usual.mp4");
@@ -123,7 +116,7 @@ fn a_usual_film_still_plays() {
 /// silent.
 #[test]
 fn films_that_list_their_speakers_play() {
-    unsafe { OleInitialize(None).unwrap() };
+    engine::begin();
     watch().unwrap();
     decode_sounds().unwrap();
     // Only Matroska says beforehand how many channels there are.
@@ -153,7 +146,7 @@ fn films_that_list_their_speakers_play() {
 /// A film that does not play is one that nothing is known of.
 #[test]
 fn a_film_that_fails_has_nothing() {
-    unsafe { OleInitialize(None).unwrap() };
+    engine::begin();
     watch().unwrap();
     let src = address("kadro-mf/tests/films/make.sh");
     let (player, heard) = player();

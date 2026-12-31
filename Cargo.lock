@@ -2530,6 +2530,8 @@ dependencies = [
  "kadro-origin",
  "kadro-stream",
  "tokio",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

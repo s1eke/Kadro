@@ -6,7 +6,9 @@ use std::{
 };
 
 use gst::glib;
+use kadro_stream::Streams;
 use kadro_viewer::{Core, Player, Run, compare, watch};
+use tokio::runtime::Runtime;
 
 use super::*;
 
@@ -96,5 +98,7 @@ fn play(url: &str, core: Core) -> Run {
 #[ignore = "takes minutes and a film"]
 fn smooth() {
     gst::init().unwrap();
-    compare(play);
+    let runtime = Runtime::new().unwrap();
+    let streams = runtime.block_on(Streams::start(None, 0)).unwrap();
+    compare(&streams, play);
 }
