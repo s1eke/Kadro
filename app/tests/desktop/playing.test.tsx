@@ -118,12 +118,25 @@ describe("a film", () => {
     await app.waitUntil(() => clock(app).now > to! + 1, { timeout: 20_000 });
   }, 60_000);
 
-  test("that ends is followed by the next, after a countdown", async () => {
-    const app = await plays("Lighthouse/Lighthouse E01.mkv");
+  test("that is over stays at its end, and starts over when asked", async () => {
+    const app = await plays("Harbour (2019).mp4");
     await controls(app);
     const { width } = app.layout("id:seek")!;
     await app.drag("id:seek", { x: width / 2 - 2 });
-    await app.waitFor("Next: Lighthouse E02", { timeout: 20_000 });
+    await app.waitFor("role:button[Play]", { timeout: 20_000 });
+    expect(clock(app).now).toBe(5400);
+    await app.press("role:button[Play]");
+    await app.waitUntil(() => clock(app).now < 20, { timeout: 20_000 });
+    await playing(app);
+  }, 60_000);
+
+  test("that ends is followed by the next, after a countdown", async () => {
+    const app = await plays("Lighthouse/Lighthouse E01.mkv");
+    await controls(app);
+    // To some seconds before its end: where no graphics card draws, this step takes longer than the countdown.
+    const { width } = app.layout("id:seek")!;
+    await app.drag("id:seek", { x: width / 2 - 17 });
+    await app.waitFor("Next: Lighthouse E02", { timeout: 30_000 });
     await app.waitFor("2/4", { timeout: 20_000 });
     await playing(app);
     expect(clock(app).length).toBe(1410);
