@@ -2418,9 +2418,11 @@ version = "0.1.0"
 dependencies = [
  "kadro-aac",
  "kadro-sound",
+ "kadro-stream",
  "kadro-viewer",
  "log",
  "percent-encoding",
+ "tokio",
  "windows",
  "windows-core",
 ]
@@ -2437,6 +2439,7 @@ dependencies = [
  "kadro-mf",
  "kadro-stream",
  "kadro-subtitle",
+ "kadro-viewer",
  "log",
  "ndk-context",
  "nsh-core",

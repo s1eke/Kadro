@@ -145,6 +145,11 @@ pub fn register() -> Result<(), Error> {
     registered.clone()
 }
 
+/// Whether a coded sound comes by this decoder.
+pub fn decodes(kind: &IMFMediaType) -> bool {
+    subtype(kind).is_some_and(|subtype| CODED.contains(&subtype))
+}
+
 #[implement(IClassFactory)]
 struct Factory;
 

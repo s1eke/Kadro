@@ -25,10 +25,12 @@ windows = { version = "0.62.2", features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Ole",
     "Win32_System_Variant",
-    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
 ] }
 # What `windows`' macros write names it.
 windows-core = "0.62.2"
 
 [target.'cfg(windows)'.dev-dependencies]
+kadro-stream = { path = "../kadro-stream" }
 kadro-viewer = { path = "../kadro-viewer" }
+tokio = { version = "1", features = ["rt-multi-thread"] }

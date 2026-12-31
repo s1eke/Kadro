@@ -85,6 +85,8 @@ const EMPTY: usize = 40;
 pub fn glimpses(address: &str) -> Result<Stills, NoStill> {
     #[cfg(target_os = "android")]
     let address = &crate::android::films::near(address);
+    #[cfg(windows)]
+    let address = &crate::films::near(address);
     Stills::open(address, Some(PREVIEW_WIDTH))
 }
 

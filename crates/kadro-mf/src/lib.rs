@@ -10,6 +10,7 @@
 #![cfg(windows)]
 
 mod formats;
+mod given;
 mod player;
 mod sound;
 mod still;
@@ -25,6 +26,7 @@ use windows::{
 };
 
 pub use formats::decodes;
+pub use given::{File, Give, Given, Gone, Packet, Packets, SCHEME, Wait, give, hold, left, needs};
 pub use player::{Film, Picture, Sound, choose_sound, film, on_card, watch};
 pub use sound::register as decode_sounds;
 pub use still::{StillError, Stills, Stopper};

@@ -19,9 +19,9 @@ use windows::{
             MF_MT_SUBTYPE, MF_MT_VIDEO_ROTATION, MF_PD_DURATION, MF_SOURCE_READER_ALL_STREAMS,
             MF_SOURCE_READER_ASYNC_CALLBACK, MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING,
             MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READER_MEDIASOURCE, MF_SOURCE_READERF_ENDOFSTREAM,
-            MF_XVP_DISABLE_FRC, MFCreateAttributes, MFCreateMediaType, MFCreateSourceReaderFromURL,
-            MFMediaType_Video, MFT_CATEGORY_VIDEO_DECODER, MFT_CATEGORY_VIDEO_PROCESSOR, MFVideoFormat_MPEG2,
-            MFVideoFormat_MPG1, MFVideoFormat_RGB32,
+            MF_XVP_DISABLE_FRC, MFCreateAttributes, MFCreateMediaType, MFCreateSourceReaderFromMediaSource,
+            MFCreateSourceReaderFromURL, MFMediaType_Video, MFT_CATEGORY_VIDEO_DECODER,
+            MFT_CATEGORY_VIDEO_PROCESSOR, MFVideoFormat_MPEG2, MFVideoFormat_MPG1, MFVideoFormat_RGB32,
         },
         System::{
             Com::{
@@ -35,7 +35,10 @@ use windows::{
     core::{Error, GUID, HRESULT, HSTRING, Interface, PWSTR, Ref, Result as Answer, implement},
 };
 
-use crate::start;
+use crate::{
+    given::{self, Reads},
+    start,
+};
 
 /// How long a film may take to get to another place. A picture is not worth a
 /// longer wait.
@@ -174,12 +177,16 @@ impl Stills {
             let settings = settings.ok_or(StillError::Nothing)?;
             settings.SetUnknown(&MF_SOURCE_READER_ASYNC_CALLBACK, &listener)?;
             settings.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
-            let reader = MFCreateSourceReaderFromURL(&HSTRING::from(address), &settings)?;
+            let reader = match given::source(address, Reads::AsAsked) {
+                Some(film) => MFCreateSourceReaderFromMediaSource(&film?, &settings)?,
+                None => MFCreateSourceReaderFromURL(&HSTRING::from(address), &settings)?,
+            };
             reader.SetStreamSelection(ALL, false)?;
             // Music has none.
             reader.SetStreamSelection(PICTURE, true).map_err(|_| StillError::Nothing)?;
             let film = reader.GetNativeMediaType(PICTURE, 0)?;
-            let slow = [MFVideoFormat_MPEG2, MFVideoFormat_MPG1].contains(&film.GetGUID(&MF_MT_SUBTYPE)?);
+            let slow = [MFVideoFormat_MPEG2, MFVideoFormat_MPG1].contains(&film.GetGUID(&MF_MT_SUBTYPE)?)
+                && !given::begins_at_keyframes(address);
             let wanted = MFCreateMediaType()?;
             wanted.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
             wanted.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;

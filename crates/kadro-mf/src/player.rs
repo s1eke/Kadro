@@ -29,14 +29,15 @@ use windows::{
         },
         Media::MediaFoundation::{
             CLSID_MFMediaEngineClassFactory, IMFAttributes, IMFDXGIDeviceManager, IMFMediaEngine,
-            IMFMediaEngineClassFactory, IMFMediaEngineClassFactory_Impl, IMFMediaEngineEx, IMFMediaError,
-            IMFMediaTimeRange, MF_E_SHUTDOWN, MF_MEDIA_ENGINE_DXGI_MANAGER,
-            MF_MEDIA_ENGINE_READY_HAVE_METADATA, MF_MEDIA_ENGINE_STATISTIC,
-            MF_MEDIA_ENGINE_STATISTIC_FRAMES_DROPPED, MF_MEDIA_ENGINE_STATISTIC_FRAMES_RENDERED,
-            MF_MT_AAC_PAYLOAD_TYPE, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
-            MF_MT_FRAME_RATE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION, MF_SD_LANGUAGE,
-            MF_SD_STREAM_NAME, MFAudioFormat_ADTS, MFMediaType_Audio, MFMediaType_Video, MFVideoFormat_WMV3,
-            MFVideoTransFunc_2084, MFVideoTransFunc_HLG,
+            IMFMediaEngineClassFactory, IMFMediaEngineClassFactory_Impl, IMFMediaEngineEx,
+            IMFMediaEngineExtension, IMFMediaError, IMFMediaTimeRange, MF_E_SHUTDOWN,
+            MF_MEDIA_ENGINE_DXGI_MANAGER, MF_MEDIA_ENGINE_EXTENSION, MF_MEDIA_ENGINE_READY_HAVE_METADATA,
+            MF_MEDIA_ENGINE_STATISTIC, MF_MEDIA_ENGINE_STATISTIC_FRAMES_DROPPED,
+            MF_MEDIA_ENGINE_STATISTIC_FRAMES_RENDERED, MF_MT_AAC_PAYLOAD_TYPE, MF_MT_AUDIO_NUM_CHANNELS,
+            MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_FRAME_RATE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
+            MF_MT_TRANSFER_FUNCTION, MF_SD_LANGUAGE, MF_SD_STREAM_NAME, MFAudioFormat_ADTS,
+            MFMediaType_Audio, MFMediaType_Video, MFVideoFormat_WMV3, MFVideoTransFunc_2084,
+            MFVideoTransFunc_HLG,
         },
         System::Com::{
             CLSCTX_INPROC_SERVER, CoGetClassObject, CoRegisterClassObject, IClassFactory, IClassFactory_Impl,
@@ -49,6 +50,7 @@ use windows::{
 
 use crate::{
     formats::{is_heard, name_of},
+    given::{Extension, HUSH},
     sound::NAME_IN_MATROSKA,
     start,
 };
@@ -166,6 +168,13 @@ struct Maker(IMFMediaEngineClassFactory);
 impl IMFMediaEngineClassFactory_Impl for Maker_Impl {
     fn CreateInstance(&self, flags: u32, attributes: Ref<IMFAttributes>) -> Answer<IMFMediaEngine> {
         let attributes = attributes.as_ref();
+        if let Some(attributes) = attributes {
+            // SAFETY: a plain call.
+            unsafe {
+                attributes
+                    .SetUnknown(&MF_MEDIA_ENGINE_EXTENSION, &IMFMediaEngineExtension::from(Extension))?
+            };
+        }
         // SAFETY: what the caller gives goes on as it is.
         let player = unsafe { self.0.CreateInstance(flags, attributes)? };
         if let Ok(engine) = player.cast() {
@@ -358,11 +367,13 @@ fn card(cards: &IMFDXGIDeviceManager) -> Option<ID3D11VideoDevice> {
     }
 }
 
-/// The numbers of the streams of one kind.
+/// The numbers of the streams of one kind that are in the film.
 fn streams(engine: &IMFMediaEngineEx, kind: GUID) -> Vec<u32> {
     // SAFETY: a plain call.
     let count = unsafe { engine.GetNumberOfStreams() }.unwrap_or_default();
-    (0..count).filter(|stream| guid(engine, *stream, &MF_MT_MAJOR_TYPE) == Some(kind)).collect()
+    let is_it = |stream: &u32| guid(engine, *stream, &MF_MT_MAJOR_TYPE) == Some(kind);
+    let is_there = |stream: &u32| about::<u32>(engine, *stream, &HUSH).is_none();
+    (0..count).filter(is_it).filter(is_there).collect()
 }
 
 fn size_of_picture(engine: &IMFMediaEngineEx) -> (u32, u32) {

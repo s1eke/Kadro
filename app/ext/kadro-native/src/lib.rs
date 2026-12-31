@@ -11,6 +11,8 @@ mod browser;
 mod core;
 mod covers;
 mod facts;
+#[cfg(windows)]
+mod films;
 mod glimpses;
 mod inside;
 mod library;

@@ -25,6 +25,8 @@ use crate::android::{
     facts as android,
     films::{self, Wrapped},
 };
+#[cfg(windows)]
+use crate::films::{self, Wrapped};
 use crate::{
     core::{Core, core, spot},
     covers::{self, Cover},
@@ -48,7 +50,8 @@ pub struct Open {
     /// The number of its stream, when Kadro reads it from the network.
     stream: Option<u32>,
     /// What its player reads, when that does not get along with the file here.
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", windows))]
+    #[cfg_attr(windows, expect(dead_code, reason = "it is there as long as the video is open"))]
     wrapped: Option<Wrapped>,
     /// What `Video` is given: `src`, and `spare`.
     src: Vec<String>,
@@ -307,11 +310,16 @@ impl Player {
                 Found::Direct(uri, true) => Wrapped::of(uri, false),
                 _ => None,
             };
+            #[cfg(windows)]
+            let wrapped = match &found {
+                Found::Direct(path, true) => Wrapped::of(path),
+                _ => None,
+            };
             let (src, stream, look, cached, jumps) = match found {
                 Found::Direct(uri, local) => {
-                    #[cfg(target_os = "android")]
+                    #[cfg(any(target_os = "android", windows))]
                     let better = wrapped.as_ref().map(|film| (film.film.clone(), film.look.clone()));
-                    #[cfg(not(target_os = "android"))]
+                    #[cfg(not(any(target_os = "android", windows)))]
                     let better: Option<(String, Option<String>)> = None;
                     let (film, pictures) = better.unzip();
                     let look = pictures.flatten().into_iter().chain(local.then(|| uri.clone()));
@@ -319,6 +327,10 @@ impl Player {
                 }
                 Found::Stream(ready) => {
                     let (src, look) = addresses_of(&core, &ready);
+                    #[cfg(windows)]
+                    if ready.cached {
+                        films::attend(&core, ready.id, src[0].clone());
+                    }
                     (src, Some(ready.id), look, ready.cached, ready.jumps)
                 }
             };
@@ -333,7 +345,7 @@ impl Player {
                 media: media.id,
                 title: media.title.clone(),
                 stream,
-                #[cfg(target_os = "android")]
+                #[cfg(any(target_os = "android", windows))]
                 wrapped,
                 src: src.clone(),
                 look,
@@ -394,7 +406,15 @@ impl Player {
             });
             return listing.await.unwrap_or(true);
         }
-        #[cfg(not(any(target_os = "android", target_os = "linux")))]
+        #[cfg(windows)]
+        if let Some((core, stream)) = stream_of(id) {
+            let unpacking = core.runtime.spawn({
+                let core = core.clone();
+                async move { core.streams.unpack(stream).await }
+            });
+            return unpacking.await.unwrap_or(true);
+        }
+        #[cfg(not(any(target_os = "android", target_os = "linux", windows)))]
         let _ = id;
         true
     }
@@ -846,6 +866,10 @@ async fn cover_of(
     };
     let taken = blocking(move || {
         let _turn = turn;
+        #[cfg(windows)]
+        let wrapped = look.first().and_then(|path| Wrapped::of(path));
+        #[cfg(windows)]
+        let look: Vec<_> = wrapped.iter().filter_map(|film| film.look.clone()).chain(look).collect();
         look.iter().find_map(|address| {
             let taken = Stills::open(address, Some(stills::WIDTH)).and_then(|video| video.telling());
             taken.inspect_err(|error| log::debug!("no picture of a video: {error}")).ok()
@@ -938,7 +962,9 @@ impl Open {
 fn addresses_of(core: &Core, ready: &Ready) -> (Vec<String>, Vec<String>) {
     #[cfg(target_os = "android")]
     let films = ready.cached.then(|| films::addresses(ready.id));
-    #[cfg(not(target_os = "android"))]
+    #[cfg(windows)]
+    let films = ready.cached.then(|| Some(films::addresses(ready.id, ready.name.as_deref())));
+    #[cfg(not(any(target_os = "android", windows)))]
     let films: Option<Option<(String, String)>> = None;
     let (film, pictures) = films.flatten().unzip();
     let src = film.into_iter().chain([ready.url.clone()]);
@@ -1025,7 +1051,11 @@ async fn open_stream(
             core.streams.close(ready.id);
             return Err(kadro_stream::Error::Storage);
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(windows)]
+        if ready.cached && looks {
+            core.streams.unpack(ready.id).await;
+        }
+        #[cfg(not(any(target_os = "android", windows)))]
         let _ = looks;
         Ok::<_, kadro_stream::Error>(ready)
     });
