@@ -88,7 +88,7 @@ Kadro 是一个开源的视频播放器，Linux、Android、Windows、macOS 和 
 | Linux（GTK 4.14、GStreamer 1.24 以上） | GStreamer，由 `crates/kadro-gst` 接到 GTK。NVIDIA、Intel 和 AMD 显卡硬解；HDR 影片转换到普通屏幕 | 在 Ubuntu 26.04 上用 NVIDIA 显卡运行，在 Ubuntu 24.04 上通过全部测试。没有在 Intel 和 AMD 显卡上试过 |
 | Android 8.0 以上 | 系统的 `MediaPlayer`，硬解由它决定。它不会解的声音从 Android 10 起由 `crates/kadro-sound` 解 | 在 Android 16 和 Android 11 的模拟器上运行，没有在真机上试过 |
 | iOS 15、macOS 14 以上 | 系统的 `AVPlayer`，硬解由它决定 | 没有构建过。Rust 部分通过了这两个系统的编译检查，界面只跑过不开窗口的测试 |
-| Windows 10 1809 以上 | 系统的 Media Foundation，硬解由它决定。它不会解的声音由 `crates/kadro-sound` 解 | 在 Windows 11 的虚拟机里运行。虚拟机没有显卡，所以没有见过它硬解 |
+| Windows 10 1809 以上 | 系统的 Media Foundation，影片由 `crates/kadro-mf` 交给它，硬解由它决定。它不会解的声音由 `crates/kadro-sound` 解 | 在 Windows 11 的虚拟机里运行。虚拟机没有显卡，所以没有见过它硬解 |
 
 NSH 的 `Video` 不提供音轨和取画面的接口，Linux、Android 和 Windows 上由 Kadro 自己补上。封面、进度条预览、保存画面和切换音轨因此在 iOS 和 macOS 上还没有。
 
@@ -110,7 +110,7 @@ AV1 用处理器解码的部分编在 Kadro 里，不用另装。
 
 其他系统上由系统的播放器决定：
 
-- **Windows** 认 MKV、WebM、MP4、TS、AVI、WMV 和 MPEG。DTS、TrueHD、FLAC、Opus、Vorbis 这些它不会解或解不全的声音由 Kadro 解。H.265、AV1、VP9 和 MPEG-2 的画面有时要到 Microsoft Store 装微软的扩展，Kadro 会说缺哪一个，并带你过去。FLV、RMVB 和 10 bit 的 H.264 放不了。
+- **Windows** 认 MKV、WebM、MP4、TS、AVI、WMV 和 MPEG。DTS、TrueHD、FLAC、ALAC、Opus、Vorbis 这些它不会解或解不全的声音由 Kadro 解。H.265、AV1、VP9 和 MPEG-2 的画面有时要到 Microsoft Store 装微软的扩展，Kadro 会说缺哪一个，并带你过去。FLV、RMVB、10 bit 的 H.264，和 AVI 里标成 `avc1` 的 H.264 放不了。
 - **Android** 的 `MediaPlayer` 不认 AVI 和 WMV，也不会解 MPEG-2 的画面。它不会解或者放不对的声音从 Android 10 起由 Kadro 解：AC-3、E-AC-3、DTS、TrueHD、ALAC，欧洲电视常用的 MP2，5.1 以上的 Opus 和 Vorbis，24 位的 PCM，还有一种会让它连影片都打不开的 5.1 AAC。
 - **iOS 和 macOS** 的 `AVPlayer` 不认 MKV、WebM 和 AVI。
 
@@ -123,6 +123,12 @@ AV1 用处理器解码的部分编在 Kadro 里，不用另装。
 - 没有索引的 MKV 和 WebM，例如没录完就断掉的、浏览器录下的。系统的播放器要先把整个文件读一遍才开始放；Kadro 立刻开始，拖到哪里再去找那里的画面。时长没有写明的，从文件末尾找出来。
 
 从网络上放没有索引的 MKV 和 WebM 时，Linux 的 GStreamer 也不能拖动，Kadro 给它补一份索引。
+
+Windows 上，网络影片的数据由 Kadro 直接交给系统的播放器，不用等它先存够几秒才开始放；网速跟不上时，画面和声音一起停、一起继续。下面几种还由 Kadro 先拆开，再把画面和声音一包一包地交过去，内容原样不动，拖到哪里就从哪里放：
+
+- TS。系统的播放器按码率估计位置，拖动后会落在目标后面。
+- 网络上的 MKV 和 WebM，和本机没有索引的。没有索引时，系统的播放器完全不能拖动。
+- 带着 ALAC 或 DTS 的 MP4 和 MOV，带着 MP2、AC-3 或 E-AC-3 的 MOV。系统的播放器看不见这些音轨，有时连影片也打不开。
 
 字幕不依赖系统。外挂的认 SRT、ASS、SSA、WebVTT、SAMI、MicroDVD 和 LRC，自动识别编码；影片自带的认 SRT、ASS、WebVTT、MP4 的文字字幕和蓝光的 PGS。
 
@@ -198,7 +204,7 @@ nsh package App.tsx --target windows       # .nsh\out\Kadro.zip，装了 Inno Se
 | `crates/kadro-files/` | 本地文件夹：浏览、排序 |
 | `crates/kadro-subtitle/` | 字幕：各种格式、编码识别、和影片配对 |
 | `crates/kadro-gst/` | Linux 的播放后端 |
-| `crates/kadro-mf/` | Windows 上补给 Media Foundation 的部分：声音、音轨、取画面 |
+| `crates/kadro-mf/` | Windows 的播放后端：把影片交给 Media Foundation，补上它缺的声音、选音轨和取画面 |
 | `crates/kadro-sound/` | 声音解码：AC-3、DTS、TrueHD、AAC、MP2、ALAC、FLAC、Opus、Vorbis、PCM |
 | `crates/kadro-aac/` | 读 AAC 的头：声道怎么排 |
 | `crates/kadro-origin/` | 测试用的服务器：可以限速、断线、不响应 |
@@ -214,6 +220,8 @@ nsh check                             # 类型，和漏掉的译文
 tools/test.sh                         # 界面，不开窗口
 tools/test.sh --desktop               # 在本机真实的窗口和播放器里放影片
 ```
+
+Windows 上直接运行 `cargo test --workspace`，`tools/test.sh` 在 Git Bash 里运行。
 
 - **改外观**：先改 `app/DESIGN.md` 和 `app/theme.json`，再改代码。`nsh run gallery.tsx --target linux` 摆出所有组件的每种样子。
 - **加一种语言**：在 `app/locales/` 里照 `en.yml` 写一份，设置里的语言列表会自己多出一项。`nsh check` 会指出漏掉的句子。
