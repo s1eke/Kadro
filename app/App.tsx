@@ -16,6 +16,7 @@ import { broken, given, start, started } from "./src/store/library";
 import { opening, playArguments, playHandedOver, playPaths } from "./src/store/open";
 import { settings } from "./src/store/settings";
 import { Questions } from "./src/ui/dialog";
+import { useFonts } from "./src/ui/fonts";
 import { Failed } from "./src/ui/state";
 import { Notices, say } from "./src/ui/toast";
 import { useTouchSizes } from "./src/ui/touch";
@@ -33,6 +34,7 @@ Application.on("reopen", show);
 const ALONE = 1000;
 
 function App() {
+  useFonts();
   fitScreen();
   keepPlace();
   // The lights go out for a film.

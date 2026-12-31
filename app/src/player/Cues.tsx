@@ -4,6 +4,7 @@ import type { Cue, CuePicture, CueSpan } from "kadro-native";
 import { computed, Image, Text, View } from "nsh";
 import { touch } from "../nav";
 import { settings } from "../store/settings";
+import { fontsOf } from "../ui/fonts";
 import { type Box, seen } from "./picture";
 
 /** Where the copies of a text lie that make up its outline. */
@@ -28,6 +29,7 @@ export function CueText(props: {
   const size = () => letters(props.height);
   const outline = () => Math.max(1, size() * 0.06);
   const look = () => ({
+    fontFamily: fontsOf(props.spans.map(({ text }) => text).join("")),
     fontSize: size(),
     lineHeight: leading(size()),
     textAlign: props.align ?? ("center" as const),
