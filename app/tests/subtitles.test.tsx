@@ -1,4 +1,5 @@
-// Which subtitles are on the screen when reading them takes a while, as it does from a server.
+// Which subtitles are on the screen: when reading them takes a while, as it does from a server, and when files are
+// dropped on a film.
 import { type App, expect, open, test } from "nsh/test";
 
 interface Answer {
@@ -106,4 +107,43 @@ test("those that were chosen before others that are wrong come in the end, and a
   await app.waitUntil(() => state(app) === "X, nothing, other");
   a.arrives();
   await app.waitUntil(() => state(app) === "A, A, other");
+});
+
+test("subtitle files that are dropped on a film are for that film, whether they can be shown or not", async () => {
+  const app = await open("../App.tsx", { platform: "linux", width: 1180, height: 760, locale: "en-US", clock: {} });
+  const here = (name: string) => new URL(`./${encodeURI(name)}`, import.meta.url).href;
+  await app.waitFor("id:library");
+  await app.dropFiles("id:library", [here("films/Harbour (2019).mp4")]);
+  await app.waitFor("id:player");
+  // Paused, it keeps its controls.
+  await app.keyboard.press("space");
+  /** What is said when these are dropped, and then the list of the subtitles, with a star at those that are on. */
+  async function drops(...names: string[]) {
+    await app.dropFiles("id:surface", names.map(here));
+    const said = app.texts("role:alert");
+    // That goes by itself, and is not there any more when others are dropped.
+    await app.clock!.runFor(10_000);
+    await app.press("id:subtitles-open");
+    await app.clock!.runFor(500);
+    const list = app.texts("role:radio").map((name) => {
+      const { checked } = app.accessibility(`role:radio[${name}]`)!;
+      return checked === "true" ? `${name}*` : name;
+    });
+    await app.keyboard.press("escape");
+    return [...said, ...list];
+  }
+  expect(await drops("wrong/Empty.srt")).toEqual(["There is no text in this file.", "None*", "Empty.srt"]);
+  // The first is shown. Where that cannot be, those that were on before stay.
+  expect(await drops("lines.srt", "wrong/Pictures.sub")).toEqual(["None", "lines.srt*", "Pictures.sub", "Empty.srt"]);
+  expect(await drops("wrong/Pictures.sub", "wrong/Empty.srt")).toEqual([
+    "These subtitles are pictures, which cannot be shown yet.",
+    "None",
+    "lines.srt*",
+    "Pictures.sub",
+    "Empty.srt",
+  ]);
+  expect((await drops("films/Lighthouse/notes.txt"))[0]).toBe("There is no video to play in there");
+  // With another film among them they are not for this one.
+  await app.dropFiles("id:surface", ["lines.srt", "films/Lighthouse/Lighthouse E01.mkv"].map(here));
+  await app.waitFor("text:Lighthouse E01");
 });

@@ -42,7 +42,7 @@ async function pickFile(session: Session): Promise<SubtitleFile | null | undefin
 async function pickSubtitle(session: Session, subtitles: SubtitleState) {
   try {
     const file = await pickFile(session);
-    if (file) await subtitles.take(file);
+    if (file) await subtitles.take([file]);
     else if (file === null) subtitles.failure.set("notSubtitles");
   } catch (error) {
     if (!codeOf(error)) console.warn(error);

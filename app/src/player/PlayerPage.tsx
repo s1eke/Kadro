@@ -1,5 +1,6 @@
 // The dark room: the picture on the whole window, the rest over it only while
 // it is needed.
+import { Subtitles } from "kadro-native";
 import {
   cleanup,
   computed,
@@ -127,9 +128,10 @@ export function PlayerPage() {
 
   async function dropped(given: Dropped) {
     const paths = await filesOf(given.uris);
-    // One file is a subtitle, or a video.
-    if (paths.length === 1 && (await subtitles.add(paths[0]!))) return;
-    void playDropped(given);
+    const files = paths.map((path) => Subtitles.byId(`file:${path}`)).filter((file) => file !== null);
+    // Subtitles alone are for the film that is on. Among videos they are found by their names.
+    if (session.opened() && files.length > 0 && files.length === paths.length) void commands.takeSubtitles(files);
+    else void playDropped(given);
   }
 
   return (

@@ -235,14 +235,11 @@ export function createSubtitles(session: Session) {
     return wrong;
   }
 
-  /** Takes a file from anywhere on this device. */
-  const add = (path: string) => take(Subtitles.byId(`file:${path}`));
-
-  /** Shows a file of the user's choice. Not when it is no subtitle file. */
-  async function take(file: SubtitleFile | null): Promise<boolean> {
-    if (!file) return false;
-    if (!beside().some((known) => known.id === file.id)) beside.set([file, ...beside()]);
-    return !(await choose(file.id));
+  /** Takes files from anywhere into the list, and shows the first. Tells the code of what is wrong with that. */
+  function take(given: readonly SubtitleFile[]): Promise<string | null> {
+    const fresh = given.filter((file) => !files().some((known) => known.id === file.id));
+    if (fresh.length > 0) beside.set([...fresh, ...beside()]);
+    return choose(given[0]!.id);
   }
 
   /** Off, or on again with the ones that were there. */
@@ -347,5 +344,5 @@ export function createSubtitles(session: Session) {
     clearTimeout(patient);
   });
 
-  return { files, track, shown, coming, ahead, failure, choose, add, take, toggle, nameOf };
+  return { files, track, shown, coming, ahead, failure, choose, take, toggle, nameOf };
 }

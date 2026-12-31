@@ -1,6 +1,6 @@
 // What the keys, the buttons and the menu of the player do: one place, so
 // that all of them do the same, and say the same.
-import { Player, System } from "kadro-native";
+import { Player, type SubtitleFile, System } from "kadro-native";
 import { signal } from "nsh";
 import { t } from "nsh/i18n";
 import { touch } from "../nav";
@@ -119,9 +119,10 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
     subtitlesInTime: later(0),
   };
 
-  /** The panel tells what is wrong with a file. It is not there when the menu is. */
-  async function chooseSubtitles(id: string) {
-    const wrong = await subtitles.choose(id);
+  /** Shows the first of these files, and has the others in the list. Says what is wrong with it: the panel, which tells
+   * that too, is not open when they come from the menu or are dropped on the film. */
+  async function takeSubtitles(files: readonly SubtitleFile[]) {
+    const wrong = await subtitles.take(files);
     if (!wrong) return;
     subtitles.failure.set(null);
     say(wrongWith(wrong), { bad: true });
@@ -215,7 +216,7 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
       label: subtitles.nameOf(file),
       checked: subtitles.track()?.id === file.id,
       disabled: !file.readable,
-      run: () => void chooseSubtitles(file.id),
+      run: () => void takeSubtitles([file]),
     })),
   ];
 
@@ -263,7 +264,8 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
     !touch && action("fullScreen", stage.full() ? "minimize" : "maximize"),
   ];
 
-  return { run, can, playButton, more, menu, speeds, voices, tracks, toggles, setRate, setVolume, fill, chooseSound };
+  const lists = { more, menu, speeds, voices, tracks, toggles };
+  return { run, can, playButton, ...lists, setRate, setVolume, fill, chooseSound, takeSubtitles };
 }
 
 /** `推后 0.5 秒`, `提前 1 秒`, `原时间`. */

@@ -1,4 +1,5 @@
 // What is still to come at the lower edge, over a film without a `Video`.
+import { Subtitles } from "kadro-native";
 import { effect, mount, Text } from "nsh";
 import { isLow } from "../../src/player/Cues";
 import { fromAddress, queue } from "../../src/player/queue";
@@ -19,7 +20,7 @@ function Film() {
     queueMicrotask(() => {
       session.onLoad({ duration: LENGTH, size: { width: 1280, height: 720 } });
       session.onProgress({ currentTime: 1, duration: LENGTH });
-      void subtitles.add("typeset.ass");
+      void subtitles.take([Subtitles.byId("file:typeset.ass")!]);
     });
   });
   /** What is on the screen together, each time that this changes. */
