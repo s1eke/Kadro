@@ -50,6 +50,8 @@ struct Recipe {
     cut: i64,
     late: i64,
     longer: i64,
+    /// How long nothing is heard at the beginning, in milliseconds.
+    quiet: i64,
     /// The picture stays the same, in milliseconds.
     still: Range<i64>,
     /// Pictures are said to be shown before their turn.
@@ -77,6 +79,7 @@ impl Default for Recipe {
             cut: 0,
             late: 0,
             longer: 0,
+            quiet: 0,
             still: 0..0,
             early: false,
             chunk: 500,
@@ -279,8 +282,8 @@ impl Recipe {
         let entry = atom(code, &[version.as_flattened(), numbers.as_flattened(), &longer, &more]);
         let hidden = self.cut * RATE / 1000;
         let mut track =
-            Track { handler: b"soun", entry, scale: RATE, edits: [0, hidden], ..Track::default() };
-        let mut plain = Vec::new();
+            Track { handler: b"soun", entry, scale: RATE, edits: [self.quiet, hidden], ..Track::default() };
+        let mut plain: Vec<(i64, _)> = Vec::new();
         let time = |at: i64| at * 1000 / RATE;
         match sound {
             Sound::Unknown => {
@@ -335,7 +338,8 @@ impl Recipe {
                 track.lasts = vec![[track.count(), each as u32]];
             }
         }
-        (track, plain)
+        let plain = plain.into_iter().map(|(time, data)| (time + self.quiet, data));
+        (track, plain.collect())
     }
 
     fn make(&self) -> Made {
@@ -682,6 +686,7 @@ async fn gives_every_packet_from_the_keyframe_on() {
     unpacks(plain(), "plain").await;
     unpacks(Recipe { open: true, chunk: 0, behind: true, ..plain() }, "one track behind the other").await;
     unpacks(Recipe { cut: 3010, ..plain() }, "cut in the middle of a group").await;
+    unpacks(Recipe { quiet: 730, ..plain() }, "sounds that come later").await;
 }
 
 async fn unpacks(recipe: Recipe, what: &str) {
@@ -689,7 +694,7 @@ async fn unpacks(recipe: Recipe, what: &str) {
     let film = Remux::open(made.place(), Can::PACKETS).await.unwrap().map(Arc::new).expect("a film");
     let expected = ["V_MPEG4/ISO/AVC", "A_AAC", "A_PCM/INT/BIG", "A_ALAC", "A_EAC3"];
     assert_eq!(codecs(&film), (1..).zip(expected).collect::<Vec<_>>());
-    let hidden = recipe.cut * RATE / 1000;
+    let hidden = (recipe.cut - recipe.quiet) * RATE / 1000;
     let length = recipe.seconds * RATE;
     let clip = |track, name, each: i64| -> Vec<Block> {
         let time = |number: i64| ((number * each - hidden) * 1000 + RATE / 2).div_euclid(RATE);
@@ -728,7 +733,7 @@ async fn unpacks(recipe: Recipe, what: &str) {
             assert!((time * RATE / 1000 + hidden - first).abs() <= RATE / 1000, "{what}: {first} at {time}");
             match next {
                 Some(next) => assert_eq!(first, next, "{what}"),
-                None => assert!((from..from + 100).contains(&time), "{what}: {time}"),
+                None => assert!((0..100).contains(&(time - from.max(recipe.quiet))), "{what}: {time}"),
             }
             next = Some(first + count);
         }
@@ -756,9 +761,36 @@ async fn takes_those_apart_that_have_to_be() {
         (Sound::Plain, true, None),
         (Sound::Unknown, false, None),
     ] {
-        let recipe = Recipe { sounds: vec![sound].leak(), quicktime, seconds: 2, ..Recipe::default() };
+        let sounds = vec![sound].leak();
+        let recipe = Recipe { sounds, quicktime, seconds: 2, early: true, ..Recipe::default() };
         let film = Remux::open(recipe.make().place(), Can::PACKETS).await.unwrap();
         assert_eq!(film.as_ref().map(|film| codecs(film)[1].1), codec, "{quicktime}");
+    }
+}
+
+/// Windows shows what is hidden in front, and begins everything at once. Others do as the film
+/// says.
+#[tokio::test]
+async fn takes_those_apart_whose_tracks_are_moved() {
+    const PLAIN: &[Sound] = &[Sound::Plain];
+    // Pictures that wait for others wait for 80 ms here, unless they are early.
+    for (sounds, early, cut, late, quiet, apart) in [
+        (PLAIN, true, 0, 0, 0, false),
+        (PLAIN, false, 0, 0, 0, true),
+        (PLAIN, true, 400, 0, 0, true),
+        (PLAIN, true, 0, 200, 0, true),
+        (PLAIN, true, 0, 0, 200, true),
+        (&[], true, 0, 0, 0, false),
+        (&[], false, 0, 0, 0, true),
+        // Windows may know that one.
+        (&[Sound::Plain, Sound::Unknown], false, 0, 0, 0, false),
+    ] {
+        let made = Recipe { sounds, early, cut, late, quiet, seconds: 2, ..Recipe::default() }.make();
+        let what = format!("{} sounds, {early}, {cut}, {late}, {quiet}", sounds.len());
+        for (can, apart) in [(Can::PACKETS, apart), (Can::PLAY, false), (CAN, false)] {
+            let film = Remux::open(made.place(), can).await.unwrap();
+            assert_eq!(film.is_some(), apart, "{what}, {can:?}");
+        }
     }
 }
 

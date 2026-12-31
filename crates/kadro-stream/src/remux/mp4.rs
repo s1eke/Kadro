@@ -18,13 +18,15 @@ use crate::{
     Index, Result,
     index::{
         Source,
-        mp4::{At, MP2, Samples, boxes, describe, descriptor, find, handler, movie, scale_of, tables},
+        mp4::{At, MP2, Samples, boxes, describe, descriptor, find, handler, movie, scale_of, shift, tables},
         tracks::Kind,
     },
 };
 
 /// How long before the sound that is wanted a decoder begins: it needs the packet before.
 const LEAD: i64 = SECOND / 20;
+/// A sound that comes so many seconds before its picture is noticed (EBU R 37).
+const NOTICED: f64 = 0.04;
 /// No picture is larger, and no packet.
 const LARGEST: u64 = 32 * 1024 * 1024;
 
@@ -70,7 +72,13 @@ impl Film {
         let shows = can.packets || (&code != b"vp09" || can.vp9_in_mp4) && !traks().any(has_alac);
         let sounds = traks().filter_map(|trak| sound(trak, scale, can));
         let (sounds, voices): (Vec<_>, Vec<_>) = sounds.unzip();
-        if shows && !voices.iter().any(|voice| voice.lost && voice.way != Way::Not) {
+        let lost = voices.iter().any(|voice| voice.lost && voice.way != Way::Not);
+        // Who takes packets passes over the lists of edits. But it may know a sound that does not
+        // come along.
+        let is_moved = |trak| shift(trak, scale).abs() > NOTICED;
+        let moved = || is_moved(shown) || traks().filter(|trak| handler(trak) == Some(b"soun")).any(is_moved);
+        let along = || voices.iter().all(|voice| voice.way != Way::Not);
+        if shows && !lost && !(can.packets && along() && moved()) {
             return None;
         }
         let mut tracks = vec![picture(shown, scale, &code, entry)?];

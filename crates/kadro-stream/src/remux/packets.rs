@@ -5,8 +5,10 @@
 //! read: on a line that is not much faster than the film the player ran dry with seconds of
 //! it here. It takes a file 256 KiB at a time, too, which is long to wait for on such a line.
 //! In a transport stream it lands behind the moment it is sent to: the next picture that it can
-//! begin with may be seconds away. And there are sounds in MP4 that it does not see, or that
-//! keep it from opening the film.
+//! begin with may be seconds away. There are sounds in MP4 that it does not see, or that keep
+//! it from opening the film. And it passes over the lists of edits there: the pictures of most
+//! films wait for others, and come 60 ms after their sound then. Of a film that was cut without
+//! coding it anew, what was cut off is shown.
 //!
 //! So Kadro takes the film apart by itself. What Windows is asked is only what the tracks are,
 //! and all it needs for that is what a Matroska says of itself in front of its first cluster.

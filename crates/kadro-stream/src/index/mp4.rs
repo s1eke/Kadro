@@ -288,7 +288,7 @@ pub(crate) fn describe(trak: &[u8], scale: f64) -> Option<tracks::Track> {
 
 /// How many seconds later than its samples say a track is shown, by its list
 /// of edits. `scale` is the movie's.
-fn shift(trak: &[u8], scale: f64) -> f64 {
+pub(crate) fn shift(trak: &[u8], scale: f64) -> f64 {
     let read = || {
         let media = f64::from(header_times(find(trak, &[b"mdia", b"mdhd"])?)?.0);
         let mut cursor = Cursor(find(trak, &[b"edts", b"elst"])?);
