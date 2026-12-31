@@ -22,9 +22,11 @@ stop() {
 }
 trap stop EXIT
 if [ "$(uname -s)" = Linux ]; then
-  # The folders it looks into are new ones, and so is the library that films play with.
+  # The folders it looks into are new ones, and so is the library that films play with. There is a film in them, as on
+  # most computers. Elsewhere it looks into the user's, and on the machines of CI nothing is in those.
   home=$(mktemp -d)
   mkdir -p "$home/Videos/Series"
+  cp "tests/films/Harbour (2019).mp4" "$home/Videos/Island.mp4"
   printf 'XDG_VIDEOS_DIR="%s/Videos"\nXDG_DOWNLOAD_DIR="%s"\nXDG_PICTURES_DIR="%s"\n' \
     "$home" "$home" "$home" > "$home/user-dirs.dirs"
   export XDG_CONFIG_HOME=$home

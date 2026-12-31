@@ -247,6 +247,14 @@ test("subtitles inside a film are listed too, those the user can read first", as
 
 describe("on a phone", () => {
   const phone = () => start({ platform: "android", width: 412, height: 915 });
+  /** Plays a film from the network. The library offers that only while it knows no films, the page of files always. */
+  async function opensAddress(app: App) {
+    await app.press("role:tab[Files]");
+    await app.press("Open address");
+    await app.type("label:Address", "https://example.com/Harbour.mp4");
+    await app.submit("label:Address");
+    await app.waitFor("id:player");
+  }
 
   test("the ways through the app are at the bottom, and back leads to the library", async () => {
     const app = await phone();
@@ -264,10 +272,7 @@ describe("on a phone", () => {
 
   test("the player closes a panel first, then itself", async () => {
     const app = await phone();
-    await app.press("Open address");
-    await app.type("label:Address", "https://example.com/Harbour.mp4");
-    await app.submit("label:Address");
-    await app.waitFor("id:player");
+    await opensAddress(app);
     await app.press("id:speed-open");
     await app.waitFor("id:speed");
     await app.back();
@@ -282,10 +287,7 @@ describe("on a phone", () => {
     const app = await start({ platform: "ios", width: 412, height: 915 });
     let name = "Harbour.mkv";
     app.onPick(() => [{ name, data: new TextEncoder().encode("1\n00:00:01,000 --> 00:00:02,000\nAhoy\n") }]);
-    await app.press("Open address");
-    await app.type("label:Address", "https://example.com/Harbour.mp4");
-    await app.submit("label:Address");
-    await app.waitFor("id:player");
+    await opensAddress(app);
     await app.press("id:subtitles-open");
     await app.press("Choose a file…");
     await app.waitFor("role:dialog[Subtitles] >> text:This is not a subtitle file.");
