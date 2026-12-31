@@ -1,6 +1,6 @@
 //! SMB, with a real Samba.
 
-use std::time::Duration;
+use std::{fs, time::Duration};
 
 use kadro_origin::made;
 use kadro_stream::{Access, Drive, Error};
@@ -68,10 +68,12 @@ async fn looks_into_shares_and_plays_from_them() {
     assert_eq!(session.info().name, Some(entry.name.clone()));
     assert!(plays(&session, 0..session.size()).await == film);
 
-    // One that was replaced is another film.
+    // One that was replaced is another film. A new file takes the old one's place, as programs do it: as
+    // long as anybody has a file open, older Sambas tell the time it had when it was opened.
     let before = file.open(0..10).await.unwrap().info;
     sleep(Duration::from_millis(20)).await;
-    samba.write(&format!("films/{FILM}"), &film[..2000]);
+    samba.write("films/new.mkv", &film[..2000]);
+    fs::rename(samba.at("films/new.mkv"), samba.at(&format!("films/{FILM}"))).unwrap();
     let after = nas.file(&entry.path).unwrap().open(0..10).await.unwrap().info;
     assert_ne!(before.tag, after.tag);
     assert_eq!(after.size, Some(2000));
