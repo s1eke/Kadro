@@ -86,7 +86,8 @@ export const foldersKey = computed<string>((before) =>
 /** Has them here for what cannot wait for the first page to show them. */
 export const loadServers = async () => servers.mutate(await Sources.list());
 
-const usual = resource(when(() => Number(allFiles())), () => Browser.usualFolders(), {
+/** The system's own folders, those too that the user took off the list. */
+export const usual = resource(when(() => Number(allFiles())), () => Browser.usualFolders(), {
   initialValue: [] as UsualFolder[],
 });
 

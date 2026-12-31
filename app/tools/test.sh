@@ -21,6 +21,14 @@ stop() {
   rm -r "$empty" ${home:+"$home"}
 }
 trap stop EXIT
+if [ "$(uname -s)" = Linux ]; then
+  # The folders it looks into are new ones, and so is the library that films play with.
+  home=$(mktemp -d)
+  mkdir -p "$home/Videos/Series"
+  printf 'XDG_VIDEOS_DIR="%s/Videos"\nXDG_DOWNLOAD_DIR="%s"\nXDG_PICTURES_DIR="%s"\n' \
+    "$home" "$home" "$home" > "$home/user-dirs.dirs"
+  export XDG_CONFIG_HOME=$home
+fi
 if [ "${1:-}" != --desktop ]; then
   [ $# -gt 0 ] || set -- tests/*.test.ts* tests/cloud/*.test.ts*
   LANG=en_US.UTF-8 nsh test "$@"
@@ -32,12 +40,6 @@ if [ "$(uname -s)" != Linux ]; then
   nsh test "$@" --headless --target "$(case $(uname -s) in Darwin) echo macos ;; *) echo windows ;; esac)"
   exit
 fi
-# The library it finds is a new one, and so are the folders it looks into.
-home=$(mktemp -d)
-mkdir "$home/Videos"
-printf 'XDG_VIDEOS_DIR="%s/Videos"\nXDG_DOWNLOAD_DIR="%s"\nXDG_PICTURES_DIR="%s"\n' \
-  "$home" "$home" "$home" > "$home/user-dirs.dirs"
 # Two films are in formats that nothing decodes while the tests run.
 without=$(printf '%s:NONE,' theoradec avdec_theora vorbisdec avdec_vorbis ivorbisdec)
-GST_PLUGIN_FEATURE_RANK=${without%,} XDG_CONFIG_HOME=$home LANG=en_US.UTF-8 \
-  nsh test "$@" --target linux --headless
+GST_PLUGIN_FEATURE_RANK=${without%,} LANG=en_US.UTF-8 nsh test "$@" --target linux --headless

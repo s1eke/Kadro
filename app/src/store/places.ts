@@ -3,7 +3,7 @@ import type { Place } from "kadro-native";
 import { t } from "nsh/i18n";
 import type { IconName } from "../ui/icon";
 import { nameAt } from "./address";
-import { type Folder, folders, isLocal, serverOf } from "./library";
+import { type Folder, isLocal, samePlace, serverOf, usual } from "./library";
 import { folderName } from "./open";
 
 /** What a folder of this device is called. The system's own have names in the app's language. */
@@ -24,12 +24,17 @@ export function nameOf(folder: Folder): string {
   }
 }
 
+/** What any folder is called, wherever it is told of: the system's own as above, and others by their `name`. */
+export function calledAt(place: Place, name: string): string {
+  const folder = usual().find((folder) => samePlace(folder.place, place));
+  return folder ? nameOf(folder) : name;
+}
+
 /** Where a video is: its folder, or its server. */
 export function whereOf(place: Place): string {
   if (place.kind === "file") {
     const path = place.path.replace(/[\\/][^\\/]*$/, "");
-    const folder = folders().find((folder) => folder.place.path === path);
-    return folder ? nameOf(folder) : folderName(path);
+    return calledAt({ kind: "file", path }, folderName(path));
   }
   if (isLocal(place)) return t("nav.device");
   const host = /^[^/]+:\/\/(?:[^@/]*@)?(\[[^\]]+\]|[^/:?#]+)/.exec(place.path)?.[1];

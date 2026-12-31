@@ -18,6 +18,7 @@ import {
   servers,
   stillOf,
 } from "../store/library";
+import { calledAt } from "../store/places";
 import { change, settings, type Settings } from "../store/settings";
 import { isKept, keepEntry } from "../store/sources";
 import { ofGuest, ofServer } from "../store/words";
@@ -41,12 +42,13 @@ export function FolderPage(props: { place: Place; title: string; way?: Crumb[] }
     () => `${foldersKey()} ${server()}`,
     () => Browser.list(props.place),
   );
+  const title = () => calledAt(props.place, props.title);
   return (
     <Page
-      title={props.title}
+      title={title()}
       testID="folder"
-      way={layout() === "narrow" ? undefined : () => <Way of={listing()?.way ?? props.way ?? []} title={props.title} />}
-      actions={isTop(props.place) ? undefined : () => <Pin place={props.place} name={props.title} />}
+      way={layout() === "narrow" ? undefined : () => <Way of={listing()?.way ?? props.way ?? []} title={title()} />}
+      actions={isTop(props.place) ? undefined : () => <Pin place={props.place} name={title()} />}
     >
       <If when={listing()} else={<NotYet error={listing.error()} place={props.place} retry={() => listing.refetch()} />}>
         {(found) => <Videos entries={found().entries} way={found().way} />}
@@ -95,7 +97,9 @@ function Way(props: { of: Crumb[]; title: string }) {
               class={`min-w-0 shrink rounded-control px-1.5 py-1 hover:bg-hover active:bg-press ${RING} first:-ml-1.5`}
               onPress={() => go(crumb())}
             >
-              <Text class="line-clamp-1 text-body text-muted-foreground">{crumb().name}</Text>
+              <Text class="line-clamp-1 text-body text-muted-foreground">
+                {calledAt(crumb().place, crumb().name)}
+              </Text>
             </View>
             <Icon name="chevron-right" class="size-3.5 tint-muted-foreground" />
           </>
