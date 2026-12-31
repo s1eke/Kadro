@@ -183,6 +183,8 @@ export function createSubtitles(session: Session) {
 
   /** Shows subtitles, or none for `""`, and those like them in the videos that follow. */
   async function choose(id: string): Promise<boolean> {
+    const now = session.opened();
+    const [before, liked] = [session.subtitle(), taste.subtitle];
     failure.set(null);
     session.setSubtitle(id);
     if (id === "") {
@@ -192,7 +194,12 @@ export function createSubtitles(session: Session) {
     }
     taste.subtitle = files().find((file) => file.id === id);
     const taken = await read(id);
-    if (!taken && session.subtitle() === id) failure.set(lost);
+    if (!taken && session.opened() === now && session.subtitle() === id) {
+      failure.set(lost);
+      // What was on the screen still is, and is wanted the next time.
+      session.setSubtitle(before);
+      taste.subtitle = liked;
+    }
     return taken;
   }
 

@@ -252,6 +252,44 @@ test("the subtitle panel says one thing of a file that it cannot show, and it is
   }
 });
 
+test("a subtitle file that cannot be shown changes nothing about what was chosen before it", async () => {
+  const chosen = pathsOf([new URL("./wrong/Empty.srt", import.meta.url).href]);
+  const app = await start({ modules: { "nsh/desktop": { "FileDialog.openFiles": chosen } } });
+  const on = (row: string) => app.accessibility(`role:radio[${row}]`)?.checked === "true";
+  /** Chooses these, and then tries the file. */
+  async function choosesBoth(row: string) {
+    await app.press("id:subtitles-open");
+    await app.waitFor(`role:radio[${row}]`);
+    await app.press(`role:radio[${row}]`);
+    await app.press("Choose a file…");
+    await app.waitFor("text:There is no text in this file.");
+    await app.keyboard.press("escape");
+  }
+  async function opens() {
+    await app.dropFiles("id:library", [film("../films-tracks/Regatta E01.mkv")]);
+    await app.waitFor("1/2");
+  }
+
+  await opens();
+  await choosesBoth("German");
+  await app.press("role:button[Back]");
+  await app.waitFor("id:library");
+  await opens();
+  await app.press("id:subtitles-open");
+  await app.waitUntil(() => on("German"));
+  await app.keyboard.press("escape");
+
+  // The film after it is played like it.
+  await choosesBoth("None");
+  await app.keyboard.press("pagedown");
+  await app.waitFor("2/2");
+  await app.press("id:subtitles-open");
+  await app.waitFor("role:radio[English]");
+  // Those that Kadro takes by itself would be on by then.
+  await app.wait(300);
+  expect(on("None")).toBe(true);
+});
+
 test("subtitles inside a film are listed too, those the user can read first", async () => {
   const app = await start();
   await app.dropFiles("id:library", [film("../films-tracks/Regatta E01.mkv")]);
