@@ -11,6 +11,7 @@ const LENGTH = 5400;
 /** By their servers: the second one sends them from their beginning only, a megabyte a second. */
 const FILMS = {
   "A long film": "http://127.0.0.1:18393/Long.mp4",
+  "One its server loses": "http://127.0.0.1:18393/Lost.mp4",
   "One that comes in order": "http://127.0.0.1:18395/Short.mp4",
   "One there is no room for": "http://127.0.0.1:18395/Long.mp4",
 };
@@ -58,7 +59,7 @@ function Film(props: { address: string }) {
         <Button
           label="The next is called otherwise in its list"
           onPress={() => {
-            queue.update((now) => [...now, { place: placeAt("http://127.0.0.1:18393/Short.mp4"), title: "Sh%6Frt" }]);
+            queue.update((now) => [...now, { place: placeAt("http://127.0.0.1:18393/First.mp4"), title: "F%69rst" }]);
             jump(at() + 1);
           }}
         />

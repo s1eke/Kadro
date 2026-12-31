@@ -12,7 +12,7 @@ void start();
 const nameOf = (id: string | null | undefined) => (id === "" ? "none" : (id?.match(/(\w+)\.srt$/)?.[1] ?? "nothing"));
 
 function Film() {
-  queue.set(["First", "Second", "Short"].map((name) => fromAddress(`http://127.0.0.1:18393/${name}.mp4`)));
+  queue.set(["First", "Second", "Third"].map((name) => fromAddress(`http://127.0.0.1:18393/${name}.mp4`)));
   const session = createSession(() => true);
   const subtitles = createSubtitles(session);
   const choose = (...names: string[]) => () => {

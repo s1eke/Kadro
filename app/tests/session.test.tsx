@@ -102,8 +102,8 @@ test("a film is called what its server calls it, whatever a list has", async () 
   const app = await plays("A long film");
   expect(app.texts("id:title")).toEqual(["Long"]);
   await app.press("label:The next is called otherwise in its list");
-  await app.waitUntil(() => app.texts("id:title")[0]!.startsWith("Sh"));
-  expect(app.texts("id:title")).toEqual(["Short"]);
+  await app.waitUntil(() => app.texts("id:title")[0]!.startsWith("F"));
+  expect(app.texts("id:title")).toEqual(["First"]);
 });
 
 test("a film its player gives up on is one that cannot be played", async () => {
@@ -113,10 +113,9 @@ test("a film its player gives up on is one that cannot be played", async () => {
 });
 
 test("a film that breaks off is not over", async () => {
-  const app = await plays("A long film");
+  const app = await plays("One its server loses");
   const state = () => app.texts("id:state")[0];
   await app.press("label:It plays at ten seconds");
-  // For the tests that follow as well.
   await app.press("label:Its server loses it");
   await app.press("label:Far on");
   await app.wait(1000);
