@@ -229,6 +229,8 @@ fn coding(kind: u8, about: &[u8], bluray: bool) -> Option<Coding> {
         0xd4 => Avs3,
         0xea => Vc1,
         0x80 if bluray => Pcm,
+        // Of cable television in North America.
+        0x80 => Mpeg2,
         0x81 => Ac3,
         // Where it is no Blu-ray, the first of them may be something else: see `tracks`.
         0x82 | 0x8a => Dts,
@@ -316,9 +318,10 @@ pub mod tests {
                 (0x81, 0x102, b"\x0a\x04eng\0"),
                 (0x06, 0x103, b"\x05\x04EAC3"),
                 (0x06, 0x104, b"\x59\x08deu\x10\0\x01\0\x01"),
+                (0x80, 0x105, b""),
                 // Known to nobody.
-                (0x06, 0x105, b"\x05\x04WHAT"),
-                (0x80, 0x106, b""),
+                (0x06, 0x106, b"\x05\x04WHAT"),
+                (0x90, 0x107, b""),
             ],
         );
         let found = tables.take(true, &streams);
@@ -334,6 +337,7 @@ pub mod tests {
                 (0x102, "AC-3", Some("eng")),
                 (0x103, "E-AC-3", None),
                 (0x104, "DVB", None),
+                (0x105, "MPEG-2", None),
             ]
         );
         // The same number means something else on a Blu-ray.
