@@ -19,7 +19,7 @@ import { Questions } from "./src/ui/dialog";
 import { Failed } from "./src/ui/state";
 import { Notices, say } from "./src/ui/toast";
 import { useTouchSizes } from "./src/ui/touch";
-import { show, titleBar } from "./src/ui/window";
+import { fitScreen, show, titleBar } from "./src/ui/window";
 
 useTouchSizes();
 void start();
@@ -33,6 +33,7 @@ Application.on("reopen", show);
 const ALONE = 1000;
 
 function App() {
+  fitScreen();
   // The lights go out for a film.
   effect(() => {
     const scheme = playerShown() || opening() ? "dark" : settings.appearance();

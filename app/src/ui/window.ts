@@ -1,6 +1,6 @@
 // The window, whose title bar the app draws itself.
 import { System } from "kadro-native";
-import { cleanup, platform } from "nsh";
+import { cleanup, effect, platform } from "nsh";
 import { currentWindow, titleBar as area, type TitleBarOptions, Window } from "nsh/desktop";
 
 /** The title bar, with the window's own buttons in it or without them. `nsh.json` has the same for the first moment. */
@@ -16,6 +16,30 @@ export const titleBar = (buttons = true): TitleBarOptions => ({
 export const onButtons = async () =>
   (platform.os === "windows" || platform.os === "linux") &&
   (await System.isPointerOnButtons(area().right, area().height));
+
+/**
+ * The window opens where it was last time. The screen may have less room by now, with everything on it made larger, or
+ * be another one: the window would reach under the taskbar then, and the player's buttons with it. NSH only sees to it
+ * that its title bar can be taken. Linux' desktops leave no window like that.
+ */
+export function fitScreen() {
+  if (platform.os !== "windows") return;
+  const win = currentWindow();
+  let done = false;
+  effect(() => {
+    const now = win.state();
+    if (done || !now?.display || now.mode !== "normal") return;
+    done = true;
+    const { origin, size } = now.bounds;
+    const room = now.display.visibleBounds;
+    const width = Math.min(size.width, room.size.width);
+    const height = Math.min(size.height, room.size.height);
+    if (width === size.width && height === size.height) return;
+    const x = Math.max(room.origin.x, Math.min(origin.x, room.origin.x + room.size.width - width));
+    const y = Math.max(room.origin.y, Math.min(origin.y, room.origin.y + room.size.height - height));
+    queueMicrotask(() => win.setBounds({ origin: { x, y }, size: { width, height } }));
+  });
+}
 
 /** How long the app stays at most once its window is closed, for what is still to be done, in milliseconds. */
 const STAYS = 2000;
