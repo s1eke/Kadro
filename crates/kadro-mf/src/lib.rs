@@ -12,6 +12,7 @@
 
 mod formats;
 mod given;
+mod jumps;
 mod player;
 mod sound;
 mod still;

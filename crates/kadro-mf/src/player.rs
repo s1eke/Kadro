@@ -3,7 +3,7 @@
 //! NSH has Windows make one for each film, and lets nobody else near it. Whoever asks
 //! for an object is given the program's own maker of it before the system's, if there
 //! is one. So Kadro has one: it leaves the making to the system's, and remembers what
-//! comes of it.
+//! comes of it. NSH is given that with help for [jumps](crate::jumps).
 
 use std::{
     cell::{Cell, RefCell},
@@ -31,13 +31,13 @@ use windows::{
             CLSID_MFMediaEngineClassFactory, IMFAttributes, IMFDXGIDeviceManager, IMFMediaEngine,
             IMFMediaEngineClassFactory, IMFMediaEngineClassFactory_Impl, IMFMediaEngineEx,
             IMFMediaEngineExtension, IMFMediaError, IMFMediaTimeRange, MF_E_SHUTDOWN,
-            MF_MEDIA_ENGINE_DXGI_MANAGER, MF_MEDIA_ENGINE_EXTENSION, MF_MEDIA_ENGINE_READY_HAVE_METADATA,
-            MF_MEDIA_ENGINE_STATISTIC, MF_MEDIA_ENGINE_STATISTIC_FRAMES_DROPPED,
-            MF_MEDIA_ENGINE_STATISTIC_FRAMES_RENDERED, MF_MT_AAC_PAYLOAD_TYPE, MF_MT_AUDIO_NUM_CHANNELS,
-            MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_FRAME_RATE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
-            MF_MT_TRANSFER_FUNCTION, MF_SD_LANGUAGE, MF_SD_STREAM_NAME, MFAudioFormat_ADTS,
-            MFMediaType_Audio, MFMediaType_Video, MFVideoFormat_WMV3, MFVideoTransFunc_2084,
-            MFVideoTransFunc_HLG,
+            MF_MEDIA_ENGINE_AUDIOONLY, MF_MEDIA_ENGINE_DXGI_MANAGER, MF_MEDIA_ENGINE_EXTENSION,
+            MF_MEDIA_ENGINE_READY_HAVE_METADATA, MF_MEDIA_ENGINE_STATISTIC,
+            MF_MEDIA_ENGINE_STATISTIC_FRAMES_DROPPED, MF_MEDIA_ENGINE_STATISTIC_FRAMES_RENDERED,
+            MF_MT_AAC_PAYLOAD_TYPE, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
+            MF_MT_FRAME_RATE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_MT_TRANSFER_FUNCTION, MF_SD_LANGUAGE,
+            MF_SD_STREAM_NAME, MFAudioFormat_ADTS, MFMediaType_Audio, MFMediaType_Video, MFVideoFormat_WMV3,
+            MFVideoTransFunc_2084, MFVideoTransFunc_HLG,
         },
         System::Com::{
             CLSCTX_INPROC_SERVER, CoGetClassObject, CoRegisterClassObject, IClassFactory, IClassFactory_Impl,
@@ -51,6 +51,7 @@ use windows::{
 use crate::{
     formats::{is_heard, name_of},
     given::{Extension, HUSH},
+    jumps::asked,
     sound::NAME_IN_MATROSKA,
     start,
 };
@@ -185,7 +186,10 @@ impl IMFMediaEngineClassFactory_Impl for Maker_Impl {
             players.push(Player { engine, cards: attributes.and_then(cards) });
             PLAYERS.with(|all| all.replace(players));
         }
-        Ok(player)
+        match attributes {
+            Some(attributes) if flags & MF_MEDIA_ENGINE_AUDIOONLY.0 as u32 == 0 => asked(player, attributes),
+            _ => Ok(player),
+        }
     }
 
     fn CreateTimeRange(&self) -> Answer<IMFMediaTimeRange> {

@@ -110,7 +110,8 @@ impl Player for Playback {
             match event {
                 MF_MEDIA_ENGINE_EVENT_ERROR => panic!("the film failed"),
                 MF_MEDIA_ENGINE_EVENT_CANPLAY => self.ready.set(true),
-                MF_MEDIA_ENGINE_EVENT_SEEKED => self.there.set(true),
+                // `kadro-mf` has it said on the way as well.
+                MF_MEDIA_ENGINE_EVENT_SEEKED => self.there.set(!unsafe { self.engine.IsSeeking() }.as_bool()),
                 _ => {}
             }
         }

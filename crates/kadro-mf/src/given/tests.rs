@@ -346,6 +346,17 @@ impl Playing {
         unsafe { self.engine.SetCurrentTime(time).unwrap() };
     }
 
+    /// Waits until it is there. That is said on the way as well.
+    fn arrives(&self) -> Vec<f64> {
+        let mut shown = Vec::new();
+        loop {
+            shown.extend(self.until(MF_MEDIA_ENGINE_EVENT_SEEKED));
+            if !unsafe { self.engine.IsSeeking() }.as_bool() {
+                return shown;
+            }
+        }
+    }
+
     fn plays(&self) {
         unsafe { self.engine.Play().unwrap() };
     }
@@ -378,12 +389,12 @@ fn a_recording_that_was_cut_short_plays_from_everywhere() {
     playing.plays();
     playing.plays_to(0.3);
     playing.goes_to(4.55);
-    playing.until(MF_MEDIA_ENGINE_EVENT_SEEKED);
+    playing.arrives();
     playing.plays_to(4.6);
     assert!(choose_sound(&address, 1));
     playing.pauses();
     playing.goes_to(2.05);
-    let mut shown = playing.until(MF_MEDIA_ENGINE_EVENT_SEEKED);
+    let mut shown = playing.arrives();
     playing.plays();
     shown.extend(playing.until(MF_MEDIA_ENGINE_EVENT_ENDED));
     // What was there before the jump may still come once.
@@ -425,7 +436,7 @@ fn a_film_without_a_sound_waits_when_it_is_told_to() {
     playing.goes_on_for(Duration::from_millis(500));
     assert!((playing.time() - 4.0).abs() < 0.02, "it is at {}", playing.time());
     waits(None);
-    playing.until(MF_MEDIA_ENGINE_EVENT_SEEKED);
+    playing.arrives();
     playing.plays_to(4.3);
     playing.until(MF_MEDIA_ENGINE_EVENT_ENDED);
 }
@@ -436,7 +447,7 @@ fn windows_reads_other_films_as_files() {
     playing.plays();
     playing.until(MF_MEDIA_ENGINE_EVENT_ENDED);
     playing.goes_to(0.5);
-    playing.until(MF_MEDIA_ENGINE_EVENT_SEEKED);
+    playing.arrives();
     playing.plays();
     playing.until(MF_MEDIA_ENGINE_EVENT_ENDED);
 }
@@ -447,7 +458,7 @@ fn a_film_that_was_paused_right_before_its_end_ends() {
     for (address, late) in [(unpacked("cut.mkv"), 5.5), (whole("usual.mp4", usize::MAX), 0.5)] {
         let playing = Playing::of(&address);
         playing.goes_to(late);
-        playing.until(MF_MEDIA_ENGINE_EVENT_SEEKED);
+        playing.arrives();
         playing.plays();
         playing.plays_to(late + 0.1);
         playing.pauses();

@@ -13,7 +13,8 @@ use kadro_viewer::engine::{self, player};
 use windows::{
     Win32::Media::MediaFoundation::{
         IMFMediaEngine, MF_MEDIA_ENGINE_EVENT, MF_MEDIA_ENGINE_EVENT_CANPLAY, MF_MEDIA_ENGINE_EVENT_ENDED,
-        MF_MEDIA_ENGINE_EVENT_ERROR, MF_MEDIA_ENGINE_EVENT_STREAMRENDERINGERROR,
+        MF_MEDIA_ENGINE_EVENT_ERROR, MF_MEDIA_ENGINE_EVENT_SEEKED,
+        MF_MEDIA_ENGINE_EVENT_STREAMRENDERINGERROR,
     },
     core::BSTR,
 };
@@ -141,6 +142,30 @@ fn films_that_list_their_speakers_play() {
         assert_eq!((sound.codec.as_str(), sound.channels), ("AAC", channels), "{name}");
         unsafe { player.Shutdown().unwrap() };
     }
+}
+
+/// NSH asks a paused player for pictures when it hears that it got there. It takes the first
+/// one, and gives up after a while: here after a single time.
+#[test]
+fn a_paused_film_shows_where_it_goes() {
+    engine::begin();
+    watch().unwrap();
+    decode_sounds().unwrap();
+    let (player, heard) = player();
+    unsafe { player.SetSource(&BSTR::from(address("kadro-mf/tests/films/ipcm.mp4"))).unwrap() };
+    wait_for(&player, &heard, |event| event == MF_MEDIA_ENGINE_EVENT_CANPLAY);
+    for place in [1.25, 1.35, 0.55, 1.75, 1.75] {
+        unsafe { player.SetCurrentTime(place).unwrap() };
+        let shown = loop {
+            let event = heard.recv_timeout(Duration::from_secs(5)).expect("the picture stays");
+            let picture = (event == MF_MEDIA_ENGINE_EVENT_SEEKED).then(|| engine::turn(&player));
+            if let Some(shown) = picture.flatten() {
+                break shown;
+            }
+        };
+        assert!((shown - place).abs() < 0.11, "it shows {shown} at {place}");
+    }
+    unsafe { player.Shutdown().unwrap() };
 }
 
 /// A film that does not play is one that nothing is known of.
