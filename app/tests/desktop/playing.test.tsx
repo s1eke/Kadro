@@ -1,7 +1,7 @@
 // Films that play: with the system's own windows and player, on a screen nobody sees.
 //   tools/test.sh --desktop
 // On Windows every step takes two seconds while one plays: a test cannot count on where the film is after it.
-import { type App, describe, expect, test } from "nsh/test";
+import { type App, describe, expect, open, test } from "nsh/test";
 import { film, onLinux, start } from "./start";
 
 const seconds = (clock: string) => clock.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
@@ -93,6 +93,18 @@ describe("a film", () => {
     await playing(app);
     expect(clock(app).now).toBeGreaterThanOrEqual(now);
     expect(clock(app).now).toBeLessThan(now + 30);
+  }, 60_000);
+
+  test("leaves a picture of where it was when its window is closed", async () => {
+    const app = await open("../parts/left.tsx", { platform: "linux", width: 1180, height: 760, network: "live" });
+    await app.waitFor("id:library", { timeout: 20_000 });
+    // The others are of one colour, which says nothing: no picture of them is kept.
+    await app.dropFiles("id:library", [film("../../../crates/kadro-aac/tests/films/sides.mkv")]);
+    await app.waitUntil(() => clock(app).now > 0, { timeout: 20_000 });
+    await app.keyboard.press("space");
+    await app.window("main").pressClose();
+    await app.waitUntil(() => Number(app.texts("id:position")[0]) > 0.5);
+    expect(app.texts("id:picture")[0]).toMatch(/\.jpg$/);
   }, 60_000);
 
   test("shows its subtitles when they are due", async () => {

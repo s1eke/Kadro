@@ -453,9 +453,9 @@ export function createSession(shown: () => boolean) {
   }
 
   /** With a picture of where it is, for the library: what is on the screen, as long as it is there. */
-  function keepAll() {
+  async function keepAll() {
     const now_ = opened();
-    if (now_ && loaded()) void Player.keep(now_.id, now(), duration()).catch(() => {});
+    if (now_ && loaded()) await Player.keep(now_.id, now(), duration()).catch(() => {});
   }
 
   const every = (ms: number, work: () => void) => {
@@ -497,7 +497,7 @@ export function createSession(shown: () => boolean) {
   effect(() => {
     // The system may end an app that is not in front without a word.
     const state = lifecycle();
-    if (state !== "active") untracked(() => (touch && pictured() ? keepAll() : keep()));
+    if (state !== "active") untracked(() => void (touch && pictured() ? keepAll() : keep()));
   });
   cleanup(() => {
     System.keepAwake(false);

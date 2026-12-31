@@ -23,7 +23,7 @@ import { root, roomy, touch } from "../nav";
 import { clock, pace, roughly, speed } from "../store/format";
 import { serverAsk } from "../store/asks";
 import { readAddress, serverAt } from "../store/address";
-import { keyOf, markOf, serverOf, stillOf } from "../store/library";
+import { keyOf, markOf, serverOf, started, stillOf } from "../store/library";
 import { type Dropped, filesOf, playDropped } from "../store/open";
 import { whereOf } from "../store/places";
 import { countOf } from "../store/playlists";
@@ -36,6 +36,7 @@ import { Icon } from "../ui/icon";
 import { ContextMenu } from "../ui/menu";
 import { Failed } from "../ui/state";
 import { overControls, say } from "../ui/toast";
+import { beforeClosing } from "../ui/window";
 import { BOTTOM, fade, LowerBand, type PlayerParts, ThumbControls, TOP, UpperBand } from "./Controls";
 import { CueLayer } from "./Cues";
 import { createCommands, inPlayer } from "./commands";
@@ -57,6 +58,14 @@ export function PlayerPage() {
   const subtitles = createSubtitles(session);
   const commands = createCommands(session, stage, sounds, subtitles);
   const parts: PlayerParts = { session, stage, commands, sounds, subtitles };
+
+  // The picture of where it is left takes some tenths of a second. Phones tell in another way that the app goes.
+  if (!touch && started()?.stills) {
+    beforeClosing(() => {
+      session.pause();
+      return session.keep();
+    });
+  }
 
   for (const { of } of KEYS) {
     for (const { command, keys, repeat } of of) {

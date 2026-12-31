@@ -19,7 +19,7 @@ import { Questions } from "./src/ui/dialog";
 import { Failed } from "./src/ui/state";
 import { Notices, say } from "./src/ui/toast";
 import { useTouchSizes } from "./src/ui/touch";
-import { titleBar } from "./src/ui/window";
+import { show, titleBar } from "./src/ui/window";
 
 useTouchSizes();
 void start();
@@ -27,7 +27,7 @@ void start();
 // It has one window: without it there is nothing left of the app, on a Mac too.
 Application.setQuitMode("lastWindowClosed");
 // The Dock's icon, or a second start of the app.
-Application.on("reopen", () => Window.get("main")?.focus());
+Application.on("reopen", show);
 
 /** How long the film that Kadro was started for has the window to itself before it is there, in milliseconds. */
 const ALONE = 1000;
