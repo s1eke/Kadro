@@ -5,7 +5,7 @@
 //! when asked to: `-p kadro-gst` on Linux, `-p kadro-native` on Windows.
 //!
 //! ```sh
-//! KADRO_FILM=film.mkv cargo test --release -p kadro-gst -- --ignored --nocapture smooth
+//! KADRO_FILM=/path/to/film.mkv cargo test --release -p kadro-gst -- --ignored --nocapture smooth
 //! ```
 
 #[cfg(windows)]
