@@ -375,7 +375,7 @@ impl Player {
             })
         });
         let ready = joined(ready.await)?;
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", windows))]
         if let Some(held) = session_of(id).map(|session| session.held()) {
             // Signals are for this thread only. It ends with the stream.
             Owner::detached().run(|| drop(spawn(watch(id, held))));
@@ -973,7 +973,7 @@ fn addresses_of(core: &Core, ready: &Ready) -> (Vec<String>, Vec<String>) {
 }
 
 /// Tells the interface whenever a video is to pause or to go on.
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", windows))]
 async fn watch(id: u32, mut held: tokio::sync::watch::Receiver<bool>) {
     let tell = |now: bool| {
         let all = global::<Held>();
@@ -986,6 +986,9 @@ async fn watch(id: u32, mut held: tokio::sync::watch::Receiver<bool>) {
     };
     while held.changed().await.is_ok() {
         let now = *held.borrow_and_update();
+        // Windows' player waits by itself, as long as there is something to hear it with.
+        #[cfg(windows)]
+        let now = now && !kadro_mf::can_be_heard();
         tell(now);
     }
     tell(false);

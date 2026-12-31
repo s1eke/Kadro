@@ -3,7 +3,7 @@ use std::{
     fs,
     path::PathBuf,
     ptr, slice,
-    sync::mpsc::Receiver,
+    sync::{MutexGuard, mpsc::Receiver},
     time::{Duration, Instant},
 };
 
@@ -282,7 +282,12 @@ fn a_sound_that_becomes_another_is_heard() {
 struct Playing {
     engine: IMFMediaEngine,
     heard: Receiver<MF_MEDIA_ENGINE_EVENT>,
+    _alone: Option<MutexGuard<'static, ()>>,
 }
+
+/// Where there is nothing to hear a film with, every player looks for that for two seconds
+/// before it begins, and the others do not do what they are told meanwhile.
+static ALONE: Mutex<()> = Mutex::new(());
 
 impl Playing {
     /// Opens a film, and waits until it can be played.
@@ -290,9 +295,10 @@ impl Playing {
         engine::begin();
         watch().unwrap();
         decode_sounds().unwrap();
+        let alone = (!can_be_heard()).then(|| lock(&ALONE));
         let (engine, heard) = engine::player();
         unsafe { engine.SetSource(&BSTR::from(address)).unwrap() };
-        let playing = Playing { engine, heard };
+        let playing = Playing { engine, heard, _alone: alone };
         playing.until(MF_MEDIA_ENGINE_EVENT_CANPLAY);
         playing
     }
@@ -343,6 +349,12 @@ impl Playing {
     fn plays(&self) {
         unsafe { self.engine.Play().unwrap() };
     }
+
+    /// Until everything stands still.
+    fn pauses(&self) {
+        unsafe { self.engine.Pause().unwrap() };
+        self.goes_on_for(Duration::from_millis(200));
+    }
 }
 
 impl Drop for Playing {
@@ -369,38 +381,50 @@ fn a_recording_that_was_cut_short_plays_from_everywhere() {
     playing.until(MF_MEDIA_ENGINE_EVENT_SEEKED);
     playing.plays_to(4.6);
     assert!(choose_sound(&address, 1));
+    playing.pauses();
     playing.goes_to(2.05);
-    playing.until(MF_MEDIA_ENGINE_EVENT_SEEKED);
-    let shown = playing.until(MF_MEDIA_ENGINE_EVENT_ENDED);
+    let mut shown = playing.until(MF_MEDIA_ENGINE_EVENT_SEEKED);
+    playing.plays();
+    shown.extend(playing.until(MF_MEDIA_ENGINE_EVENT_ENDED));
+    // What was there before the jump may still come once.
+    let shown: Vec<_> = shown.into_iter().skip_while(|&time| time > 4.5).collect();
     // The picture of the moment itself comes first, not that of the keyframe before.
     assert!((shown[0] - 2.05).abs() < 0.11, "{shown:?}");
     assert!(shown.is_sorted() && shown.len() > 20, "{shown:?}");
 }
 
 /// Its player gets a sound that is not in the film. Nobody is told of that one, and the clock
-/// waits.
+/// waits. Where there is nothing to hear it with, the player is paused as well, as in Kadro.
 #[test]
 fn a_film_without_a_sound_waits_when_it_is_told_to() {
     let address = unpacked("mute.mkv");
     let playing = Playing::of(&address);
+    let waits = |wait: Option<Wait>| {
+        hold(&address, wait);
+        match wait {
+            _ if can_be_heard() => {}
+            Some(_) => unsafe { playing.engine.Pause().unwrap() },
+            None => playing.plays(),
+        }
+    };
     assert!(film(&address).unwrap().sounds.is_empty());
     playing.plays();
     playing.plays_to(0.5);
     let (left, needs) = (left(&address).unwrap(), needs(&address).unwrap());
     assert!(left > 0.0 && left < 6.0 && needs > 0.0, "{left} s left, {needs} needed");
 
-    hold(&address, Some(Wait::Here));
+    waits(Some(Wait::Here));
     playing.goes_on_for(Duration::from_millis(100));
     let went = playing.goes_on_for(Duration::from_millis(400));
     assert!(went < 0.02, "it went on for {went} s");
-    hold(&address, None);
+    waits(None);
     playing.plays_to(1.0);
 
-    hold(&address, Some(Wait::There));
+    waits(Some(Wait::There));
     playing.goes_to(4.0);
     playing.goes_on_for(Duration::from_millis(500));
     assert!((playing.time() - 4.0).abs() < 0.02, "it is at {}", playing.time());
-    hold(&address, None);
+    waits(None);
     playing.until(MF_MEDIA_ENGINE_EVENT_SEEKED);
     playing.plays_to(4.3);
     playing.until(MF_MEDIA_ENGINE_EVENT_ENDED);
@@ -426,8 +450,7 @@ fn a_film_that_was_paused_right_before_its_end_ends() {
         playing.until(MF_MEDIA_ENGINE_EVENT_SEEKED);
         playing.plays();
         playing.plays_to(late + 0.1);
-        unsafe { playing.engine.Pause().unwrap() };
-        playing.goes_on_for(Duration::from_millis(200));
+        playing.pauses();
         playing.plays();
         playing.until(MF_MEDIA_ENGINE_EVENT_ENDED);
     }

@@ -27,14 +27,22 @@ use std::{
 };
 
 use windows::{
-    Win32::Media::MediaFoundation::{
-        IMFAsyncCallback, IMFAsyncResult, IMFByteStream, IMFMediaEngineExtension,
-        IMFMediaEngineExtension_Impl, IMFMediaSource, MF_E_UNSUPPORTED_SCHEME, MF_MEDIA_ENGINE_CANPLAY,
-        MF_MEDIA_ENGINE_CANPLAY_NOT_SUPPORTED, MF_OBJECT_MEDIASOURCE, MF_OBJECT_TYPE,
+    Win32::{
+        Media::{
+            Audio::{IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eMultimedia, eRender},
+            MediaFoundation::{
+                IMFAsyncCallback, IMFAsyncResult, IMFByteStream, IMFMediaEngineExtension,
+                IMFMediaEngineExtension_Impl, IMFMediaSource, MF_E_UNSUPPORTED_SCHEME,
+                MF_MEDIA_ENGINE_CANPLAY, MF_MEDIA_ENGINE_CANPLAY_NOT_SUPPORTED, MF_OBJECT_MEDIASOURCE,
+                MF_OBJECT_TYPE,
+            },
+        },
+        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
     },
     core::{BOOL, BSTR, IUnknown, Interface, OutRef, Ref, Result as Answer, implement},
 };
 
+use crate::start;
 use bytes::{Who, lock, told};
 pub use film::HUSH;
 
@@ -152,6 +160,22 @@ pub enum Wait {
 
 /// The films whose players are to wait.
 static HELD: Mutex<BTreeMap<String, Wait>> = Mutex::new(BTreeMap::new());
+
+/// Whether there is anything to hear a film with. The clock of a player goes by that, and it
+/// waits for no more than what is heard. Without it the player that is to [wait](hold) has to be
+/// paused as well.
+pub fn can_be_heard() -> bool {
+    let device = || {
+        start()?;
+        // SAFETY: plain calls.
+        unsafe {
+            let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)?;
+            all.GetDefaultAudioEndpoint(eRender, eMultimedia)
+        }
+    };
+    let device: Answer<IMMDevice> = device();
+    device.is_ok()
+}
 
 /// Has the player of the film at an address wait, or go on. It may be told before it has
 /// opened the film.
