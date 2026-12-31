@@ -13,6 +13,7 @@ pub mod tables;
 use std::collections::HashMap;
 
 use futures_util::future::join3;
+use kadro_aac::Speakers;
 
 use self::{
     packets::{Layout, Packet, Packets, Unit, ticks},
@@ -228,8 +229,9 @@ struct Beginning {
     /// How far sound lies behind the pictures, in ticks.
     behind: i64,
     sounds: HashMap<u16, Voice>,
-    /// What may be sounds: another frame like it will tell.
-    maybe: HashMap<u16, Voice>,
+    /// What may be sounds: another frame like it will tell. The speakers of AAC may be listed
+    /// in its first packet only.
+    maybe: HashMap<u16, (Voice, Speakers)>,
 }
 
 impl Beginning {
@@ -348,17 +350,22 @@ impl Beginning {
                     return;
                 }
                 let maybe = self.maybe.get(&stream);
-                let first = first_frame(coding, unit.data(), maybe.map(|voice| &voice.frame));
+                let first = first_frame(coding, unit.data(), maybe.map(|(voice, _)| &voice.frame));
                 let (First::At(at, frame) | First::Maybe(at, Some(frame))) = first else {
                     return;
                 };
-                let (channels, setup) = told(coding, &frame, &unit.data()[at..])
-                    .or_else(|| maybe.map(|voice| (voice.channels, voice.setup.clone())))
+                let like = maybe.filter(|(voice, _)| voice.frame.is_like(&frame));
+                let mut speakers = like.map(|(_, speakers)| speakers.clone()).unwrap_or_default();
+                let (channels, setup) = told(coding, &frame, &unit.data()[at..], &mut speakers)
+                    .or_else(|| maybe.map(|(voice, _)| (voice.channels, voice.setup.clone())))
                     .unwrap_or_default();
                 let voice =
                     Voice { stream, coding, language: listed.language.clone(), frame, channels, setup };
-                let voices = if matches!(first, First::At(..)) { &mut self.sounds } else { &mut self.maybe };
-                voices.insert(stream, voice);
+                if matches!(first, First::At(..)) {
+                    self.sounds.insert(stream, voice);
+                } else {
+                    self.maybe.insert(stream, (voice, speakers));
+                }
             }
             Sort::Picture | Sort::Subtitle => {}
         }

@@ -30,7 +30,7 @@ impl Frame {
     }
 
     /// Whether both may be of the same sound: only their lengths differ then.
-    fn is_like(&self, other: &Frame) -> bool {
+    pub fn is_like(&self, other: &Frame) -> bool {
         let sort = |frame: &Frame| (frame.sort, frame.rate, frame.channels, frame.samples);
         sort(self) == sort(other)
     }
@@ -145,12 +145,12 @@ fn aac_latm(data: &[u8], known: Option<&Frame>) -> Option<Frame> {
 }
 
 /// How many channels a sound has, and what its decoder has to know (`AudioSpecificConfig`
-/// of AAC), by the bytes a frame begins with. Nothing if that frame does not say it.
-pub fn told(coding: Coding, frame: &Frame, data: &[u8]) -> Option<(u32, Vec<u8>)> {
+/// of AAC), by the bytes a frame begins with and the `speakers` that were listed before.
+/// Nothing if that frame does not say it.
+pub fn told(coding: Coding, frame: &Frame, data: &[u8], speakers: &mut Speakers) -> Option<(u32, Vec<u8>)> {
     match coding {
         Coding::Aac => {
             let head = Head::read(data)?;
-            let mut speakers = Speakers::default();
             let packet = &data[..head.len.min(data.len())];
             Some((speakers.channels(&head, packet), speakers.setup(&head, packet)))
         }
@@ -324,6 +324,7 @@ pub mod tests {
         let made = adts(&[1; 100]);
         assert_eq!(read(Coding::Aac, &made[..16]), Some((107, 1024, 48_000, 2)));
         let Next::Frame(aac) = frame(Coding::Aac, &made, None) else { panic!() };
+        let told = |coding, frame: &_, data: &[u8]| told(coding, frame, data, &mut Speakers::default());
         assert_eq!(told(Coding::Aac, &aac, &made), Some((2, STEREO.to_vec())));
         // Layer II at 192 kbit/s and 48 kHz, layer III at 128 and 44.1, padded.
         assert_eq!(read(Coding::Mpeg, &[0xff, 0xfd, 0xa4, 0]), Some((576, 1152, 48_000, 2)));
@@ -348,6 +349,7 @@ pub mod tests {
     #[test]
     fn a_frame_that_says_nothing_is_like_the_one_before() {
         let latm = Coding::AacLatm;
+        let told = |coding, frame: &_, data: &[u8]| told(coding, frame, data, &mut Speakers::default());
         let (first, second) = (loas(Some(STEREO), &[1; 300]), loas(None, &[2; 90]));
         let Next::Frame(one) = frame(latm, &first, None) else { panic!() };
         let usual = Frame { len: first.len(), header: 0, samples: 1024, rate: 48_000, channels: 2, sort: 0 };

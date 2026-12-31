@@ -1017,6 +1017,41 @@ async fn speakers_are_told_at_the_beginning() {
     }
 }
 
+/// Eight speakers take so many bytes that each packet is a unit of its own, and only the
+/// first one lists them. The others begin like 5.1.
+#[tokio::test]
+async fn a_list_of_speakers_is_kept_until_the_sound_is_known() {
+    let listed = |data: &[u8]| {
+        let mut packet = adts(data);
+        // No number for its speakers.
+        packet[3] &= 0x3f;
+        packet
+    };
+    let list = b"\xa0\x99\x09\x00\x04\x00\x18\xc8\x0dLavc62.11.100";
+    let mut file = [packets(0, &of_programs(&[0x1000])), {
+        let streams = of_streams(b"", &[(0x1b, 0x100, b""), (0x0f, 0x101, b"")]);
+        packets(0x1000, &streams)
+    }]
+    .concat();
+    for number in 0..50 {
+        let slice = [&[0x65, 0x88][..], &filler(number, 900)].concat();
+        let picture = marked(&[&[9, 0xf0], &SPS, &PPS, &slice]);
+        let sound = match number {
+            0 => listed(&[&list[..], &filler(number, 900)].concat()),
+            _ => listed(&[&[0x21][..], &filler(number, 900)].concat()),
+        };
+        file.extend(packets(0x100, &unit(0xe0, 90_000 + number * PICTURE, &picture)));
+        file.extend(packets(0x101, &unit(0xc0, 90_000 + number * FRAME, &sound)));
+    }
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("film.ts");
+    std::fs::write(&path, file).unwrap();
+    let film = Remux::open(Place::File(Arc::new(File::open(path).unwrap())), CAN).await.unwrap().unwrap();
+    assert_eq!(film.voices[0].channels, 8);
+    let setup = &ts(&film).stream.sounds[0].setup;
+    assert_eq!(setup, &[0x11, 0x80, 0x04, 0xc8, 0x48, 0x00, 0x20, 0x00, 0xc6, 0x40, 0x00]);
+}
+
 /// Six speakers in a list keep Android's player from opening a film at all: it gets samples.
 /// Each speaker has a tone, a tenth as loud as can be.
 #[tokio::test]
