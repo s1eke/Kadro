@@ -161,7 +161,11 @@ export function createSession(shown: () => boolean) {
     const mine = turn();
     const before = item();
     if (before && samePlace(before.place, next.place) && loaded() && !failure()) {
-      // It is on already.
+      // It is on already, and goes on, unless it is over or is to begin somewhere.
+      if (from === null && !ended() && settings.resume()) {
+        if (!playing()) play();
+        return;
+      }
       playing.set(true);
       seek(from ?? 0);
       return;

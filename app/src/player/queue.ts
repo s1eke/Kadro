@@ -96,10 +96,13 @@ export async function playAmong(item: Item, how: How = {}) {
 
 /** Goes to another video of the queue. */
 export function jump(index: number, how: How = {}) {
-  if (!queue()[index]) return false;
+  const next = queue()[index];
+  if (!next) return false;
+  // The one that plays, listed once more, is to be seen once more.
+  const again = index !== at() && samePlace(next.place, queue()[at()]!.place);
   batch(() => {
     at.set(index);
-    beginning.set(how.from ?? null);
+    beginning.set(how.from ?? (again ? 0 : null));
     turn.update((now) => now + 1);
   });
   return true;

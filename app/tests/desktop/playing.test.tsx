@@ -82,6 +82,19 @@ describe("a film", () => {
     expect(clock(app).now).toBeLessThan(10);
   }, 60_000);
 
+  test("that is opened while it is on goes on", async () => {
+    const app = await plays("Harbour (2019).mp4");
+    for (let n = 0; n < 5; n++) await app.keyboard.press("shift+right");
+    await app.waitUntil(() => clock(app).now >= 300);
+    await app.keyboard.press("space");
+    await controls(app);
+    const { now } = clock(app);
+    await app.dropFiles("id:player", [film("Harbour (2019).mp4")]);
+    await playing(app);
+    expect(clock(app).now).toBeGreaterThanOrEqual(now);
+    expect(clock(app).now).toBeLessThan(now + 30);
+  }, 60_000);
+
   test("shows its subtitles when they are due", async () => {
     const app = await plays("Lighthouse/Lighthouse E01.mkv");
     await app.waitFor("Good morning.", { timeout: 20_000 });

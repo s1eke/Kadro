@@ -60,6 +60,44 @@ test("a film sent elsewhere before it begins shows what it plays there", async (
   expect(await told(app)).toBe(2000);
 });
 
+test("a film that is opened while it is on goes on", async () => {
+  const app = await plays("A long film");
+  const [opened] = app.texts("id:opened");
+  const begins = async (press: string) => {
+    await app.press("label:It plays far on");
+    expect(await told(app)).toBeGreaterThanOrEqual(4000);
+    await app.press(`label:${press}`);
+    expect(await told(app)).toBeLessThan(1);
+    expect(app.texts("id:playing")).toEqual(["playing"]);
+    expect(app.texts("id:state")).toEqual(["going on"]);
+    await app.press("label:It plays at one second");
+  };
+  await app.press("label:It plays far on");
+  await app.press("label:Open it once more");
+  expect(await told(app)).toBeGreaterThanOrEqual(4000);
+  await app.press("label:Play or pause");
+  expect(app.texts("id:playing")).toEqual(["paused"]);
+  const paused = await told(app);
+  await app.press("label:Open it once more");
+  expect(app.texts("id:playing")).toEqual(["playing"]);
+  expect(await told(app)).toBeGreaterThanOrEqual(paused);
+  expect(await told(app)).toBeLessThan(paused + 2);
+
+  await begins("Open it from the start");
+  await begins("The next is the same");
+  // One that is over begins anew, and so does any if nothing goes on where it was left.
+  await app.press("label:It plays far on");
+  await app.press("label:It ends");
+  expect(app.texts("id:state")).toEqual(["ended"]);
+  await app.press("label:Open it once more");
+  expect(app.texts("id:state")).toEqual(["going on"]);
+  expect(await told(app)).toBeLessThan(1);
+  await app.press("label:It plays at one second");
+  await app.press("label:Films begin at their start");
+  await begins("Open it once more");
+  expect(app.texts("id:opened")).toEqual([opened]);
+});
+
 test("a film its player gives up on is one that cannot be played", async () => {
   const app = await plays("A long film");
   await app.press("label:It gives up");
