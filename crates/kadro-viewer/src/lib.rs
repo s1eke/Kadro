@@ -105,6 +105,7 @@ pub fn compare(streams: &Streams, play: impl Fn(&str, Core) -> Run) {
     let name = film.file_name().unwrap().to_str().unwrap();
     let folder = film.parent().unwrap();
     let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut stood = Vec::new();
     for (line, conditions) in lines() {
         println!("\n{name}, {line}");
         let start = |conditions| {
@@ -124,10 +125,11 @@ pub fn compare(streams: &Streams, play: impl Fn(&str, Core) -> Run) {
         let ours = play(&ready.url, Core { stream: Some((streams, ready.id)), asked });
         streams.close(ready.id);
         println!("  kadro   {ours}");
-        for (rate, share) in &ours.still {
-            assert!(*share < 0.05, "{line}: at {rate}× it stood still {share}");
-        }
+        let still = ours.still.iter().filter(|(_, share)| *share >= 0.05);
+        stood.extend(still.map(|(rate, share)| format!("{line}: at {rate}× it stood still {share:.2}")));
     }
+    // Only now: what the other server gave is worth knowing all the same.
+    assert!(stood.is_empty(), "{}", stood.join("\n"));
 }
 
 /// Watches it at three speeds, then goes to and fro in it.
