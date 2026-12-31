@@ -121,10 +121,10 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
 
   /** The panel tells what is wrong with a file. It is not there when the menu is. */
   async function chooseSubtitles(id: string) {
-    if (await subtitles.choose(id)) return;
-    const code = subtitles.failure();
+    const wrong = await subtitles.choose(id);
+    if (!wrong) return;
     subtitles.failure.set(null);
-    if (code) say(wrongWith(code), { bad: true });
+    say(wrongWith(wrong), { bad: true });
   }
 
   async function chooseSound(number: number) {

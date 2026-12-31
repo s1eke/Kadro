@@ -18,6 +18,9 @@ interface Track {
   reach: number[];
 }
 
+/** What is wanted the next time that the video is opened, as `Media.subtitle` has it, and for the videos that follow. */
+type Wish = readonly [id: string | null, like: typeof taste.subtitle];
+
 /** From when to when no cue is missing: those inside a video are read as it plays. */
 interface Known {
   from: number;
@@ -62,6 +65,20 @@ export function createSubtitles(session: Session) {
   /** What `toggle` hid. */
   let last: string | null = null;
 
+  // Reading takes a while, from a server above all, and the user may choose others meanwhile. So each choice has a
+  // number, and so has what comes by itself when a video opens.
+  let numbers = 0;
+  /** That of what is on the screen, be it none. What has a lower one comes too late. */
+  let newest = 0;
+  /** Those of what is on its way. */
+  const pending = new Set<number>();
+  /** The wish that goes with what is on the screen. */
+  let settled: Wish = [null, undefined];
+  const want = ([id, like]: Wish) => {
+    session.setSubtitle(id);
+    taste.subtitle = like;
+  };
+
   effect(() => {
     const now = session.opened();
     queueMicrotask(() => {
@@ -70,13 +87,18 @@ export function createSubtitles(session: Session) {
       failure.set(null);
       track.set(null);
       last = null;
-      if (now) void begin(now);
+      pending.clear();
+      if (!now) return;
+      const number = ++numbers;
+      pending.add(number);
+      void begin(now, number).finally(() => pending.delete(number));
     });
   });
 
   /** Looks for subtitles, and takes those chosen the last time, those like the ones before, or the best. */
-  async function begin(now: Opened) {
+  async function begin(now: Opened, number: number) {
     const chosen = session.subtitle();
+    settled = [chosen, taste.subtitle];
     const { place } = now.media;
     const here = () => session.opened() === now;
     // The user may be faster.
@@ -93,28 +115,29 @@ export function createSubtitles(session: Session) {
       if (here()) inside.set(found);
     });
 
-    if (chosen === "" || (chosen && (await read(chosen)))) return;
+    if (chosen === "" || (chosen && !(await read(chosen, number)))) return;
     const wish = taste.subtitle;
     if (wish === null) return;
     if (wish) {
       await Promise.all([found, within]);
       const next = like(own(), wish, (file) => file.id, (file) => `${file.inside} ${file.label}`, (file) => file.inside);
-      if (next?.readable && waited() && (await read(next.id))) return;
+      if (next?.readable && waited() && !(await read(next.id, number))) return;
     }
     if (!settings.subtitles()) return;
     for (const [there, list] of [[found, beside], [within, inside]] as const) {
       await there;
       for (const file of list()) {
         if (!waited()) return;
-        if (file.matching && (await read(file.id))) return;
+        if (file.matching && !(await read(file.id, number))) return;
       }
     }
   }
 
-  /** Shows subtitles, if they can be read. */
-  async function read(id: string): Promise<boolean> {
+  /** Shows subtitles, unless what was chosen later is there. Then the `wish` is what is wanted. Tells the code of what is
+   * wrong with them. */
+  async function read(id: string, number: number, wish?: Wish): Promise<string | null> {
     const now = session.opened();
-    if (!now) return false;
+    if (!now) return null;
     const time = place();
     let cues: readonly Cue[] | undefined;
     let until = Infinity;
@@ -129,15 +152,16 @@ export function createSubtitles(session: Session) {
         cues = (await Subtitles.read(now.media.place, id, frames, locale()))[0]?.cues;
       }
     } catch (error) {
-      if (session.opened() === now) lost = codeOf(error) ?? "other";
-      return false;
+      return session.opened() === now ? (codeOf(error) ?? "other") : null;
     }
-    if (session.opened() !== now || !cues) return false;
+    if (session.opened() !== now || number < newest) return null;
+    if (!cues) return "empty";
+    newest = number;
+    if (wish) want((settled = wish));
     known = id.startsWith("inside:") ? { from: time, until } : null;
     track.set(made(id, cues));
-    return true;
+    return null;
   }
-  let lost: string | null = null;
 
   function made(id: string, cues: readonly Cue[]): Track {
     const sorted = [...cues].sort((a, b) => a.start - b.start);
@@ -188,26 +212,27 @@ export function createSubtitles(session: Session) {
     });
   }
 
-  /** Shows subtitles, or none for `""`, and those like them in the videos that follow. */
-  async function choose(id: string): Promise<boolean> {
-    const now = session.opened();
-    const [before, liked] = [session.subtitle(), taste.subtitle];
+  /** Shows subtitles, or none for `""`, and those like them in the videos that follow. Tells the code of what is wrong
+   * with them. Nothing is when the user chose others since. */
+  async function choose(id: string): Promise<string | null> {
+    const number = ++numbers;
+    const wish: Wish = [id, id === "" ? null : files().find((file) => file.id === id)];
     failure.set(null);
-    session.setSubtitle(id);
+    want(wish);
     if (id === "") {
-      taste.subtitle = null;
+      newest = number;
+      settled = wish;
       track.set(null);
-      return true;
+      return null;
     }
-    taste.subtitle = files().find((file) => file.id === id);
-    const taken = await read(id);
-    if (!taken && session.opened() === now && session.subtitle() === id) {
-      failure.set(lost);
-      // What was on the screen still is, and is wanted the next time.
-      session.setSubtitle(before);
-      taste.subtitle = liked;
-    }
-    return taken;
+    pending.add(number);
+    const wrong = await read(id, number, wish);
+    pending.delete(number);
+    if (newest === number || number !== numbers) return null;
+    // What was on the screen still is, and is wanted the next time.
+    want(settled);
+    failure.set(wrong);
+    return wrong;
   }
 
   /** Takes a file from anywhere on this device. */
@@ -217,14 +242,15 @@ export function createSubtitles(session: Session) {
   async function take(file: SubtitleFile | null): Promise<boolean> {
     if (!file) return false;
     if (!beside().some((known) => known.id === file.id)) beside.set([file, ...beside()]);
-    return choose(file.id);
+    return !(await choose(file.id));
   }
 
   /** Off, or on again with the ones that were there. */
   function toggle(): boolean {
     const now = track();
-    if (now) {
-      last = now.id;
+    // What is on its way would be there in a moment.
+    if (now || [...pending].some((number) => number > newest)) {
+      last = now?.id || session.subtitle() || last;
       void choose("");
       return false;
     }
