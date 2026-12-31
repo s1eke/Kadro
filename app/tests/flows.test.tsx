@@ -1,6 +1,7 @@
 // What people do with the app, on the real core with an empty library. Nothing decodes in these runs: what plays is
 // tested in `crates/kadro-gst`.
 import { type App, describe, expect, open, test } from "nsh/test";
+import { pathsOf } from "../src/store/open";
 
 /** The address of a sample film, or of a folder of them. */
 const film = (name: string) => new URL(`./films/${encodeURI(name)}`, import.meta.url).href;
@@ -231,6 +232,24 @@ test("subtitles beside a film are found, moved in time and hidden", async () => 
   await app.press("id:subtitles-open");
   await app.waitFor("Lighthouse E01.en.srt");
   expect(app.accessibility("role:radio[None]")?.checked).toBe("true");
+});
+
+test("the subtitle panel says one thing of a file that it cannot show, and it is the right one", async () => {
+  for (const [name, said] of [
+    ["wrong/Empty.srt", "There is no text in this file."],
+    // As they are on a DVD: this is how the file begins.
+    ["wrong/Pictures.sub", "These subtitles are pictures, which cannot be shown yet."],
+    ["flows.test.tsx", "This is not a subtitle file."],
+  ] as const) {
+    const chosen = pathsOf([new URL(`./${name}`, import.meta.url).href]);
+    const app = await start({ modules: { "nsh/desktop": { "FileDialog.openFiles": chosen } } });
+    await app.dropFiles("id:library", [film("Harbour (2019).mp4")]);
+    await app.waitFor("id:player");
+    await app.press("id:subtitles-open");
+    await app.press("Choose a file…");
+    await app.waitFor(`text:${said}`);
+    expect(app.texts("role:alert")).toEqual([said]);
+  }
 });
 
 test("subtitles inside a film are listed too, those the user can read first", async () => {

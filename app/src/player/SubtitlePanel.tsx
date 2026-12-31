@@ -7,7 +7,6 @@ import { change, settings } from "../store/settings";
 import { codeOf, say as explain } from "../store/words";
 import { Button } from "../ui/button";
 import { Line, Slider } from "../ui/control";
-import { say } from "../ui/toast";
 import { delayText } from "./commands";
 import type { Session } from "./session";
 import type { SubtitleState } from "./subtitles";
@@ -17,35 +16,38 @@ import { TrackList, type TrackRow } from "./TrackList";
 const FORMATS = ["srt", "ass", "ssa", "vtt", "smi", "sami", "sub", "lrc"];
 
 /** What the user picks on a phone, with its name. */
-async function pickFile(session: Session) {
+async function pickOnPhone(session: Session) {
   // NSH's picker shows no storage of the device on Android 10, and starts elsewhere than at the film.
   if (platform.os === "android") return Subtitles.chooseBeside(session.opened()?.media.place ?? null);
   const [picked] = await Picker.pickFiles({ maxSize: 24 * 1024 * 1024 });
   return picked && { name: picked.name, data: await picked.file?.bytes() };
 }
 
-/** Asks for a subtitle file on this device. */
-export async function pickSubtitle(session: Session, subtitles: SubtitleState) {
+/** The subtitle file the user picks on this device: `null` for one that is none, `undefined` when they went back. */
+async function pickFile(session: Session): Promise<SubtitleFile | null | undefined> {
   if (touch) {
-    // The panel is a sheet there and covers what `say` says. It tells by itself what is wrong.
-    try {
-      const picked = await pickFile(session);
-      if (!picked) return;
-      // A phone lets no app go back to a file by itself: Kadro keeps the text.
-      const file = picked.data ? await Subtitles.keep(picked.name, picked.data) : null;
-      if (file) await subtitles.take(file);
-      else subtitles.failure.set("notSubtitles");
-    } catch (error) {
-      if (!codeOf(error)) console.warn(error);
-      subtitles.failure.set(codeOf(error) ?? "other");
-    }
-    return;
+    const picked = await pickOnPhone(session);
+    if (!picked) return undefined;
+    // A phone lets no app go back to a file by itself: Kadro keeps the text.
+    return picked.data ? Subtitles.keep(picked.name, picked.data) : null;
   }
   const [path] = await FileDialog.openFiles({
     title: t("player.chooseFile"),
     filters: [{ name: t("settings.subtitles"), extensions: FORMATS }],
   });
-  if (path && !(await subtitles.add(path))) say(t("player.notSubtitles"), { bad: true });
+  return path ? Subtitles.byId(`file:${path}`) : undefined;
+}
+
+/** Asks for a subtitle file. The panel tells what is wrong with it: on phones it covers what `say` says. */
+async function pickSubtitle(session: Session, subtitles: SubtitleState) {
+  try {
+    const file = await pickFile(session);
+    if (file) await subtitles.take(file);
+    else if (file === null) subtitles.failure.set("notSubtitles");
+  } catch (error) {
+    if (!codeOf(error)) console.warn(error);
+    subtitles.failure.set(codeOf(error) ?? "other");
+  }
 }
 
 /** What is wrong with the last file that was chosen. */
