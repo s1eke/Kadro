@@ -98,6 +98,14 @@ test("a film that is opened while it is on goes on", async () => {
   expect(app.texts("id:opened")).toEqual([opened]);
 });
 
+test("a film is called what its server calls it, whatever a list has", async () => {
+  const app = await plays("A long film");
+  expect(app.texts("id:title")).toEqual(["Long"]);
+  await app.press("label:The next is called otherwise in its list");
+  await app.waitUntil(() => app.texts("id:title")[0]!.startsWith("Sh"));
+  expect(app.texts("id:title")).toEqual(["Short"]);
+});
+
 test("a film its player gives up on is one that cannot be played", async () => {
   const app = await plays("A long film");
   await app.press("label:It gives up");

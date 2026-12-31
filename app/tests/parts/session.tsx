@@ -2,7 +2,7 @@
 import { effect, mount, signal, Text, View } from "nsh";
 import { at, fromAddress, jump, queue } from "../../src/player/queue";
 import { createSession } from "../../src/player/session";
-import { start, started } from "../../src/store/library";
+import { placeAt, start, started } from "../../src/store/library";
 import { change } from "../../src/store/settings";
 import { Button } from "../../src/ui/button";
 import { Notices } from "../../src/ui/toast";
@@ -56,6 +56,13 @@ function Film(props: { address: string }) {
         <Button label="Open it once more" onPress={() => jump(at())} />
         <Button label="Open it from the start" onPress={() => jump(at(), { from: 0 })} />
         <Button
+          label="The next is called otherwise in its list"
+          onPress={() => {
+            queue.update((now) => [...now, { place: placeAt("http://127.0.0.1:18393/Short.mp4"), title: "Sh%6Frt" }]);
+            jump(at() + 1);
+          }}
+        />
+        <Button
           label="The next is the same"
           onPress={() => {
             queue.update((now) => [...now, ...now]);
@@ -71,6 +78,7 @@ function Film(props: { address: string }) {
       <Text testID="resumed">{session.resumed()?.toFixed(0) ?? "no"}</Text>
       <Text testID="speed">{session.speed()}</Text>
       <Text testID="opened">{session.opened()?.id ?? ""}</Text>
+      <Text testID="title">{session.opened()?.media.title ?? ""}</Text>
     </View>
   );
 }

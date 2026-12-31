@@ -290,16 +290,14 @@ impl Player {
         let remote = !matches!(found, Found::Direct(_, true));
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let ready = blocking(move || {
-            let title = video.title.or_else(|| {
-                // Names on the network are escaped, and a server may know a
-                // better one.
-                let name = match &found {
-                    Found::Stream(ready) => ready.name.clone(),
-                    Found::Direct(..) if remote => name_of(&place.path),
-                    Found::Direct(..) => None,
-                };
-                name.map(|name| title_of(&name))
-            });
+            // What the network calls it goes first. A list may only have it by its
+            // address, and the server may know a better name than that.
+            let name = match &found {
+                Found::Stream(ready) => ready.name.clone(),
+                Found::Direct(..) if remote => name_of(&place.path),
+                Found::Direct(..) => None,
+            };
+            let title = name.map(|name| title_of(&name)).or(video.title);
             let media = known(&core, Known { title, ..video })?;
             let mut size = match &found {
                 Found::Stream(ready) => ready.size,
