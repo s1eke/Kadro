@@ -1,5 +1,5 @@
 import { type SubtitleFile, Subtitles } from "kadro-native";
-import { Picker, Text, View } from "nsh";
+import { Picker, platform, Text, View } from "nsh";
 import { FileDialog } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { touch } from "../nav";
@@ -17,14 +17,22 @@ import { TrackList, type TrackRow } from "./TrackList";
 /** Those `Subtitles.byId` takes. */
 const FORMATS = ["srt", "ass", "ssa", "vtt", "smi", "sami", "sub", "lrc"];
 
+/** What the user picks on a phone, with its name. */
+async function pickFile(session: Session) {
+  // NSH's picker shows no storage of the device on Android 10, and starts elsewhere than at the film.
+  if (platform.os === "android") return Subtitles.chooseBeside(session.opened()?.media.place ?? null);
+  const [picked] = await Picker.pickFiles({ maxSize: 24 * 1024 * 1024 });
+  return picked && { name: picked.name, data: await picked.file?.bytes() };
+}
+
 /** Asks for a subtitle file on this device. */
-export async function pickSubtitle(subtitles: SubtitleState) {
+export async function pickSubtitle(session: Session, subtitles: SubtitleState) {
   if (touch) {
-    // A phone lets no app go back to a file by itself: Kadro keeps the text.
-    const [picked] = (await attempt(() => Picker.pickFiles({ maxSize: 24 * 1024 * 1024 }))) ?? [];
+    const picked = await attempt(() => pickFile(session));
     if (!picked) return;
-    const text = await picked.file?.bytes();
-    const file = text ? await attempt(() => Subtitles.keep(picked.name, text)) : null;
+    const { name, data } = picked;
+    // A phone lets no app go back to a file by itself: Kadro keeps the text.
+    const file = data ? await attempt(() => Subtitles.keep(name, data)) : null;
     if (file !== undefined && !(await subtitles.take(file))) say(t("player.notSubtitles"), { bad: true });
     return;
   }
@@ -65,7 +73,7 @@ export function SubtitlePanel(props: { session: Session; subtitles: SubtitleStat
           </Text>
         )}
       </If>
-      <Button icon="folder-open" text={t("player.chooseFile")} onPress={() => void pickSubtitle(subtitles)} />
+      <Button icon="folder-open" text={t("player.chooseFile")} onPress={() => void pickSubtitle(session, subtitles)} />
       <View class="border-t border-line pt-1">
         <Line title={t("player.timing")} note={delayText(session.delay())}>
           <View class="flex-row items-center gap-1">

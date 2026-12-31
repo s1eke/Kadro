@@ -14,7 +14,7 @@ pub mod stills;
 use std::{
     ffi::c_void,
     fs::File,
-    io,
+    io::{self, Read},
     path::{Path, PathBuf},
     pin::Pin,
     sync::LazyLock,
@@ -25,7 +25,7 @@ use nsh::{
     jni::{
         JNIEnv, NativeMethod,
         errors::{Error, Result as Jni},
-        objects::{JClass, JObject, JObjectArray, JString},
+        objects::{JClass, JObject, JObjectArray, JString, JValue},
     },
     permissions::{self, Permission},
     with_env,
@@ -38,6 +38,7 @@ use url::Url;
 use crate::{
     browser::{Asking, DeviceVideos, FolderUse, UsualFolder, entry_of_file, known},
     core::core,
+    documents,
     library::changed,
     system::{Levels, joined},
     values::{Entry, Failure, Place},
@@ -503,32 +504,48 @@ fn begin(env: &mut JNIEnv, intent: &JObject) -> Started {
     Box::pin(activity::start_for_result(env, intent))
 }
 
-/// Lets the user choose videos wherever the system finds files: cards, drives,
-/// and what other apps offer.
+/// Puts a value of the type `what` into an `Intent`.
+fn put(env: &mut JNIEnv, intent: &JObject, name: &str, what: &str, value: JValue) -> Jni<()> {
+    let name = env.new_string(name)?;
+    let what = format!("(Ljava/lang/String;{what})Landroid/content/Intent;");
+    env.call_method(intent, "putExtra", what, &[(&name).into(), value])?;
+    Ok(())
+}
+
+/// What asks for files wherever the system finds them: cards, drives, and what
+/// other apps offer.
+fn chooser<'a>(env: &mut JNIEnv<'a>) -> Jni<JObject<'a>> {
+    let intent = intent(env, "android.intent.action.OPEN_DOCUMENT")?;
+    let what = "(Ljava/lang/String;)Landroid/content/Intent;";
+    for (call, value) in [("addCategory", "android.intent.category.OPENABLE"), ("setType", "*/*")] {
+        let value = env.new_string(value)?;
+        env.call_method(&intent, call, what, &[(&value).into()])?;
+    }
+    // Android 10 leaves out the device's own storage unless it is asked for.
+    put(env, &intent, "android.provider.extra.SHOW_ADVANCED", "Z", true.into())?;
+    env.call_method(&intent, "addFlags", "(I)Landroid/content/Intent;", &[(READ | FOR_GOOD).into()])?;
+    Ok(intent)
+}
+
+/// The addresses of what the user chose. None when they went back.
+async fn chosen(started: Started) -> Result<Vec<String>, Failure> {
+    let answer = started.await.map_err(|error| Failure::new("unavailable", error))?;
+    match answer.data.filter(|_| answer.code == activity::RESULT_OK) {
+        Some(chosen) => Ok(with_env(|env| addresses(env, &chosen))?),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// Lets the user choose videos.
 pub async fn choose() -> Result<Vec<Entry>, Failure> {
     let started = with_env(|env| {
-        let intent = intent(env, "android.intent.action.OPEN_DOCUMENT")?;
-        let to_intent = |arguments: &str| format!("({arguments})Landroid/content/Intent;");
-        let one = to_intent("Ljava/lang/String;");
-        for (call, value) in [("addCategory", "android.intent.category.OPENABLE"), ("setType", "*/*")] {
-            let value = env.new_string(value)?;
-            env.call_method(&intent, call, &one, &[(&value).into()])?;
-        }
-        let (name, types) = (env.new_string("android.intent.extra.MIME_TYPES")?, strings(env, TYPES)?);
-        let what = to_intent("Ljava/lang/String;[Ljava/lang/String;");
-        env.call_method(&intent, "putExtra", what, &[(&name).into(), (&types).into()])?;
-        let name = env.new_string("android.intent.extra.ALLOW_MULTIPLE")?;
-        let what = to_intent("Ljava/lang/String;Z");
-        env.call_method(&intent, "putExtra", what, &[(&name).into(), true.into()])?;
-        env.call_method(&intent, "addFlags", to_intent("I"), &[(READ | FOR_GOOD).into()])?;
+        let (intent, types) = (chooser(env)?, strings(env, TYPES)?);
+        put(env, &intent, "android.intent.extra.MIME_TYPES", "[Ljava/lang/String;", (&types).into())?;
+        put(env, &intent, "android.intent.extra.ALLOW_MULTIPLE", "Z", true.into())?;
         Ok(begin(env, &intent))
     })?;
-    let answer = started.await.map_err(|error| Failure::new("unavailable", error))?;
-    let Some(chosen) = answer.data.filter(|_| answer.code == activity::RESULT_OK) else {
-        return Ok(Vec::new());
-    };
+    let addresses = chosen(started).await?;
     let entries = blocking(move || {
-        let addresses = with_env(|env| addresses(env, &chosen))?;
         for address in &addresses {
             // A provider may not allow it: then it plays this once.
             let _ = with_env(|env| {
@@ -542,6 +559,37 @@ pub async fn choose() -> Result<Vec<Entry>, Failure> {
         known(&*core()?, addresses.into_iter().filter_map(entry_of).collect())
     });
     joined(entries.await)
+}
+
+/// Lets the user choose one file, from the folder of the video at `beside` on.
+/// Tells its name, and what is in it unless that is more than `most` bytes.
+/// `None` when they went back.
+pub async fn choose_beside(
+    beside: Option<&Path>,
+    most: usize,
+) -> Result<Option<(String, Option<Vec<u8>>)>, Failure> {
+    let beside = beside.zip(storage()).and_then(|(path, storage)| documents::address_of(path, &storage));
+    let started = with_env(|env| {
+        let intent = chooser(env)?;
+        if let Some(beside) = beside {
+            let beside = parse(env, &beside)?;
+            let (name, what) = ("android.provider.extra.INITIAL_URI", "Landroid/os/Parcelable;");
+            put(env, &intent, name, what, (&beside).into())?;
+        }
+        Ok(begin(env, &intent))
+    })?;
+    let Some(address) = chosen(started).await?.pop() else {
+        return Ok(None);
+    };
+    let read = blocking(move || {
+        let name = value(&address, "_display_name", None).or_else(|| name_in(&address));
+        let unreadable = || Failure::new("unreadable", "nobody lets Kadro read it");
+        let (name, file) = name.zip(films::open_file(&address)).ok_or_else(unreadable)?;
+        let mut data = Vec::new();
+        file.take(most as u64 + 1).read_to_end(&mut data)?;
+        Ok(Some((name, (data.len() <= most).then_some(data))))
+    });
+    joined(read.await)
 }
 
 /// The addresses an `Intent` carries.
@@ -662,11 +710,7 @@ fn path_of(address: &str) -> Option<PathBuf> {
     let url = Url::parse(address).ok()?;
     let id = name_in(address)?;
     let path: PathBuf = match (url.host_str()?, id.split_once(':')) {
-        // `primary:Movies/Film.mkv`, or a card's name in place of `primary`.
-        ("com.android.externalstorage.documents", Some(("primary", path))) => storage()?.join(path),
-        ("com.android.externalstorage.documents", Some((card, path))) => {
-            Path::new("/storage").join(card).join(path)
-        }
+        (documents::OWNER, _) => documents::path_of(&id, &storage()?)?,
         ("com.android.providers.media.documents", Some((_, id))) => {
             value(&format!("{VIDEOS}/{id}"), "_data", None)?.into()
         }

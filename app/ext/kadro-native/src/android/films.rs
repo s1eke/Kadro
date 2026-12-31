@@ -212,7 +212,7 @@ pub fn is_there(address: &str) -> bool {
 
 /// Opens what is at an address on this device for reading. The films from here are
 /// none of those.
-fn open_file(address: &str) -> Option<File> {
+pub fn open_file(address: &str) -> Option<File> {
     if !address.starts_with("file:") && !address.starts_with("content:") || address.starts_with(FILMS) {
         return None;
     }

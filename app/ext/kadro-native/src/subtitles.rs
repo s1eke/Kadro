@@ -65,6 +65,15 @@ impl Default for SubtitleFile {
     }
 }
 
+/// A file the user chose.
+#[derive(Clone, Debug, PartialEq, JsObject)]
+pub struct ChosenFile {
+    pub name: String,
+    /// `null` when it is larger than any subtitle file.
+    #[prop(nullable)]
+    pub data: Option<Vec<u8>>,
+}
+
 /// One language or version of the subtitles in a file.
 #[derive(Clone, Debug, PartialEq, JsObject)]
 pub struct SubtitleTrack {
@@ -205,6 +214,24 @@ impl Subtitles {
             id: id.clone(),
             ..SubtitleFile::default()
         })
+    }
+
+    /// Lets the user choose a file with the system's own chooser, which opens
+    /// in the folder of the video if that is on this device (Android). `null`
+    /// when they went back.
+    pub async fn choose_beside(video: Option<Place>) -> Result<Option<ChosenFile>, JsError> {
+        #[cfg(target_os = "android")]
+        {
+            let video = video.filter(|place| place.kind == PlaceKind::File);
+            let beside = video.as_ref().map(|place| Path::new(&place.path));
+            let chosen = crate::android::choose_beside(beside, LARGEST).await?;
+            Ok(chosen.map(|(name, data)| ChosenFile { name, data }))
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = video;
+            Err(Failure::new("unavailable", "NSH has a dialog for this system").into())
+        }
     }
 
     /// Keeps a file the user picked on a phone, which lets no app go back to
