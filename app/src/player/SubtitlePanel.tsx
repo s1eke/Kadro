@@ -1,11 +1,10 @@
 import { type SubtitleFile, Subtitles } from "kadro-native";
-import { Picker, platform, Text, View } from "nsh";
+import { cleanup, Picker, platform, Text, View } from "nsh";
 import { FileDialog } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { touch } from "../nav";
-import { attempt } from "../store/actions";
 import { change, settings } from "../store/settings";
-import { say as explain } from "../store/words";
+import { codeOf, say as explain } from "../store/words";
 import { Button } from "../ui/button";
 import { Line, Slider } from "../ui/control";
 import { say } from "../ui/toast";
@@ -28,12 +27,18 @@ async function pickFile(session: Session) {
 /** Asks for a subtitle file on this device. */
 export async function pickSubtitle(session: Session, subtitles: SubtitleState) {
   if (touch) {
-    const picked = await attempt(() => pickFile(session));
-    if (!picked) return;
-    const { name, data } = picked;
-    // A phone lets no app go back to a file by itself: Kadro keeps the text.
-    const file = data ? await attempt(() => Subtitles.keep(name, data)) : null;
-    if (file !== undefined && !(await subtitles.take(file))) say(t("player.notSubtitles"), { bad: true });
+    // The panel is a sheet there and covers what `say` says. It tells by itself what is wrong.
+    try {
+      const picked = await pickFile(session);
+      if (!picked) return;
+      // A phone lets no app go back to a file by itself: Kadro keeps the text.
+      const file = picked.data ? await Subtitles.keep(picked.name, picked.data) : null;
+      if (file) await subtitles.take(file);
+      else subtitles.failure.set("notSubtitles");
+    } catch (error) {
+      if (!codeOf(error)) console.warn(error);
+      subtitles.failure.set(codeOf(error) ?? "other");
+    }
     return;
   }
   const [path] = await FileDialog.openFiles({
@@ -41,6 +46,13 @@ export async function pickSubtitle(session: Session, subtitles: SubtitleState) {
     filters: [{ name: t("settings.subtitles"), extensions: FORMATS }],
   });
   if (path && !(await subtitles.add(path))) say(t("player.notSubtitles"), { bad: true });
+}
+
+/** What is wrong with the last file that was chosen. */
+function wrong(code: string): string {
+  if (code === "notSubtitles") return t("player.notSubtitles");
+  if (code === "empty") return t("player.noText");
+  return code === "pictures" ? t("player.noPictures") : explain(code);
 }
 
 /** Where they are, and what they are. */
@@ -52,6 +64,7 @@ function noteOf(file: SubtitleFile): string | undefined {
 
 export function SubtitlePanel(props: { session: Session; subtitles: SubtitleState }) {
   const { session, subtitles } = props;
+  cleanup(() => subtitles.failure.set(null));
   const rows = (): TrackRow[] => [
     { key: "", text: t("player.noSubtitles"), on: !subtitles.track(), run: () => void subtitles.choose("") },
     ...subtitles.files().map((file) => ({
@@ -69,7 +82,7 @@ export function SubtitlePanel(props: { session: Session; subtitles: SubtitleStat
       <If when={subtitles.failure()}>
         {(code) => (
           <Text role="alert" class="text-label text-destructive">
-            {code() === "empty" ? t("player.noText") : code() === "pictures" ? t("player.noPictures") : explain(code())}
+            {wrong(code())}
           </Text>
         )}
       </If>

@@ -276,6 +276,25 @@ describe("on a phone", () => {
     await app.back();
     await app.waitFor("id:player", { state: "gone" });
   });
+
+  test("what is wrong with a chosen subtitle file is said in the panel, which covers the notices", async () => {
+    // Android has a chooser of its own, which a test cannot answer.
+    const app = await start({ platform: "ios", width: 412, height: 915 });
+    let name = "Harbour.mkv";
+    app.onPick(() => [{ name, data: new TextEncoder().encode("1\n00:00:01,000 --> 00:00:02,000\nAhoy\n") }]);
+    await app.press("Open address");
+    await app.type("label:Address", "https://example.com/Harbour.mp4");
+    await app.submit("label:Address");
+    await app.waitFor("id:player");
+    await app.press("id:subtitles-open");
+    await app.press("Choose a file…");
+    await app.waitFor("role:dialog[Subtitles] >> text:This is not a subtitle file.");
+    // The library of a test is kept nowhere, and neither are subtitles.
+    name = "Harbour.srt";
+    await app.press("Choose a file…");
+    await app.waitFor("role:dialog[Subtitles] >> text:The disk cannot be written to. Check whether it is full.");
+    expect(app.shows("This is not a subtitle file.")).toBe(false);
+  });
 });
 
 test("what is set stays set", async () => {
