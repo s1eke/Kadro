@@ -13,12 +13,15 @@
 //! finds it as it finds the system's, before those. Were it to refuse a sound, the
 //! player would not ask another: so what Windows plays well it takes too, and has
 //! Windows' own decoder do it, for as long as that goes well.
+//!
+//! MP3 and MP2 it only takes to be [silent](SILENCE) where they have a gap.
 
 use std::{
     collections::VecDeque,
     ffi::c_void,
     iter,
-    mem::ManuallyDrop,
+    mem::{self, ManuallyDrop},
+    ops::Range,
     slice,
     sync::{Mutex, MutexGuard, OnceLock, PoisonError},
 };
@@ -38,11 +41,11 @@ use windows::{
             MF_MT_MPEG4_SAMPLE_DESCRIPTION, MF_MT_SUBTYPE, MF_MT_USER_DATA, MFAudioFormat_AAC,
             MFAudioFormat_ADTS, MFAudioFormat_ALAC, MFAudioFormat_DTS_HD, MFAudioFormat_DTS_RAW,
             MFAudioFormat_Dolby_AC3, MFAudioFormat_Dolby_DDPlus, MFAudioFormat_FLAC, MFAudioFormat_Float,
-            MFAudioFormat_Opus, MFAudioFormat_PCM, MFAudioFormat_Vorbis, MFCreateMediaType,
-            MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Audio, MFSampleExtension_Discontinuity,
-            MFT_CATEGORY_AUDIO_DECODER, MFT_ENUM_FLAG_SYNCMFT, MFT_INPUT_STATUS_ACCEPT_DATA,
-            MFT_INPUT_STREAM_INFO, MFT_INPUT_STREAM_WHOLE_SAMPLES, MFT_MESSAGE_COMMAND_DRAIN,
-            MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_TYPE, MFT_OUTPUT_DATA_BUFFER,
+            MFAudioFormat_MP3, MFAudioFormat_MPEG, MFAudioFormat_Opus, MFAudioFormat_PCM,
+            MFAudioFormat_Vorbis, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Audio,
+            MFSampleExtension_Discontinuity, MFT_CATEGORY_AUDIO_DECODER, MFT_ENUM_FLAG_SYNCMFT,
+            MFT_INPUT_STATUS_ACCEPT_DATA, MFT_INPUT_STREAM_INFO, MFT_INPUT_STREAM_WHOLE_SAMPLES,
+            MFT_MESSAGE_COMMAND_DRAIN, MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_TYPE, MFT_OUTPUT_DATA_BUFFER,
             MFT_OUTPUT_DATA_BUFFER_FORMAT_CHANGE, MFT_OUTPUT_STATUS_SAMPLE_READY, MFT_OUTPUT_STREAM_INFO,
             MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_OUTPUT_STREAM_WHOLE_SAMPLES, MFT_REGISTER_TYPE_INFO,
             MFT_SET_TYPE_TEST_ONLY, MFTRegisterLocal,
@@ -73,7 +76,7 @@ pub const FLOATS_IN_MP4: GUID = in_mp4(b"fpcm");
 pub const MP2_IN_MP4: GUID = in_mp4(b"mp4a");
 
 /// What it takes.
-const CODED: [GUID; 20] = [
+const CODED: [GUID; 22] = [
     MFAudioFormat_Dolby_AC3,
     AC3_BY_NUMBER,
     MFAudioFormat_Dolby_DDPlus,
@@ -90,6 +93,8 @@ const CODED: [GUID; 20] = [
     MFAudioFormat_ALAC,
     ALAC_IN_MP4,
     MP2_IN_MP4,
+    MFAudioFormat_MPEG,
+    MFAudioFormat_MP3,
     MFAudioFormat_PCM,
     MFAudioFormat_Float,
     PCM_IN_MP4,
@@ -99,9 +104,20 @@ const CODED: [GUID; 20] = [
 /// The name a format has in a Matroska file: `A_PCM/INT/BIG`.
 pub const NAME_IN_MATROSKA: GUID = GUID::from_u128(0x9668dde5_c869_4d6a_b02e_463b7c231b53);
 
+/// On a packet with nothing in it: there is no sound for as long as that lasts. A player whose
+/// decoder has nothing for it leaves out the time as well, or stands still.
+pub const SILENCE: GUID = GUID::from_u128(0x5b0f6c1e_9a37_4d0e_8c52_71d3e4a9b806);
+
+/// On a packet of AAC that is of another kind than its type says: what a decoder has to know of
+/// that (`AudioSpecificConfig`). Television goes over from stereo to 5.1 and back.
+pub const SETUP: GUID = GUID::from_u128(0x2e8d41f7_60b5_4c1a_9f0d_c7b8135a6e42);
+
 /// How much sound is handed on at once, if there is as much: TrueHD has 1200 packets
 /// a second.
 const ENOUGH: i64 = SECOND / 50;
+
+/// So many bytes of silence are in a sample at the most, where the player has none for it.
+const MOST: usize = 64 * 1024;
 
 /// The one stream that goes in, and the one that comes out.
 const STREAM: u32 = 0;
@@ -246,8 +262,8 @@ fn theirs(kind: &IMFMediaType) -> Option<IMFTransform> {
     let subtype = subtype(kind)?;
     let most = match subtype {
         MFAudioFormat_AAC | MFAudioFormat_ADTS => 6,
-        MFAudioFormat_Opus | MFAudioFormat_Vorbis | MFAudioFormat_FLAC | FLAC_IN_MP4 => 2,
-        MFAudioFormat_ALAC | ALAC_IN_MP4 => 2,
+        MFAudioFormat_Opus | MFAudioFormat_Vorbis | MFAudioFormat_MPEG | MFAudioFormat_MP3 => 2,
+        // Those of FLAC and ALAC lose the time, or fall silent, where a sound has a gap.
         _ => return None,
     };
     if number(kind, &MF_MT_AUDIO_NUM_CHANNELS).is_some_and(|channels| channels > most) {
@@ -367,10 +383,14 @@ struct Transform(Mutex<State>);
 #[derive(Default)]
 struct State {
     /// Windows' decoder, if that does the work: then there is nothing else here, but for
-    /// what the film says of a sound that has to be watched.
+    /// whether it has to be watched if the packets become others.
     theirs: Option<IMFTransform>,
-    watched: Option<IMFMediaType>,
+    watched: bool,
+    /// Then there is silence once it has given all it has.
+    silence: Range<i64>,
     input: Option<(IMFMediaType, Decoder)>,
+    /// What the packets have as their [`SETUP`] now.
+    setup: Option<Vec<u8>>,
     /// What comes next, as far as is known, and what the player has it as.
     coming: Option<Shape>,
     agreed: Option<Shape>,
@@ -384,16 +404,36 @@ struct State {
 impl State {
     fn new(kind: &IMFMediaType) -> Option<State> {
         let Some(theirs) = theirs(kind) else {
-            return State::ours(kind);
+            return State::ours(kind, None);
         };
-        let watched = has_heads(kind).then(|| kind.clone());
-        Some(State { theirs: Some(theirs), watched, ..State::default() })
+        Some(State { theirs: Some(theirs), watched: has_heads(kind), ..State::default() })
     }
 
-    fn ours(kind: &IMFMediaType) -> Option<State> {
+    fn ours(kind: &IMFMediaType, setup: Option<Vec<u8>>) -> Option<State> {
         let (format, shape) = coded(kind)?;
+        let format = setup.clone().map_or(format, |setup| Format::Aac { setup, heads: false });
         let input = Some((kind.clone(), Decoder::new(format)?));
-        Some(State { input, coming: Some(shape), torn: true, ..State::default() })
+        Some(State { input, setup, coming: Some(shape), torn: true, ..State::default() })
+    }
+
+    /// Goes on with packets that have this [`SETUP`]. Windows' decoder is left out from here on:
+    /// it makes nothing of them.
+    fn turn(&mut self, setup: Option<Vec<u8>>) {
+        let had = mem::take(self);
+        let kind = match (&had.theirs, &had.input) {
+            // SAFETY: a plain call on an object that is there.
+            (Some(theirs), _) => unsafe { theirs.GetInputCurrentType(STREAM) }.ok(),
+            (None, input) => input.as_ref().map(|(kind, _)| kind.clone()),
+        };
+        *self = match kind.and_then(|kind| State::ours(&kind, setup.clone())) {
+            // The player agreed on something with the other. It has to ask again.
+            Some(ours) if had.theirs.is_some() => State { agreed: Some(Shape::default()), ..ours },
+            Some(ours) => State { coming: had.coming, agreed: had.agreed, open: had.open, ..ours },
+            None => {
+                log::warn!("nothing decodes what the sound has become");
+                State { setup, watched: false, ..had }
+            }
+        };
     }
 
     fn forget(&mut self) {
@@ -403,6 +443,15 @@ impl State {
         self.open = None;
         self.ready.clear();
         self.torn = true;
+    }
+
+    /// For so long there is nothing in the sound.
+    fn hush(&mut self, when: Range<i64>) {
+        if let (Some((_, decoder)), Some(shape)) = (&mut self.input, self.coming) {
+            decoder.reset();
+            let samples = vec![0.0; samples(&when, shape.rate) * shape.speakers.count_ones() as usize];
+            self.gather(Sound { time: when.start, rate: shape.rate, speakers: shape.speakers, samples });
+        }
     }
 
     fn gather(&mut self, sound: Sound) {
@@ -430,6 +479,74 @@ impl Transform {
     fn state(&self) -> MutexGuard<'_, State> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// Takes in that there is nothing in the sound for so long.
+    fn hush(&self, stream: u32, silence: Range<i64>) -> Answer<()> {
+        the(stream)?;
+        let mut state = self.state();
+        if !state.silence.is_empty() || !state.ready.is_empty() {
+            return Err(MF_E_NOTACCEPTING.into());
+        }
+        let Some(theirs) = state.theirs.clone() else {
+            state.hush(silence);
+            return Ok(());
+        };
+        state.silence = silence;
+        drop(state);
+        // What it still has comes before that.
+        // SAFETY: a plain call on an object that is there.
+        unsafe { theirs.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) }
+    }
+}
+
+/// How many samples of each channel a stretch has.
+fn samples(when: &Range<i64>, rate: u32) -> usize {
+    ((when.end - when.start).max(0) * i64::from(rate) / SECOND) as usize
+}
+
+/// How long there is silence, if a packet says no more than that.
+fn silence(packet: &IMFSample) -> Option<Range<i64>> {
+    // SAFETY: plain calls on an object that is there.
+    unsafe {
+        packet.GetUINT32(&SILENCE).ok()?;
+        let begins = packet.GetSampleTime().ok()?;
+        Some(begins..begins + packet.GetSampleDuration().ok()?)
+    }
+}
+
+/// See [`SETUP`].
+fn setup(packet: &IMFSample) -> Option<Vec<u8>> {
+    // SAFETY: plain calls on an object that is there; the blob's length is its own.
+    unsafe {
+        let mut setup = vec![0; packet.GetBlobSize(&SETUP).ok()? as usize];
+        packet.GetBlob(&SETUP, &mut setup, None).ok()?;
+        Some(setup)
+    }
+}
+
+/// Fills a sample of the player's with silence, in the form `kind` has. Takes away from the
+/// stretch as much as there is room for.
+fn fill(sample: &IMFSample, kind: &IMFMediaType, silence: &mut Range<i64>) -> Answer<()> {
+    let rate = number(kind, &MF_MT_AUDIO_SAMPLES_PER_SECOND).filter(|&rate| rate > 0);
+    let block = number(kind, &MF_MT_AUDIO_BLOCK_ALIGNMENT).filter(|&block| block > 0);
+    let (rate, block) = rate.zip(block).ok_or(MF_E_INVALIDMEDIATYPE)?;
+    // SAFETY: the buffer is locked while it is written to, as far as it goes.
+    unsafe {
+        let buffer = sample.GetBufferByIndex(0)?;
+        let (mut to, mut room) = (std::ptr::null_mut(), 0);
+        buffer.Lock(&mut to, Some(&mut room), None)?;
+        let all = samples(silence, rate);
+        let count = all.min((room / block) as usize);
+        let bytes = count * block as usize;
+        to.write_bytes(0, bytes);
+        buffer.Unlock()?;
+        buffer.SetCurrentLength(bytes as u32)?;
+        let lasts = count as i64 * SECOND / i64::from(rate);
+        sample.SetSampleTime(silence.start)?;
+        sample.SetSampleDuration(lasts)?;
+        silence.start = if count == all { silence.end } else { silence.start + lasts };
+    }
+    Ok(())
 }
 
 fn the(stream: u32) -> Answer<()> {
@@ -581,6 +698,9 @@ impl IMFTransform_Impl for Transform_Impl {
     }
 
     fn GetInputStatus(&self, stream: u32) -> Answer<u32> {
+        if !self.state().silence.is_empty() {
+            return Ok(0);
+        }
         or_theirs!(self.GetInputStatus(stream));
         the(stream)?;
         let accepts = self.state().ready.is_empty();
@@ -588,8 +708,11 @@ impl IMFTransform_Impl for Transform_Impl {
     }
 
     fn GetOutputStatus(&self) -> Answer<u32> {
-        or_theirs!(self.GetOutputStatus());
-        let waits = !self.state().ready.is_empty();
+        let is_silent = !self.state().silence.is_empty();
+        if !is_silent {
+            or_theirs!(self.GetOutputStatus());
+        }
+        let waits = is_silent || !self.state().ready.is_empty();
         Ok(if waits { MFT_OUTPUT_STATUS_SAMPLE_READY.0 as u32 } else { 0 })
     }
 
@@ -603,6 +726,9 @@ impl IMFTransform_Impl for Transform_Impl {
     }
 
     fn ProcessMessage(&self, message: MFT_MESSAGE_TYPE, about: usize) -> Answer<()> {
+        if message == MFT_MESSAGE_COMMAND_FLUSH {
+            self.state().silence = 0..0;
+        }
         or_theirs!(self.ProcessMessage(message, about));
         match message {
             MFT_MESSAGE_COMMAND_FLUSH => self.state().forget(),
@@ -613,22 +739,25 @@ impl IMFTransform_Impl for Transform_Impl {
     }
 
     fn ProcessInput(&self, stream: u32, packet: Ref<IMFSample>, flags: u32) -> Answer<()> {
-        let watched = self.state().watched.clone();
-        if let (Some(kind), Some(packet)) = (watched, packet.as_ref())
-            && with_bytes(packet, is_beyond_theirs)?
-        {
-            log::debug!("Windows' decoder is left out from here on");
-            let ours = State::ours(&kind).ok_or(MF_E_INVALIDMEDIATYPE)?;
-            // The player agreed on something with the other. It has to ask again.
-            *self.state() = State { agreed: Some(Shape::default()), ..ours };
+        if let Some(silence) = packet.as_ref().and_then(silence) {
+            return self.hush(stream, silence);
         }
+        let mut state = self.state();
+        if !state.silence.is_empty() || !state.ready.is_empty() {
+            return Err(MF_E_NOTACCEPTING.into());
+        }
+        if let Some(packet) = packet.as_ref() {
+            let setup = setup(packet);
+            if setup != state.setup || state.watched && with_bytes(packet, is_beyond_theirs)? {
+                log::debug!("the sound is another from here on: {setup:02x?}");
+                state.turn(setup);
+            }
+        }
+        drop(state);
         or_theirs!(self.ProcessInput(stream, packet.as_ref(), flags));
         the(stream)?;
         let packet = packet.ok()?;
         let mut state = self.state();
-        if !state.ready.is_empty() {
-            return Err(MF_E_NOTACCEPTING.into());
-        }
         let (_, decoder) = state.input.as_mut().ok_or(MF_E_TRANSFORM_TYPE_NOT_SET)?;
         // SAFETY: a plain call on an object that is there.
         let time = unsafe { packet.GetSampleTime() }.ok();
@@ -645,7 +774,33 @@ impl IMFTransform_Impl for Transform_Impl {
         buffers: *mut MFT_OUTPUT_DATA_BUFFER,
         status: *mut u32,
     ) -> Answer<()> {
-        or_theirs!(self.ProcessOutput(flags, slice::from_raw_parts_mut(buffers, count as usize), status));
+        let theirs = self.state().theirs.clone();
+        if let Some(theirs) = theirs {
+            // SAFETY: what the caller gives goes on as it is.
+            let buffers = unsafe { slice::from_raw_parts_mut(buffers, count as usize) };
+            // SAFETY: the same.
+            let given = unsafe { theirs.ProcessOutput(flags, buffers, status) };
+            let mut state = self.state();
+            let has_none = |error: &Error| error.code() == MF_E_TRANSFORM_NEED_MORE_INPUT;
+            if state.silence.is_empty() || !given.as_ref().is_err_and(has_none) {
+                return given;
+            }
+            // SAFETY: plain calls on an object that is there.
+            let kind = unsafe {
+                // Some of them would give a little more of the last packet with the next one.
+                theirs.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0)?;
+                theirs.GetOutputCurrentType(STREAM)?
+            };
+            let buffer = buffers.first_mut().ok_or(E_INVALIDARG)?;
+            // The other said that there is nothing in it.
+            buffer.dwStatus = 0;
+            // Some of them bring their own samples.
+            if buffer.pSample.is_none() {
+                buffer.pSample = ManuallyDrop::new(Some(with_room(MOST)?));
+            }
+            let sample = (*buffer.pSample).as_ref().ok_or(E_INVALIDARG)?;
+            return fill(sample, &kind, &mut state.silence);
+        }
         if count != 1 {
             return Err(E_INVALIDARG.into());
         }
@@ -693,19 +848,28 @@ fn with_bytes<T>(sample: &IMFSample, make: impl FnOnce(&[u8]) -> T) -> Result<T,
     }
 }
 
+/// A sample with room for so many bytes.
+fn with_room(bytes: usize) -> Result<IMFSample, Error> {
+    // SAFETY: plain calls on objects of our own.
+    unsafe {
+        let sample = MFCreateSample()?;
+        sample.AddBuffer(&MFCreateMemoryBuffer(bytes as u32)?)?;
+        Ok(sample)
+    }
+}
+
 fn sample(sound: &Sound, torn: bool) -> Result<IMFSample, Error> {
     let bytes = size_of_val(&sound.samples[..]);
+    let sample = with_room(bytes)?;
     // SAFETY: the buffer is as long as the samples, and locked while they are
     // written.
     unsafe {
-        let buffer = MFCreateMemoryBuffer(bytes as u32)?;
+        let buffer = sample.GetBufferByIndex(0)?;
         let mut to = std::ptr::null_mut();
         buffer.Lock(&mut to, None, None)?;
         to.copy_from_nonoverlapping(sound.samples.as_ptr().cast(), bytes);
         buffer.Unlock()?;
         buffer.SetCurrentLength(bytes as u32)?;
-        let sample = MFCreateSample()?;
-        sample.AddBuffer(&buffer)?;
         sample.SetSampleTime(sound.time)?;
         sample.SetSampleDuration(sound.length())?;
         if torn {
