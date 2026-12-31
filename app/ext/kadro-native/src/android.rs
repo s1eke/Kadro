@@ -628,8 +628,8 @@ fn entry_of(address: String) -> Option<Entry> {
         let name = name_in(&address).unwrap_or_else(|| address.clone());
         return Some(entry_at(address, name, None));
     }
-    if let Some(path) = path_of(&address) {
-        return Some(entry_of_file(kadro_files::read(&path)?));
+    if let Some(file) = path_of(&address).and_then(|path| kadro_files::read(&path)) {
+        return Some(entry_of_file(file));
     }
     let row = query(&address, &["_display_name", "_size"], None, None).ok()?;
     let mut row = row.into_iter().next().unwrap_or_default().into_iter().flatten();
@@ -677,7 +677,9 @@ fn path_of(address: &str) -> Option<PathBuf> {
         ("media", _) => value(address, "_data", None)?.into(),
         _ => return None,
     };
-    File::open(&path).is_ok().then_some(path)
+    // On Android 10 no path opens a video. One the system lists is played all the same.
+    let readable = File::open(&path).is_ok() || address_of(&path).is_some();
+    readable.then_some(path)
 }
 
 // Pictures
