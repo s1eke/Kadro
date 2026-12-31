@@ -63,19 +63,25 @@ jobs:
             app/.nsh/out/kadro-*.tar.gz
 
   android:
-    # The image has the Android SDK and an NDK.
+    # The image has the Android SDK.
     runs-on: ubuntu-24.04
+    env:
+      # The one Kadro is built with elsewhere. Which ones the image has, and
+      # which of them it takes by itself, changes.
+      NDK: 29.0.14206865
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
-      - name: Install the Android platform
+      - name: Install the Android platform and the NDK
         run: |
           sdkmanager=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -n 1)
-          yes | "$sdkmanager" "platforms;android-36" "build-tools;35.0.1" "platform-tools" > /dev/null || true
+          yes | "$sdkmanager" "platforms;android-36" "build-tools;35.0.1" "platform-tools" "ndk;$NDK" > /dev/null || true
           test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -d "$ANDROID_HOME/ndk/$NDK/toolchains/llvm"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
