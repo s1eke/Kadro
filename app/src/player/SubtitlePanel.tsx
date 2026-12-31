@@ -4,12 +4,12 @@ import { FileDialog } from "nsh/desktop";
 import { t } from "nsh/i18n";
 import { touch } from "../nav";
 import { change, settings } from "../store/settings";
-import { codeOf, say as explain } from "../store/words";
+import { codeOf } from "../store/words";
 import { Button } from "../ui/button";
 import { Line, Slider } from "../ui/control";
 import { delayText } from "./commands";
 import type { Session } from "./session";
-import type { SubtitleState } from "./subtitles";
+import { type SubtitleState, wrongWith } from "./subtitles";
 import { TrackList, type TrackRow } from "./TrackList";
 
 /** Those `Subtitles.byId` takes. */
@@ -50,13 +50,6 @@ async function pickSubtitle(session: Session, subtitles: SubtitleState) {
   }
 }
 
-/** What is wrong with the last file that was chosen. */
-function wrong(code: string): string {
-  if (code === "notSubtitles") return t("player.notSubtitles");
-  if (code === "empty") return t("player.noText");
-  return code === "pictures" ? t("player.noPictures") : explain(code);
-}
-
 /** Where they are, and what they are. */
 function noteOf(file: SubtitleFile): string | undefined {
   if (!file.inside) return file.label ? file.name : undefined;
@@ -84,7 +77,7 @@ export function SubtitlePanel(props: { session: Session; subtitles: SubtitleStat
       <If when={subtitles.failure()}>
         {(code) => (
           <Text role="alert" class="text-label text-destructive">
-            {wrong(code())}
+            {wrongWith(code())}
           </Text>
         )}
       </If>

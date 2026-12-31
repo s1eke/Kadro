@@ -4,7 +4,7 @@ import { type Cue, type Opened, Player, type SubtitleFile, Subtitles } from "kad
 import { batch, cleanup, computed, effect, locale, signal, untracked } from "nsh";
 import { t } from "nsh/i18n";
 import { settings } from "../store/settings";
-import { codeOf } from "../store/words";
+import { codeOf, say as explain } from "../store/words";
 import { taste } from "./queue";
 import type { Session } from "./session";
 import { languageName, like, trackName } from "./tracks";
@@ -35,6 +35,13 @@ const equals = (before: readonly Cue[], next: readonly Cue[]) =>
   before.length === next.length && before.every((cue, n) => cue === next[n]);
 
 export type SubtitleState = ReturnType<typeof createSubtitles>;
+
+/** What is wrong with a file that was chosen, for a code of `failure`. */
+export function wrongWith(code: string): string {
+  if (code === "notSubtitles") return t("player.notSubtitles");
+  if (code === "empty") return t("player.noText");
+  return code === "pictures" ? t("player.noPictures") : explain(code);
+}
 
 export function createSubtitles(session: Session) {
   const beside = signal<readonly SubtitleFile[]>([]);

@@ -252,6 +252,24 @@ test("the subtitle panel says one thing of a file that it cannot show, and it is
   }
 });
 
+test("the menu of the picture tells why a subtitle file is not shown, as the panel would", async () => {
+  const chosen = pathsOf([new URL("./wrong/Pictures.sub", import.meta.url).href]);
+  const app = await start({ modules: { "nsh/desktop": { "FileDialog.openFiles": chosen } } });
+  await app.dropFiles("id:library", [film("Harbour (2019).mp4")]);
+  await app.waitFor("id:player");
+  await app.press("id:subtitles-open");
+  await app.press("Choose a file…");
+  await app.waitFor("role:alert");
+  const said = app.texts("role:alert");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => app.texts("role:alert").length === 0);
+  await choose(app, "id:surface", "Subtitles");
+  await app.waitFor("role:menuitemradio[Pictures.sub]");
+  await app.press("role:menuitemradio[Pictures.sub]");
+  await app.waitFor("role:alert");
+  expect(app.texts("role:alert")).toEqual(said);
+});
+
 test("a subtitle file that cannot be shown changes nothing about what was chosen before it", async () => {
   const chosen = pathsOf([new URL("./wrong/Empty.srt", import.meta.url).href]);
   const app = await start({ modules: { "nsh/desktop": { "FileDialog.openFiles": chosen } } });

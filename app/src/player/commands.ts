@@ -16,7 +16,7 @@ import { at, following, jump, queue } from "./queue";
 import type { Session } from "./session";
 import type { SoundState } from "./sounds";
 import type { Stage } from "./stage";
-import type { SubtitleState } from "./subtitles";
+import { type SubtitleState, wrongWith } from "./subtitles";
 import { soundName } from "./tracks";
 
 export type Commands = ReturnType<typeof createCommands>;
@@ -119,6 +119,14 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
     subtitlesInTime: later(0),
   };
 
+  /** The panel tells what is wrong with a file. It is not there when the menu is. */
+  async function chooseSubtitles(id: string) {
+    if (await subtitles.choose(id)) return;
+    const code = subtitles.failure();
+    subtitles.failure.set(null);
+    if (code) say(wrongWith(code), { bad: true });
+  }
+
   async function chooseSound(number: number) {
     if (!(await sounds.choose(number))) return;
     const now = sounds.tracks().find((track) => track.on);
@@ -207,7 +215,7 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
       label: subtitles.nameOf(file),
       checked: subtitles.track()?.id === file.id,
       disabled: !file.readable,
-      run: () => void subtitles.choose(file.id),
+      run: () => void chooseSubtitles(file.id),
     })),
   ];
 
