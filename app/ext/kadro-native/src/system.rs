@@ -189,17 +189,21 @@ impl System {
         let _ = (on, cx);
     }
 
-    /// Windows: the pointer is in the upper right corner of the window, in an area
-    /// of this size. The window's buttons are there, and with the pointer on them
-    /// the app hears that it left.
-    pub fn is_pointer_in_corner(width: f64, height: f64) -> bool {
+    /// Windows and Linux: the pointer is on the window's own buttons. The app hears
+    /// that it left the window then.
+    ///
+    /// Windows knows where the pointer is, not on what: there they are in the upper
+    /// right corner, in an area of this size.
+    pub async fn is_pointer_on_buttons(width: f64, height: f64) -> bool {
         #[cfg(windows)]
         return crate::pointer::is_in_corner(width, height);
         #[cfg(not(windows))]
-        {
-            let _ = (width, height);
-            false
-        }
+        let _ = (width, height);
+        // Asked in its turn, GTK is done with what the app heard before.
+        #[cfg(target_os = "linux")]
+        return run_on_main_thread(crate::window::is_on_buttons).await.unwrap_or(false);
+        #[cfg(not(any(windows, target_os = "linux")))]
+        false
     }
 
     /// Linux: shows the menu that the desktop has for the window, where it

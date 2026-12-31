@@ -9,7 +9,13 @@ const session = { playing: () => true, ended: () => false, scrub: () => null, fa
 
 mount(() => {
   const onButtons = signal(false);
-  const stage = createStage(session, onButtons);
+  /** Milliseconds until the system says where the pointer is. */
+  const slow = signal(0);
+  const stage = createStage(session, async () => {
+    const there = onButtons();
+    if (slow() > 0) await new Promise((done) => setTimeout(done, slow()));
+    return there;
+  });
   return (
     <View class="flex-1">
       <View
@@ -24,6 +30,7 @@ mount(() => {
       <Button label="It is on the buttons" onPress={() => onButtons.set(true)} />
       <Button label="It is nowhere" onPress={() => onButtons.set(false)} />
       <Button label="The next film" onPress={stage.wake} />
+      <Button label="The system takes its time" onPress={() => slow.set(100)} />
     </View>
   );
 });

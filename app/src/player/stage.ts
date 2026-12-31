@@ -23,7 +23,7 @@ const pinned = signal(false);
 
 export type Stage = ReturnType<typeof createStage>;
 
-export function createStage(session: Session, isOnButtons = onButtons) {
+export function createStage(session: Session, isOnButtons: () => boolean | Promise<boolean> = onButtons) {
   const awake = signal(true);
   const panel = signal<PanelName | null>(null);
   const note = signal<Note | null>(null);
@@ -49,21 +49,29 @@ export function createStage(session: Session, isOnButtons = onButtons) {
   );
 
   let rest: ReturnType<typeof setTimeout> | undefined;
+  /** Goes up with all that the user does. */
+  let turn = 0;
+  function begin() {
+    clearTimeout(rest);
+    return ++turn;
+  }
   /** The user did something: the controls are there for a while. */
   function wake() {
-    clearTimeout(rest);
+    begin();
     awake.set(true);
     still.set(!untracked(session.playing));
     rest = setTimeout(left, REST);
   }
   function sleep() {
-    clearTimeout(rest);
+    begin();
     awake.set(false);
   }
   /** The pointer left, or rests. On the window's buttons it can only press one while they are there. */
-  function left() {
-    if (!isOnButtons()) return sleep();
-    clearTimeout(rest);
+  async function left() {
+    const mine = begin();
+    const there = await isOnButtons();
+    if (turn !== mine) return;
+    if (!there) return sleep();
     awake.set(true);
     rest = setTimeout(left, 200);
   }
@@ -120,7 +128,7 @@ export function createStage(session: Session, isOnButtons = onButtons) {
   });
 
   cleanup(() => {
-    clearTimeout(rest);
+    begin();
     clearTimeout(fading);
     buttons(true);
   });

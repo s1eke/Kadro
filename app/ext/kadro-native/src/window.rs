@@ -126,3 +126,95 @@ fn pointed_at(surface: &gdk::Surface) -> bool {
     let pointer = surface.display().default_seat().and_then(|seat| seat.pointer());
     pointer.is_some_and(|pointer| surface.device_position(&pointer).is_some())
 }
+
+/// Whether the pointer is on the window's own buttons, on whichever side the desktop has
+/// them. They lie over the app, which hears that the pointer left.
+pub fn is_on_buttons() -> bool {
+    window().is_some_and(|window| under_pointer(&window).is_some_and(|widget| is_button(&widget)))
+}
+
+fn is_button(widget: &gtk::Widget) -> bool {
+    widget.ancestor(gtk::WindowControls::static_type()).is_some()
+}
+
+/// What of the window the pointer is on, if it is on the window. GTK marks that too, but
+/// under X11 not what comes up under a pointer that rests.
+fn under_pointer(window: &gtk::Window) -> Option<gtk::Widget> {
+    // An X11 server tells the place in a window that another one covers as well.
+    if !window.state_flags().contains(gtk::StateFlags::PRELIGHT) {
+        return None;
+    }
+    let surface = window.surface()?;
+    let pointer = surface.display().default_seat()?.pointer()?;
+    let (x, y, _) = surface.device_position(&pointer)?;
+    let (left, top) = window.surface_transform();
+    window.pick(x - left, y - top, gtk::PickFlags::DEFAULT)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    fn until(what: &str, done: impl Fn() -> bool) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < end, "waited for {what}");
+            glib::MainContext::default().iteration(false);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn knows_when_the_pointer_is_on_the_windows_buttons() {
+        if gtk::init().is_err() {
+            eprintln!("skipped: no display");
+            return;
+        }
+        let film = gtk::DrawingArea::new();
+        let over = gtk::Overlay::new();
+        over.set_child(Some(&film));
+        let window = gtk::Window::builder().child(&over).default_width(400).default_height(300).build();
+        window.present();
+        until("the window", || film.width() > 0);
+        let Some(surface) = window.surface().and_downcast::<gdk_x11::X11Surface>() else {
+            eprintln!("skipped: only X11 has a pointer that anyone can move");
+            return;
+        };
+        let (x11, _) = x11rb::connect(None).unwrap();
+        let point_at = |window: u32, x: f64, y: f64| {
+            let (x, y) = ((x * surface.scale()) as i16, (y * surface.scale()) as i16);
+            x11.warp_pointer(x11rb::NONE, window, 0, 0, 0, 0, x, y).unwrap().check().unwrap();
+        };
+        let (left, top) = window.surface_transform();
+        let (width, height) = (f64::from(window.width()), f64::from(window.height()));
+        let film_at = || point_at(surface.xid() as u32, left + width / 2.0, top + height / 2.0);
+        let corner_at = || point_at(surface.xid() as u32, left + width - 20.0, top + 20.0);
+        let on_film = || under_pointer(&window).is_some_and(|widget| widget == film);
+        let on_buttons = || under_pointer(&window).is_some_and(|widget| is_button(&widget));
+
+        // As NSH puts them over the app: here under a pointer that rests.
+        corner_at();
+        until("the pointer in the corner", on_film);
+        let buttons = gtk::WindowControls::new(gtk::PackType::End);
+        buttons.set_decoration_layout(Some(":minimize,maximize,close"));
+        buttons.set_halign(gtk::Align::End);
+        buttons.set_valign(gtk::Align::Start);
+        over.add_overlay(&buttons);
+        until("the buttons under the pointer", on_buttons);
+        film_at();
+        until("the pointer on the film", on_film);
+        corner_at();
+        until("the pointer on the buttons", on_buttons);
+
+        // Another window over them.
+        let above = gtk::Window::builder().default_width(400).default_height(300).build();
+        above.present();
+        until("the window above", || above.is_mapped() && under_pointer(&above).is_some());
+        assert!(under_pointer(&window).is_none());
+        above.destroy();
+        until("the buttons again", on_buttons);
+        window.destroy();
+    }
+}

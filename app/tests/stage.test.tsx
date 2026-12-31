@@ -37,3 +37,16 @@ test("the window's buttons stay while the pointer is on them", async () => {
   await app.clock!.runFor(300);
   expect(shown(app)).toBe("the picture alone");
 });
+
+test("a pointer that is back already did not leave", async () => {
+  const app = await start();
+  await app.press("label:The system takes its time");
+  await pointAt(app, "id:page");
+  await pointAt(app, "id:beside");
+  await pointAt(app, "id:shown");
+  await app.clock!.runFor(1000);
+  expect(shown(app)).toBe("the controls");
+  await pointAt(app, "id:beside");
+  await app.clock!.runFor(1000);
+  expect(shown(app)).toBe("the picture alone");
+});
