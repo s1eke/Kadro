@@ -1,0 +1,63 @@
+// The player's controls and its menu over films without a `Video`: the test says what their player would.
+import { effect, mount, Text, View } from "nsh";
+import { touch } from "../../src/nav";
+import { createCommands } from "../../src/player/commands";
+import { LowerBand, type PlayerParts, ThumbControls } from "../../src/player/Controls";
+import { at, fromAddress, queue } from "../../src/player/queue";
+import { createSession } from "../../src/player/session";
+import { createSounds } from "../../src/player/sounds";
+import { createStage } from "../../src/player/stage";
+import { createSubtitles } from "../../src/player/subtitles";
+import { start, started } from "../../src/store/library";
+import { Button } from "../../src/ui/button";
+import { ContextMenu, type Entry } from "../../src/ui/menu";
+
+/** With nothing in them, nothing is decoded: a run that ends while NVIDIA's decoder is at work crashes. */
+const FILMS = ["First", "Second"].map((name) => `http://127.0.0.1:18393/${name}.mp4`);
+const LENGTH = 1440;
+
+void start();
+
+/** An entry's icon, which a test cannot see. */
+const iconOf = (entry: Entry | undefined) => (entry && entry !== "-" ? entry.icon : undefined) ?? "none";
+
+function Films() {
+  queue.set(FILMS.map(fromAddress));
+  const session = createSession(() => true);
+  const stage = createStage(session);
+  const sounds = createSounds(session);
+  const subtitles = createSubtitles(session);
+  const commands = createCommands(session, stage, sounds, subtitles);
+  const parts: PlayerParts = { session, stage, commands, sounds, subtitles };
+  const plays = (time: number) => session.onProgress({ currentTime: time, duration: LENGTH });
+  effect(() => {
+    if (!session.opened()) return;
+    queueMicrotask(() => {
+      session.onLoad({ duration: LENGTH, size: { width: 1280, height: 720 } });
+      plays(1);
+    });
+  });
+  return (
+    <View class="flex-1">
+      <View class="gap-2 p-4">
+        <Button label="It ends" onPress={session.onEnd} />
+        <Text testID="film">{`${at() + 1}, ${session.rolling() ? "on" : "not yet"}`}</Text>
+        <Text testID="icon">{iconOf(commands.menu()[0])}</Text>
+      </View>
+      <ContextMenu entries={commands.menu} disabled={touch}>
+        <View testID="picture" class="h-40" />
+      </ContextMenu>
+      <View class="flex-1">
+        <If when={touch} else={<LowerBand {...parts} />}>
+          <ThumbControls {...parts} />
+        </If>
+      </View>
+    </View>
+  );
+}
+
+mount(() => (
+  <If when={started()}>
+    <Films />
+  </If>
+));

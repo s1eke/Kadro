@@ -125,6 +125,10 @@ describe("a film", () => {
     await app.drag("id:seek", { x: width / 2 - 2 });
     await app.waitFor("role:button[Play]", { timeout: 20_000 });
     expect(clock(app).now).toBe(5400);
+    // The menu says so as well.
+    await app.rightClick("id:video");
+    await app.waitFor("role:menuitem[/^Play/]");
+    await app.keyboard.press("escape");
     await app.press("role:button[Play]");
     await app.waitUntil(() => clock(app).now < 20, { timeout: 20_000 });
     await playing(app);

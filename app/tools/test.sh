@@ -13,7 +13,7 @@ origin="${CARGO_TARGET_DIR:-../target}/debug/kadro-origin"
 "$origin" --listen 127.0.0.1:18392 --login digest tests/films & locked=$!
 empty=$(mktemp -d)
 truncate -s 4G "$empty/Long.mp4"
-truncate -s 60M "$empty/Short.mp4"
+truncate -s 60M "$empty/Short.mp4" "$empty/First.mp4" "$empty/Second.mp4"
 "$origin" --listen 127.0.0.1:18393 "$empty" & long=$!
 "$origin" --listen 127.0.0.1:18395 --no-ranges --total 1M "$empty" & slow=$!
 stop() {

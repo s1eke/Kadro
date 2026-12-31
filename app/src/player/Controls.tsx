@@ -129,8 +129,8 @@ export function LowerBand(props: PlayerParts) {
               testID="play"
               kind="ghost"
               size="lg"
-              icon={session.playing() && !session.ended() ? "pause" : session.ended() ? "rotate-ccw" : "play"}
-              label={t(session.playing() && !session.ended() ? "player.pause" : "action.play")}
+              icon={commands.playButton().icon}
+              label={commands.playButton().label}
               keys={keyFor("toggle")}
               onPress={commands.run.toggle}
             />
@@ -265,7 +265,7 @@ function Volume(props: { commands: Commands; slider: boolean }) {
 
 /** Phones: what a thumb finds without looking. */
 export function ThumbControls(props: PlayerParts) {
-  const { session, stage, commands } = props;
+  const { stage, commands } = props;
   const big = "rounded-full bg-band items-center justify-center active:bg-secondary";
   return (
     <View class={`pointer-events-box-none absolute inset-0 flex-row items-center justify-center gap-9 ${fade(stage.shown())}`}>
@@ -275,11 +275,11 @@ export function ThumbControls(props: PlayerParts) {
       <View
         testID="play"
         role="button"
-        accessibilityLabel={t(session.playing() ? "player.pause" : "action.play")}
+        accessibilityLabel={commands.playButton().label}
         class={`${big} size-18`}
         onPress={commands.run.toggle}
       >
-        <Icon name={session.playing() && !session.ended() ? "pause" : session.ended() ? "rotate-ccw" : "play"} class="size-8" />
+        <Icon name={commands.playButton().icon} class="size-8" />
       </View>
       <View role="button" accessibilityLabel={t("command.ahead")} class={`${big} size-14`} onPress={commands.run.ahead}>
         <Icon name="fast-forward" />

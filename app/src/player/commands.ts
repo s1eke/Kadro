@@ -152,6 +152,15 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
     run: run[command],
   });
 
+  /** What the button that plays and pauses is now, wherever there is one: it says what a press does. */
+  const playButton = (): { icon: IconName; label: string } => {
+    // The next film begins at once.
+    if (session.countdown() !== null) return { icon: "play", label: t("player.playNow") };
+    // This one starts over. Nobody paused it, so `playing` is still on.
+    if (session.ended()) return { icon: "rotate-ccw", label: t("action.play") };
+    return session.playing() ? { icon: "pause", label: t("player.pause") } : { icon: "play", label: t("action.play") };
+  };
+
   /** Whether there is something for a command to do. */
   function can(command: Command): boolean {
     switch (command) {
@@ -229,7 +238,7 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
 
   /** The menu a secondary click on the picture opens. */
   const menu = (): Entry[] => [
-    { ...action("toggle", session.playing() ? "pause" : "play"), label: t(session.playing() ? "player.pause" : "action.play") },
+    { ...action("toggle"), ...playButton() },
     can("previous") && action("previous", "skip-back"),
     can("next") && action("next", "skip-forward"),
     "-",
@@ -246,7 +255,7 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
     !touch && action("fullScreen", stage.full() ? "minimize" : "maximize"),
   ];
 
-  return { run, can, more, menu, speeds, voices, tracks, toggles, setRate, setVolume, fill, chooseSound };
+  return { run, can, playButton, more, menu, speeds, voices, tracks, toggles, setRate, setVolume, fill, chooseSound };
 }
 
 /** `推后 0.5 秒`, `提前 1 秒`, `原时间`. */
