@@ -3,6 +3,7 @@
 use std::{
     fs,
     hash::{DefaultHasher, Hash, Hasher},
+    io,
     path::{Path, PathBuf},
 };
 
@@ -16,6 +17,7 @@ use url::Url;
 use crate::{
     browser::parent,
     core::{core, is_share, spot},
+    disk::write_to_stay,
     inside::{self, Around},
     system::joined,
     values::{Failure, Place, PlaceKind},
@@ -242,13 +244,8 @@ impl Subtitles {
             if !is_subtitle(&name) {
                 return Ok(None);
             }
-            let mut hasher = DefaultHasher::new();
-            data.hash(&mut hasher);
-            let folder = format!("{:016x}", hasher.finish());
-            let place = kept(&folder)?;
-            fs::create_dir_all(&place)?;
-            fs::write(place.join(&name), &data)?;
-            Ok(Self::by_id(format!("{KEPT}:{folder}/{name}")))
+            let path = keep_in(&kept("")?, &name, &data)?;
+            Ok(Self::by_id(format!("{KEPT}:{path}")))
         });
         Ok(joined(kept.await)?)
     }
@@ -269,6 +266,16 @@ fn kept(name: &str) -> Result<PathBuf, Failure> {
     // The id comes from a database, but it names a file all the same.
     let inside = !Path::new(name).components().any(|part| part == std::path::Component::ParentDir);
     inside.then_some(path).ok_or_else(|| Failure::new("notFound", "no such subtitles"))
+}
+
+/// Keeps a file in `folder`, and gives its path there. The same one again is not
+/// kept twice, and others may have its name.
+fn keep_in(folder: &Path, name: &str, data: &[u8]) -> io::Result<String> {
+    let mut hasher = DefaultHasher::new();
+    data.hash(&mut hasher);
+    let path = format!("{:016x}/{name}", hasher.finish());
+    write_to_stay(&folder.join(&path), data)?;
+    Ok(path)
 }
 
 /// A file in the folder of the video, or in one of `FOLDERS` there.
@@ -510,6 +517,25 @@ mod tests {
         assert_eq!(names, ["第1集.zh.srt", "第1集.zh.ass", "第1集.srt", "第1集.ass", "第1集.vtt"]);
         assert!(guesses("https://host/live").is_empty());
         assert!(guesses("rtsp://host/a.mkv").is_empty());
+    }
+
+    #[test]
+    fn a_file_that_is_kept_is_whole() {
+        let folder = std::env::temp_dir().join(format!("kadro-kept-{}", std::process::id()));
+        let text = b"1\n00:00:01,000 --> 00:00:02,000\nHello\n";
+        let path = folder.join(keep_in(&folder, "a.zh.srt", text).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), text);
+        // One that a power cut emptied is not filled bit by bit: a whole one takes its place.
+        fs::write(&path, "").unwrap();
+        let emptied = folder.join("emptied");
+        fs::hard_link(&path, &emptied).unwrap();
+        assert_eq!(folder.join(keep_in(&folder, "a.zh.srt", text).unwrap()), path);
+        assert_eq!(fs::read(&path).unwrap(), text);
+        assert_eq!(fs::read(&emptied).unwrap(), b"");
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+        // The user is told when it cannot be kept: nothing can be in what is no folder.
+        assert!(keep_in(&path, "b.srt", text).is_err());
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

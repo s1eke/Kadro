@@ -4,12 +4,12 @@
 use std::{
     collections::HashSet,
     fs,
-    io::{self, Read, Write},
+    io::{self, Read},
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use crate::values::Failure;
+use crate::{disk, values::Failure};
 
 #[cfg(target_os = "android")]
 pub use crate::android::{
@@ -193,26 +193,20 @@ impl Pictures {
     }
 }
 
-/// Writes a file for as long as the app runs, whole or not at all, and gives its path.
-pub fn write(path: PathBuf, data: &[u8]) -> Option<String> {
-    write_by(path, |part| fs::write(part, data))
+/// Writes a picture for as long as the app runs, and gives its path.
+pub fn write(path: PathBuf, picture: &[u8]) -> Option<String> {
+    let written = disk::write(&path, picture);
+    path_of(path, written)
 }
 
-/// The same for one that is there to stay. It waits for the disk, which may
-/// write the name first: a power cut in between would leave an empty file.
-pub fn write_to_stay(path: PathBuf, data: &[u8]) -> Option<String> {
-    write_by(path, |part| {
-        let mut file = fs::File::create(part)?;
-        file.write_all(data)?;
-        file.sync_all()
-    })
+/// The same for one that is there to stay.
+pub fn write_to_stay(path: PathBuf, picture: &[u8]) -> Option<String> {
+    let written = disk::write_to_stay(&path, picture);
+    path_of(path, written)
 }
 
-fn write_by(path: PathBuf, write: impl FnOnce(&Path) -> io::Result<()>) -> Option<String> {
-    let part = path.with_extension("part");
-    // The folder was there when the app began. A phone short of room deletes it.
-    let folder = path.parent().map_or(Ok(()), fs::create_dir_all);
-    let written = folder.and_then(|()| write(&part)).and_then(|()| fs::rename(&part, &path));
+/// Where a picture is, if it was written. Without it something else is shown.
+fn path_of(path: PathBuf, written: io::Result<()>) -> Option<String> {
     if let Err(error) = written {
         log::warn!("a picture was not kept: {error}");
         return None;

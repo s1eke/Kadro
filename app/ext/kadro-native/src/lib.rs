@@ -10,6 +10,7 @@ mod android;
 mod browser;
 mod core;
 mod covers;
+mod disk;
 #[cfg(any(target_os = "android", test))]
 mod documents;
 mod facts;
