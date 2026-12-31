@@ -67,7 +67,7 @@ impl Film {
         let traks = || boxes(moov).filter(|(kind, _)| kind == b"trak").map(|(_, trak)| trak);
         let shown = traks().find(|trak| handler(trak) == Some(b"vide")).filter(|trak| is_upright(trak))?;
         let (code, entry) = entry(shown)?;
-        let shows = (&code != b"vp09" || can.vp9_in_mp4) && !traks().any(has_alac);
+        let shows = can.packets || (&code != b"vp09" || can.vp9_in_mp4) && !traks().any(has_alac);
         let sounds = traks().filter_map(|trak| sound(trak, scale, can));
         let (sounds, voices): (Vec<_>, Vec<_>) = sounds.unzip();
         if shows && !voices.iter().any(|voice| voice.lost && voice.way != Way::Not) {
@@ -97,6 +97,11 @@ impl Film {
 
     pub fn sound(&self, number: usize, id: u8) -> Vec<u8> {
         self.tracks[number + 1].entry(id)
+    }
+
+    /// The way a player takes to a moment, in milliseconds.
+    pub fn way_at(&self, time: i64) -> u64 {
+        Start::before(&self.starts, time)
     }
 
     /// Where a way begins: instead of a place there is the number of its keyframe.
@@ -199,22 +204,30 @@ fn sound(trak: &[u8], scale: f64, can: Can) -> Option<(Track, Voice)> {
     };
     let (rate, channels) = (sound.sample_rate, sound.channels);
     let coded = entry(trak).and_then(|(code, entry)| Coded::of(&code, entry, rate, channels, can));
-    let coded = coded.unwrap_or_default();
+    let mut coded = coded.unwrap_or_default();
+    let mut pcm = None;
+    if can.packets {
+        (coded, pcm) = coded.plainly(&told.format);
+        let unseen = entry(trak).is_some_and(|(code, entry)| is_unseen(&code, entry));
+        coded.lost = unseen;
+    }
     // What a sample of each channel takes, where they are not coded.
     let frame = match &coded.way {
         Way::Decoded(Format::Pcm(pcm)) => Some(pcm.channels * pcm.bits / 8),
+        _ if let Some(pcm) = pcm => Some(pcm.channels * pcm.bits / 8),
         _ if coded.codec == PLAIN => Some(channels * 2),
         _ => None,
     };
     let samples = Samples::of(trak, scale, frame);
     let way = match coded.way {
         Way::Decoded(_) if !can.samples => Way::Not,
-        Way::Plain if coded.codec == PLAIN && !can.samples => Way::Not,
+        Way::Plain if coded.codec == PLAIN && !can.samples && !can.packets => Way::Not,
         _ if samples.is_none() => Way::Not,
         way => way,
     };
     let mut audio = vec![float(0xb5, f64::from(rate)), number(0x9f, u64::from(channels))];
-    audio.extend((coded.codec == PLAIN).then(|| number(0x6264, 16)));
+    let bits = pcm.map_or(16, |pcm| pcm.bits);
+    audio.extend(coded.codec.starts_with("A_PCM").then(|| number(0x6264, bits.into())));
     let mut more = vec![element(0xe1, &audio.concat())];
     more.extend(told.language.as_deref().map(|language| text(0x22_b59c, language)));
     if coded.early > 0 {
@@ -315,6 +328,39 @@ impl Coded {
             }
         }
     }
+}
+
+impl Coded {
+    /// The same for who decodes it by itself, and takes it as a Matroska has it. If it is not
+    /// coded, it tells how it is.
+    fn plainly(self, format: &str) -> (Self, Option<Pcm>) {
+        let Way::Decoded(coded) = self.way else {
+            return (self, None);
+        };
+        let (codec, setup, pcm) = match coded {
+            Format::Ac3 if format == "E-AC-3" => ("A_EAC3", Vec::new(), None),
+            Format::Ac3 => ("A_AC3", Vec::new(), None),
+            Format::Dts => ("A_DTS", Vec::new(), None),
+            Format::TrueHd => ("A_TRUEHD", Vec::new(), None),
+            Format::Mp2 => ("A_MPEG/L2", Vec::new(), None),
+            Format::Aac { setup, .. } => ("A_AAC", setup, None),
+            Format::Opus(head) => ("A_OPUS", head, None),
+            Format::Alac(told) => ("A_ALAC", told, None),
+            Format::Pcm(pcm) if pcm.float && !pcm.big => ("A_PCM/FLOAT/IEEE", Vec::new(), Some(pcm)),
+            Format::Pcm(pcm) if !pcm.float && pcm.big => ("A_PCM/INT/BIG", Vec::new(), Some(pcm)),
+            Format::Pcm(pcm) if !pcm.float => (PLAIN, Vec::new(), Some(pcm)),
+            _ => return (Coded::default(), None),
+        };
+        (Coded { way: Way::Plain, codec, setup, ..self }, pcm)
+    }
+}
+
+/// Whether Windows does not see a sound with this entry in an MP4, or does not open the film
+/// for its sake.
+fn is_unseen(code: &[u8; 4], entry: &[u8]) -> bool {
+    let in_quicktime = half(entry, 8).is_some_and(|version| version > 0);
+    matches!(code, b"alac" | b"dtsc" | b"dtsh" | b"dtsl" | b"dtse")
+        || in_quicktime && matches!(code, b"ac-3" | b"ec-3" | b".mp2")
 }
 
 /// What Opus begins with elsewhere, out of its box here: there the lower bytes come first.

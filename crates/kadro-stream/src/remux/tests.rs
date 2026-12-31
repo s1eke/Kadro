@@ -14,14 +14,17 @@ use tokio::time::{sleep, timeout};
 use super::*;
 use crate::{
     Access, Config, Http, HttpFile, Playing, StreamFile, Streams,
-    index::ts::{
-        packets::{
-            Packets, Unit,
-            tests::{packets, unit},
+    index::{
+        mkv::{CLUSTER, CODEC_ID, Head, SEGMENT, TRACK_NUMBER, elements, find},
+        ts::{
+            packets::{
+                Packets, Unit,
+                tests::{packets, unit},
+            },
+            pictures::tests::marked,
+            sounds::tests::{STEREO, adts, loas},
+            tables::tests::{of_programs, of_streams},
         },
-        pictures::tests::marked,
-        sounds::tests::{STEREO, adts, loas},
-        tables::tests::{of_programs, of_streams},
     },
 };
 
@@ -40,6 +43,8 @@ const SPS: [u8; 28] = [
     0x3c, 0x60, 0xc6, 0x58, 0x80,
 ];
 const PPS: [u8; 6] = [0x68, 0xeb, 0xe3, 0xcb, 0x22, 0xc0];
+/// The same for MPEG-2: 720 × 576.
+const SEQUENCE: [u8; 9] = [0xb3, 0x2d, 0x02, 0x40, 0x33, 0xff, 0xff, 0xe0, 0x18];
 
 /// What a player should find: the number of the track, the time in milliseconds, what the
 /// block says of itself, and what is in it.
@@ -65,6 +70,8 @@ struct Made {
 
 struct Recipe {
     seconds: u64,
+    /// Its pictures are MPEG-2, and not H.264.
+    old: bool,
     /// Pictures from one keyframe to the next.
     group: u64,
     /// Bytes of a picture that says how large it is by its number.
@@ -72,6 +79,8 @@ struct Recipe {
     sounds: usize,
     /// Whether they are in LATM.
     latm: Option<Says>,
+    /// Frames of theirs that have six channels, and not two. Those in LATM say it themselves.
+    others: Range<u64>,
     /// One more, over and over.
     clip: Option<Clip>,
     /// When it begins, in ticks.
@@ -86,10 +95,12 @@ impl Default for Recipe {
     fn default() -> Self {
         Recipe {
             seconds: 30,
+            old: false,
             group: 50,
             picture: |number| 500 + number as usize * 37 % 3000,
             sounds: 1,
             latm: None,
+            others: 0..0,
             clip: None,
             begins: 126_000,
             before: 0,
@@ -215,18 +226,23 @@ impl Recipe {
         let mut parts: Vec<(u64, Vec<u8>)> = Vec::new();
         for (turn, number) in (0u64..).zip(order(self.seconds * 25, self.group)) {
             let key = number % self.group == 0;
-            let kind = if key { [0x65, 0x88] } else { [0x41, 0x9a] };
+            let kind = match key {
+                _ if self.old => [0x01, 0x88],
+                true => [0x65, 0x88],
+                false => [0x41, 0x9a],
+            };
             let slice = [
                 &kind[..],
                 &number.to_be_bytes().map(|byte| byte | 0x80),
                 &filler(number, (self.picture)(number)),
             ]
             .concat();
-            let mut units: Vec<&[u8]> = vec![&[9, 0xf0]];
-            if key {
-                units.extend([&SPS[..], &PPS]);
-            }
-            units.push(&slice);
+            let units: Vec<&[u8]> = match (self.old, key) {
+                (true, true) => vec![&SEQUENCE, &[0, 0x10, 8], &slice],
+                (true, false) => vec![&[0, 0x10, 0x10], &slice],
+                (false, true) => vec![&[9, 0xf0], &SPS, &PPS, &slice],
+                (false, false) => vec![&[9, 0xf0], &slice],
+            };
             let packed = |units: &[&[u8]]| -> Vec<u8> {
                 units
                     .iter()
@@ -234,7 +250,8 @@ impl Recipe {
                     .collect()
             };
             let flags = if key { KEY } else { 0 };
-            pictures.push((1, ms(number * PICTURE), flags, packed(&units[1..])));
+            let data = if self.old { marked(&units) } else { packed(&units[1..]) };
+            pictures.push((1, ms(number * PICTURE), flags, data));
             let time = self.begins + (number + 2) * PICTURE;
             parts.push((turn * PICTURE, packets(0x100, &unit(0xe0, time, &marked(&units)))));
         }
@@ -252,10 +269,14 @@ impl Recipe {
                     data[29..33].copy_from_slice(&[0x10, 0xad, 0xd0, 0x01]);
                 }
                 starts.push(stream.len());
-                stream.extend(match self.latm {
+                let mut packet = match self.latm {
                     Some(says) => loas(says(number), &data),
                     None => adts(&data),
-                });
+                };
+                if self.others.contains(&number) && self.latm.is_none() {
+                    packet[2] |= 1;
+                }
+                stream.extend(packet);
                 blocks.push((sound as u64 + 2, ms(number * FRAME), KEY, data));
             }
             // Cut anywhere: each piece tells the time of the first frame that
@@ -286,7 +307,8 @@ impl Recipe {
         }
         parts.sort_by_key(|(time, _)| *time);
 
-        let mut streams: Vec<(u8, u16, &[u8])> = vec![(0x1b, 0x100, b"")];
+        let kind = if self.old { 0x02 } else { 0x1b };
+        let mut streams: Vec<(u8, u16, &[u8])> = vec![(kind, 0x100, b"")];
         let aac = if self.latm.is_some() { 0x11 } else { 0x0f };
         streams.extend((0..self.sounds).map(|sound| (aac, 0x101 + sound as u16, &b"\x0a\x04chi\0"[..])));
         streams.extend(self.clip.map(|(kind, ..)| (kind, 0x110, &b"\x0a\x04eng\0"[..])));
@@ -486,6 +508,42 @@ fn compare(found: &[Block], expected: (Vec<Block>, Vec<Vec<Block>>), what: &str)
     }
 }
 
+/// What Windows is told of a film beforehand: what that says of itself, its tracks, and
+/// something empty of each.
+fn told(film: &Remux) -> [&[u8]; 3] {
+    let about = film.about().expect("its packets are to be had");
+    let ebml = Head::read(about).unwrap();
+    let segment = &about[(ebml.header + ebml.len.unwrap()) as usize..];
+    let head = Head::read(segment).unwrap();
+    assert_eq!((head.id, head.len), (SEGMENT, None));
+    let parts: Vec<_> = elements(&segment[head.header as usize..]).collect();
+    let [(0x1549_a966, info), (0x1654_ae6b, tracks), (CLUSTER, cluster)] = parts[..] else {
+        panic!("{:x?}", parts.iter().map(|(id, _)| id).collect::<Vec<_>>());
+    };
+    [info, tracks, cluster]
+}
+
+/// The numbers and the codecs of its tracks.
+fn codecs(film: &Remux) -> Vec<(u64, &str)> {
+    let track = |(_, entry)| {
+        let codec = std::str::from_utf8(find(entry, CODEC_ID).unwrap()).unwrap();
+        (value(find(entry, TRACK_NUMBER).unwrap()), codec)
+    };
+    elements(told(film)[1]).map(track).collect()
+}
+
+/// All packets of these `tracks` from a moment on, in seconds, as Windows' player gets them.
+async fn unpacked(film: &Arc<Remux>, time: f64, tracks: &[u64]) -> Vec<packets::Packet> {
+    let mut packets = packets::Packets::of(film.clone(), time, Role::Player).await.unwrap();
+    let mut all = Vec::new();
+    while let Some(packet) = packets.next(tracks).await.unwrap() {
+        all.push(packet);
+    }
+    // It stays at the end.
+    assert!(packets.next(tracks).await.unwrap().is_none());
+    all
+}
+
 fn player(film: &Arc<Remux>, role: Role) -> Player {
     Player { reader: film.read(role).unwrap(), pos: 0 }
 }
@@ -564,6 +622,113 @@ async fn leads_from_every_moment_to_the_end() {
         ..Recipe::default()
     };
     check(latm, "in LATM").await;
+}
+
+/// Goes to some moments and takes all there is from there on, as Windows' player does. A sound
+/// that is over long before is left out.
+async fn unpacks(recipe: Recipe, expected: &[&str], what: &str) {
+    let made = recipe.make();
+    let film = Remux::open(made.place(), Can::PACKETS).await.unwrap().map(Arc::new).expect("a film");
+    assert!(codecs(&film).into_iter().eq((1..).zip(expected.iter().copied())), "{:?}", codecs(&film));
+    let every = ts(&film).moments.every;
+    let tracks: Vec<_> = (1..=expected.len() as u64).collect();
+    let clip = recipe.clip.map(|(_, name, each)| (cut(name), each, 2 + recipe.sounds as u64));
+    let end = recipe.seconds as f64;
+    for time in [0.0, 1.9, 2.0, end * 0.37, end - 0.01, end] {
+        let what = format!("{what}, from {time}");
+        // It looks for one of as many moments as an index would have, and for the keyframe
+        // before that.
+        let moment = ((time * 1000.0) as i64).min(recipe.seconds as i64 * 1000 - 1) / every * every;
+        let from = keyframe(&made.pictures, moment, 1);
+        let (pictures, mut sounds) = made.from(from);
+        sounds.extend(clip.iter().map(|(frames, each, track)| {
+            let blocks = (0..recipe.seconds * 90_000 / each).zip(frames.iter().cycle());
+            let blocks = blocks.map(|(at, frame)| (*track, ms(at * each), KEY, frame.clone()));
+            blocks.filter(|block| block.1 >= from).collect()
+        }));
+        let lasts = |track: u64| match (track, &clip) {
+            (1, _) => 400_000,
+            (_, Some((_, each, clip))) if *clip == track => *each as i64 * 1000 / 9,
+            _ => 1024 * 10_000_000 / RATE,
+        };
+        for sound in &mut sounds {
+            sound.retain(|block| block.1 * MS + lasts(block.0) >= ((time - 1.0) * 1e7) as i64);
+        }
+
+        let found = unpacked(&film, time, &tracks).await;
+        let block = |packet: &packets::Packet| {
+            let units = (packet.track == 1 && !recipe.old).then_some(4);
+            assert_eq!((packet.lasts, packet.units), (Some(lasts(packet.track)), units), "{what}");
+            (packet.track, packet.time / MS, if packet.key { KEY } else { 0 }, packet.data.clone())
+        };
+        compare(&found.iter().map(block).collect::<Vec<_>>(), (pictures, sounds), &what);
+
+        // Nobody wants the others.
+        let last = tracks.len() as u64;
+        let some = unpacked(&film, time, &[last]).await;
+        assert!(some == found.into_iter().filter(|packet| packet.track == last).collect::<Vec<_>>());
+    }
+}
+
+#[tokio::test]
+async fn gives_every_packet_from_the_keyframe_on() {
+    let avc = "V_MPEG4/ISO/AVC";
+    unpacks(Recipe::default(), &[avc, "A_AAC"], "plain").await;
+    let begins = (1 << 33) - 10 * 90_000;
+    let several = Recipe { sounds: 2, begins, clip: Some(AC3), ..Recipe::default() };
+    unpacks(several, &[avc, "A_AAC", "A_AAC", "A_AC3"], "three sounds, and time begins anew").await;
+    let old = Recipe { old: true, group: 12, clip: Some(MP2), sounds: 0, ..Recipe::default() };
+    unpacks(old, &["V_MPEG2", "A_MPEG/L2"], "MPEG-2").await;
+    let silent = Recipe { sounds: 0, before: 4, ..Recipe::default() };
+    unpacks(silent, &[avc], "silent, as on a Blu-ray").await;
+    let seldom = Recipe { group: 260, ..Recipe::default() };
+    unpacks(seldom, &[avc, "A_AAC"], "few keyframes").await;
+    let says: Says = |number| (number % 20 == 5).then_some(STEREO);
+    let latm = Recipe { latm: Some(says), late: 27_000, ..Recipe::default() };
+    unpacks(latm, &[avc, "A_AAC"], "in LATM, and later than the picture").await;
+}
+
+/// Television goes over from stereo to 5.1 where a film begins, and back behind it. The decoder
+/// has to hear of that.
+#[tokio::test]
+async fn packets_say_that_their_sound_has_become_another() {
+    const SURROUND: &[u8] = &[0x11, 0xb0];
+    const OTHERS: Range<u64> = 405..805;
+    let says: Says =
+        |number| (number % 20 == 5).then_some(if OTHERS.contains(&number) { SURROUND } else { STEREO });
+    for latm in [None, Some(says)] {
+        let made = Recipe { latm, others: OTHERS, ..Recipe::default() }.make();
+        let film = Remux::open(made.place(), Can::PACKETS).await.unwrap().map(Arc::new).expect("a film");
+        let sounds = &made.sounds[0];
+        for time in [0.0, 12.0, 20.0] {
+            let found = unpacked(&film, time, &[2]).await;
+            let first = sounds.len() - found.len();
+            assert!(first == 0 || (sounds[first - 1].1 as f64) < time * 1000.0, "{time}: {first}");
+            // Behind a jump one in LATM does not say at once what it is.
+            let mut said = latm.is_none();
+            for (number, packet) in (first as u64..).zip(&found) {
+                let (_, time, _, data) = &sounds[number as usize];
+                assert!((packet.time / MS - time).abs() <= 1 && packet.data == *data, "{number}");
+                said |= number % 20 == 5;
+                let other = OTHERS.contains(&number).then_some(SURROUND);
+                let setup = packet.setup.as_deref();
+                assert!(setup == other || !said && setup.is_none(), "{number}, from {first}: {setup:x?}");
+            }
+        }
+
+        // Who takes a file was told once what it gets. In LATM the others are left out.
+        let film = made.open().await;
+        let mut player = player(&film, Role::Player);
+        let first = cues(&mut player).await[0].1;
+        let found = blocks(&mut player, first).await;
+        for (number, block) in (0..).zip(sounds) {
+            match (latm, OTHERS.contains(&number)) {
+                // This one does not say that it is another.
+                (Some(says), true) if says(number).is_none() => {}
+                (_, other) => assert_eq!(found.contains(block), latm.is_none() || !other, "{number}"),
+            }
+        }
+    }
 }
 
 /// Android's player knows no AC-3 in a Matroska, and most have no decoder for MP2. It gets samples,
@@ -831,6 +996,28 @@ async fn makes_do_with_a_damaged_film() {
         };
         opened += 1;
         play_some(&film, &mut noise).await;
+    }
+    assert!(opened > 40, "{opened}");
+}
+
+#[tokio::test]
+async fn makes_do_with_a_damaged_film_in_packets() {
+    let made = Recipe { sounds: 2, seconds: 12, clip: Some(AC3), ..Recipe::default() }.make();
+    let whole = std::fs::read(made.path()).unwrap();
+    let mut opened = 0;
+    for seed in 0..60 {
+        let mut noise = Noise(seed);
+        let mut file = whole.clone();
+        for _ in 0..1 + seed % 30 {
+            noise.hit(&mut file, 2048);
+        }
+        std::fs::write(made.path(), &file).unwrap();
+        let Some(film) = Remux::open(made.place(), Can::PACKETS).await.unwrap().map(Arc::new) else {
+            continue;
+        };
+        opened += 1;
+        let found = unpacked(&film, noise.below(12_000) as f64 / 1000.0, &[1, 2, 3, 4]).await;
+        assert!(found.iter().all(|packet| packet.time >= 0));
     }
     assert!(opened > 40, "{opened}");
 }

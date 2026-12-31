@@ -115,7 +115,7 @@ fn ebml() -> Vec<u8> {
 }
 
 /// What is said of a film that plays for so many seconds.
-fn info(duration: f64) -> Vec<u8> {
+fn said(duration: f64) -> Vec<u8> {
     let parts = [
         // A tick is a millisecond.
         number(0x2a_d7b1, 1_000_000),
@@ -123,7 +123,17 @@ fn info(duration: f64) -> Vec<u8> {
         text(0x4d80, "Kadro"),
         text(0x5741, "Kadro"),
     ];
-    element(INFO, &parts.concat())
+    parts.concat()
+}
+
+fn info(duration: f64) -> Vec<u8> {
+    element(INFO, &said(duration))
+}
+
+/// What a film that plays for so many seconds says before its clusters, if it has these
+/// `tracks` and nobody goes anywhere in it.
+pub fn about(duration: f64, tracks: &[Vec<u8>]) -> Vec<u8> {
+    front(&said(duration), &tracks.concat(), 1, &[])
 }
 
 /// A film of one picture, taken from another one: what a block of that holds, and
@@ -135,6 +145,19 @@ pub fn still(entry: &[u8], block: &[u8]) -> Vec<u8> {
     [ebml(), element(SEGMENT, &[info(1.0), tracks, cluster].concat())].concat()
 }
 
+/// A cluster with nothing in it but one empty packet of each of the `tracks`.
+pub fn nothing(tracks: impl Iterator<Item = u64>) -> Vec<u8> {
+    let blocks = tracks.map(|number| {
+        // The first bit that is set says how many bytes the number takes.
+        let len = (64 - number.leading_zeros()).div_ceil(7).clamp(1, 8);
+        let number = number | 1 << (7 * len);
+        let mut block = number.to_be_bytes()[8 - len as usize..].to_vec();
+        block.extend([0, 0, KEY, 0]);
+        element(u32::from(SIMPLE_BLOCK), &block)
+    });
+    element(CLUSTER, &[timestamp(0)].into_iter().chain(blocks).collect::<Vec<_>>().concat())
+}
+
 /// A place, which counts from behind the head of the segment. It takes as many bytes
 /// wherever it is.
 fn place(id: u32, pos: u64) -> Vec<u8> {
@@ -142,13 +165,13 @@ fn place(id: u32, pos: u64) -> Vec<u8> {
 }
 
 /// Where a player finds each moment of the track with the number `picture`, when what the
-/// places count from is `begins`.
+/// places count from is `begins`. Of no moments there is nothing to say.
 fn cues(picture: u64, entries: &[Entry], begins: u64) -> Vec<u8> {
     let points = entries.iter().flat_map(|entry| {
         let place = [number(0xf7, picture), place(0xf1, begins + entry.pos)].concat();
         element(0xbb, &[number(0xb3, entry.time), element(0xb7, &place)].concat())
     });
-    element(CUES, &points.collect::<Vec<_>>())
+    if entries.is_empty() { Vec::new() } else { element(CUES, &points.collect::<Vec<_>>()) }
 }
 
 /// How many ticks a film plays.

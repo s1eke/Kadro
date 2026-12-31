@@ -24,6 +24,7 @@ pub(crate) mod matroska;
 mod mkv;
 mod moments;
 mod mp4;
+pub mod packets;
 mod sounds;
 #[cfg(test)]
 mod tests;
@@ -110,13 +111,19 @@ pub struct Can {
     /// It plays a film as it is, if only it has an index. What is shown before the moment it
     /// is sent to, it passes over.
     pub as_it_is: bool,
+    /// It takes the [packets](packets::Packets) of one, and needs no index. Its sounds are
+    /// decoded by who gave them.
+    pub packets: bool,
 }
 
 impl Can {
     /// For who takes pictures, and does not listen.
-    pub const SEE: Can = Can { samples: false, decodes: |_| false, vp9_in_mp4: true, as_it_is: false };
+    pub const SEE: Can =
+        Can { samples: false, decodes: |_| false, vp9_in_mp4: true, as_it_is: false, packets: false };
     /// For who gets it with an index in [front](front::Front), if it has none.
     pub const PLAY: Can = Can { as_it_is: true, ..Can::SEE };
+    /// For who takes its [packets](packets::Packets).
+    pub const PACKETS: Can = Can { packets: true, ..Can::PLAY };
 
     /// Whether it plays MP2 out of a Matroska. Whoever takes samples out of one knows it there,
     /// but few devices have a decoder for it.
@@ -129,6 +136,8 @@ impl Can {
 pub struct Remux {
     place: Place,
     film: Film,
+    /// Those whose packets its player takes, if it takes them and no file.
+    tracks: Vec<packets::Track>,
     /// All its sounds, and how each comes along.
     voices: Vec<Voice>,
     /// Those that do: decoded, or as they are.
@@ -154,6 +163,13 @@ enum Film {
 struct Start {
     time: i64,
     pos: u64,
+}
+
+impl Start {
+    /// The number of the last one of `all` that is shown at `time` or before that.
+    fn before(all: &[Self], time: i64) -> u64 {
+        all.partition_point(|start| start.time <= time).max(1) as u64 - 1
+    }
 }
 
 /// Where a cluster begins in the film. In the middle of one of a Matroska the time that
@@ -241,6 +257,36 @@ impl Film {
         }
     }
 
+    /// For who takes its packets: a film that says the same of itself and of its tracks and has
+    /// nothing else in it, and those tracks. A track that has no packet at its beginning is
+    /// taken for one that nobody wants to see or hear: so there is an empty one of each.
+    async fn told(&mut self, source: &Source, voices: &[Voice]) -> Result<(Vec<u8>, Vec<packets::Track>)> {
+        let (mut about, tracks) = match self {
+            Film::Mkv(film) => (film.about(source).await?, std::mem::take(&mut film.tracks)),
+            _ => {
+                self.keep(|at| voices[at].way == Along::Plain);
+                let sounds = voices.iter().filter(|voice| voice.way == Along::Plain).count();
+                let mut entries = vec![self.picture()];
+                entries.extend((0..sounds).map(|number| self.sound(number, number as u8 + 2)));
+                let tracks = entries.iter().map(|entry| packets::Track::told(entry)).collect();
+                (matroska::about(self.duration(), &entries), tracks)
+            }
+        };
+        about.extend(matroska::nothing(tracks.iter().map(|track| track.number)));
+        Ok((about, tracks))
+    }
+
+    /// The last keyframe before `time`, in seconds, for who takes the packets from there on.
+    async fn begins(&self, source: &Source, time: f64, role: Role) -> Result<Start> {
+        let time = (time * 1000.0) as i64;
+        let way = match self {
+            Film::Ts(film) => film.moments.way_at(time),
+            Film::Mkv(film) => film.way_at(time),
+            Film::Mp4(film) => film.way_at(time),
+        };
+        self.start(source, way, role).await
+    }
+
     /// Where a way begins.
     async fn start(&self, source: &Source, way: u64, role: Role) -> Result<Start> {
         match self {
@@ -271,6 +317,13 @@ impl Remux {
         let Some((mut film, voices)) = Film::open(&source, can).await? else {
             return Ok(None);
         };
+        if can.packets {
+            // What it says of itself is all that anybody wants besides.
+            let (header, tracks) = film.told(&source, &voices).await?;
+            let nothing =
+                Remux { lines: Vec::new(), ways: 0, clusters: 0, place, film, tracks, voices, header };
+            return Ok(Some(nothing));
+        }
         let mut plans = tried(&film, &voices, &source).await?;
         let comes = |at: usize| voices[at].way == Along::Plain || plans[at].is_some();
         let heard = |along: bool| {
@@ -316,7 +369,8 @@ impl Remux {
             true => voice,
             false => Voice { way: Along::Not, ..voice },
         });
-        Ok(Some(Remux { voices: voices.collect(), place, film, lines, header, ways, clusters }))
+        let voices = voices.collect();
+        Ok(Some(Remux { place, film, tracks: Vec::new(), voices, lines, header, ways, clusters }))
     }
 
     /// The formats of its sounds, and whether each of them comes along.
@@ -346,20 +400,31 @@ impl Remux {
         matches!(&self.film, Film::Mkv(film) if film.is_sought())
     }
 
+    /// Whether it is a Matroska that has an index.
+    pub(crate) fn is_listed(&self) -> bool {
+        matches!(&self.film, Film::Mkv(film) if !film.is_sought())
+    }
+
+    /// A film that says the same of itself and of its tracks, and has nothing else in it. Only
+    /// there if its player takes the packets of this one.
+    pub(crate) fn about(&self) -> Option<&[u8]> {
+        (!self.tracks.is_empty()).then_some(&self.header)
+    }
+
     /// Opens that file.
     pub fn read(self: &Arc<Self>, role: Role) -> Result<Reader> {
+        Ok(Reader { film: self.clone(), input: self.input(role)?, role, ways: Vec::new() })
+    }
+
+    /// The film as it is, for who reads in such a role.
+    fn input(&self, role: Role) -> Result<Input> {
         // A player that is sent somewhere waits for the place to be found.
         let looks = if role == Role::Player { self.place.guide() } else { role };
         let file = match &self.place {
             Place::Stream(session) => Some(Descriptor::new(session.clone(), role)),
             Place::File(_) => None,
         };
-        Ok(Reader {
-            film: self.clone(),
-            input: Input { source: self.place.source(looks)?, file },
-            role,
-            ways: Vec::new(),
-        })
+        Ok(Input { source: self.place.source(looks)?, file })
     }
 
     /// Finds the place a player begins at to show `time`, in seconds.
@@ -677,16 +742,16 @@ impl Walk {
 impl Maker {
     /// From `mark` on. The first one of a way leaves out what is shown before `from`.
     fn new(film: &Film, mark: Mark, from: Option<i64>, lasts: i64, lines: Vec<Line>) -> Self {
-        let mut cluster = Cluster {
-            data: matroska::cluster(ROOM),
-            base: None,
-            lasts,
-            from: from.unwrap_or(0),
-            lines,
-            end: None,
-            whole: false,
-        };
+        let mut cluster = Cluster { data: matroska::cluster(ROOM), ..Cluster::new(from, lasts, lines) };
         Maker { walk: film.walk(mark, from, &mut cluster), cluster }
+    }
+
+    /// For who takes the packets: all there are from `start` to the end of the film.
+    fn unpacks(film: &Film, start: Start, lines: Vec<Line>) -> Self {
+        let from = Some(start.time);
+        // Nothing is ever compared with more than twice of that.
+        let mut cluster = Cluster { packets: Some(Vec::new()), ..Cluster::new(from, i64::MAX / 4, lines) };
+        Maker { walk: film.walk(Mark::at(start.pos), from, &mut cluster), cluster }
     }
 
     /// Nothing at all, for so many bytes.
@@ -698,9 +763,21 @@ impl Maker {
     }
 }
 
+/// What is shown or heard at `time`, in milliseconds, of the track with this number.
+struct Piece {
+    track: u8,
+    time: i64,
+    key: bool,
+    /// See [`packets::Packet::setup`].
+    setup: Option<Vec<u8>>,
+    data: Vec<u8>,
+}
+
 /// A cluster, as far as it is made.
 struct Cluster {
     data: Vec<u8>,
+    /// For who takes packets, these are what comes of it, and there is no data.
+    packets: Option<Vec<Piece>>,
     /// The time that others count from, in milliseconds.
     base: Option<i64>,
     /// How long it is to last.
@@ -715,6 +792,19 @@ struct Cluster {
 }
 
 impl Cluster {
+    fn new(from: Option<i64>, lasts: i64, lines: Vec<Line>) -> Self {
+        Cluster {
+            data: Vec::new(),
+            packets: None,
+            base: None,
+            lasts,
+            from: from.unwrap_or(0),
+            lines,
+            end: None,
+            whole: false,
+        }
+    }
+
     /// The sounds on their way into the next one.
     fn go_on(&mut self) -> Vec<Line> {
         let whole = self.whole;
@@ -775,6 +865,15 @@ impl Cluster {
         }
     }
 
+    /// The same for a packet of a sound that has become another: see [`packets::Packet::setup`].
+    fn hear_other(&mut self, setup: Option<Vec<u8>>, number: usize, time: Option<i64>, packet: &[u8]) {
+        let had = self.packets.as_ref().map_or(0, Vec::len);
+        self.hear(number, time, packet);
+        if let Some(piece) = self.packets.as_mut().and_then(|packets| packets.get_mut(had)) {
+            piece.setup = setup;
+        }
+    }
+
     /// Adds what a block of a sound holds, which may be several packets in one of the ways
     /// Matroska has for that. Its time is in milliseconds.
     fn copy(&mut self, number: usize, time: i64, laced: u8, packets: &[u8]) {
@@ -804,6 +903,12 @@ impl Cluster {
 
     /// Adds a block of up to `most` bytes, unless there is no room for it.
     fn add(&mut self, track: u8, time: i64, flags: u8, most: usize, write: impl FnOnce(&mut Vec<u8>)) {
+        if let Some(packets) = &mut self.packets {
+            let mut data = Vec::with_capacity(most);
+            write(&mut data);
+            packets.push(Piece { track, time, key: flags & KEY != 0, setup: None, data });
+            return;
+        }
         if (self.data.len() + most) as u64 + 64 + LEAST > ROOM || time < 0 {
             return;
         }

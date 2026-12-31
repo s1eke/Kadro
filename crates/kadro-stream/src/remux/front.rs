@@ -63,8 +63,9 @@ impl Stretch {
 impl Front {
     /// That of a `film` in which the moments have to be looked for.
     pub(crate) async fn of(film: Arc<Remux>) -> Result<Option<Self>> {
-        let Film::Mkv(mkv) = &film.film else {
-            return Ok(None);
+        let mkv = match &film.film {
+            Film::Mkv(mkv) if mkv.is_sought() => mkv,
+            _ => return Ok(None),
         };
         let source = film.place.source(film.place.guide())?;
         let Some(head) = mkv.front(&source, STEP).await? else {

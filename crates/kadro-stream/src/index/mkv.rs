@@ -29,7 +29,7 @@ pub(crate) const TRACK: u32 = 0xae;
 pub(crate) const TRACK_NUMBER: u32 = 0xd7;
 pub(crate) const TRACK_TYPE: u32 = 0x83;
 const FORCED: u32 = 0x55aa;
-const DEFAULT_DURATION: u32 = 0x23_e383;
+pub(crate) const DEFAULT_DURATION: u32 = 0x23_e383;
 const NAME: u32 = 0x536e;
 pub(crate) const LANGUAGE: u32 = 0x22_b59c;
 const LANGUAGE_BCP47: u32 = 0x22_b59d;
@@ -63,7 +63,7 @@ pub(crate) const TIMESTAMP: u32 = 0xe7;
 pub(crate) const SIMPLE_BLOCK: u32 = 0xa3;
 pub(crate) const BLOCK_GROUP: u32 = 0xa0;
 pub(crate) const BLOCK: u32 = 0xa1;
-const BLOCK_DURATION: u32 = 0x9b;
+pub(crate) const BLOCK_DURATION: u32 = 0x9b;
 
 /// An element's header: its id, how long the header is, and how long what is
 /// in it, when that is known.

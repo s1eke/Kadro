@@ -28,7 +28,7 @@ use crate::{
         Source, is_matroska, mkv,
         texts::{Reading, Said, Subtitle},
     },
-    remux::{self, Can, Place, Remux, front::Front},
+    remux::{self, Can, Place, Remux, front::Front, packets::Packets},
     server::{Address, Server},
     source::RemoteFile,
 };
@@ -266,30 +266,58 @@ impl Streams {
     /// wait for this. Whether the player can jump in it now. It cannot where a film does not
     /// say how long it is, and its end is a while off.
     pub async fn list(&self, id: u32) -> bool {
-        let Some(stream) = self.stream(id) else {
+        let Some((stream, session)) = self.coming(id) else {
             return false;
         };
-        let Some((session, address)) = stream.session.as_ref().zip(stream.address.as_ref()) else {
+        let Some(film) = matroska(&session, Can::PLAY).await else {
+            return jumps(&session).await;
+        };
+        let Some((address, front)) = stream.address.as_ref().zip(Front::of(film).await.ok().flatten()) else {
+            return jumps(&session).await;
+        };
+        if stream.film.set(front.film().clone()).is_ok() {
+            self.server.list(address, front);
+        }
+        true
+    }
+
+    /// The same for a player that takes the [`packets`](Self::packets) of a film, whether that
+    /// has an index or not. Those of some films are not to be had.
+    pub async fn unpack(&self, id: u32) -> bool {
+        let Some((stream, session)) = self.coming(id) else {
             return false;
         };
-        let place = Place::Stream(session.clone());
-        let is_one = async { is_matroska(&place.source(session.guide())?).await };
-        if !matches!(is_one.await, Ok(true)) {
-            return true;
-        }
-        if let Some(film) = open_remux(place.clone(), Can::PLAY).await
-            && let Ok(Some(front)) = Front::of(film).await
-        {
-            if stream.film.set(front.film().clone()).is_ok() {
-                self.server.list(address, front);
-            }
-            return true;
-        }
-        let own = async {
-            let source = place.source(session.guide())?;
-            mkv::Beginning::read_until(&source, mkv::Beginning::has_index).await
+        let Some(film) = open_remux(Place::Stream(session.clone()), Can::PACKETS).await else {
+            return jumps(&session).await;
         };
-        own.await.ok().flatten().is_some_and(|beginning| beginning.has_index())
+        let _ = stream.film.set(film);
+        true
+    }
+
+    /// The same for a film on this device, unless its player gets along with that as it is: with
+    /// a Matroska that has an index. It is there for nothing else, until it is closed.
+    pub async fn unpack_file(&self, file: File) -> Option<u32> {
+        let film = open_remux(Place::File(Arc::new(file)), Can::PACKETS).await?;
+        if film.is_listed() {
+            return None;
+        }
+        let stream = Stream::new(None, None);
+        stream.film.set(film).ok()?;
+        Some(self.add(stream))
+    }
+
+    /// If the packets of a film are to be had, a Matroska that says the same of itself and of its
+    /// tracks, and has nothing else in it.
+    pub fn about(&self, id: u32) -> Option<Vec<u8>> {
+        self.stream(id)?.film.get()?.about().map(<[u8]>::to_vec)
+    }
+
+    /// The packets of a film from the last keyframe before `time` on, in seconds. It waits until
+    /// that is found.
+    pub async fn packets(&self, id: u32, time: f64, role: Role) -> Result<Packets> {
+        let stream = self.stream(id).ok_or(Error::Closed)?;
+        let film = stream.film.get().filter(|film| film.about().is_some()).ok_or(Error::Closed)?;
+        Packets::of(film.clone(), time, role).await
     }
 
     /// Gives a stream another wrapping, where a player that takes files and `can` do so much
@@ -387,6 +415,13 @@ impl Streams {
 
     fn stream(&self, id: u32) -> Option<Arc<Stream>> {
         self.open.lock().unwrap().get(&id).cloned()
+    }
+
+    /// One that comes from the network, and what fetches it.
+    fn coming(&self, id: u32) -> Option<(Arc<Stream>, Session)> {
+        let stream = self.stream(id)?;
+        let session = stream.session.clone()?;
+        Some((stream, session))
     }
 
     /// Tells where the player is and how fast it plays, which says how much
@@ -746,6 +781,27 @@ impl Streams {
             session.close();
         });
     }
+}
+
+/// The film of a stream, if it is a Matroska, and one that a player who `can` do so much gets
+/// in another way than it is.
+async fn matroska(session: &Session, can: Can) -> Option<Arc<Remux>> {
+    let place = Place::Stream(session.clone());
+    let source = place.source(session.guide()).ok()?;
+    is_matroska(&source).await.ok().filter(|is| *is)?;
+    open_remux(place, can).await
+}
+
+/// Whether a player can jump in another film as it is.
+async fn jumps(session: &Session) -> bool {
+    let Ok(source) = Place::Stream(session.clone()).source(session.guide()) else {
+        return true;
+    };
+    if !matches!(is_matroska(&source).await, Ok(true)) {
+        return true;
+    }
+    let beginning = mkv::Beginning::read_until(&source, mkv::Beginning::has_index).await;
+    beginning.ok().flatten().is_some_and(|beginning| beginning.has_index())
 }
 
 /// Opens a film for another wrapping, if it needs one.

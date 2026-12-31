@@ -62,6 +62,8 @@ struct Recipe {
     turned: bool,
     /// The picture changes what it is on the way.
     changes: bool,
+    /// Its sounds are described as QuickTime does it, which says more of them.
+    quicktime: bool,
 }
 
 impl Default for Recipe {
@@ -81,6 +83,7 @@ impl Default for Recipe {
             behind: false,
             turned: false,
             changes: false,
+            quicktime: false,
         }
     }
 }
@@ -271,7 +274,9 @@ impl Recipe {
             Sound::Clip(code, ..) => (code, 6, 16, Vec::new()),
         };
         let numbers = [[0, channels], [0, bits as u8], [0; 2], [0; 2], [0xbb, 0x80], [0; 2]];
-        let entry = atom(code, &[&[0; 16], numbers.as_flattened(), &more]);
+        let version = [[0; 8], [0, u8::from(self.quicktime), 0, 0, 0, 0, 0, 0]];
+        let longer = vec![0; if self.quicktime { 16 } else { 0 }];
+        let entry = atom(code, &[version.as_flattened(), numbers.as_flattened(), &longer, &more]);
         let hidden = self.cut * RATE / 1000;
         let mut track =
             Track { handler: b"soun", entry, scale: RATE, edits: [0, hidden], ..Track::default() };
@@ -571,7 +576,14 @@ async fn gives_as_many_bytes_of_truehd_in_any_order() {
 /// Either what is in it is hit, or what its tables say of that.
 #[tokio::test]
 async fn makes_do_with_a_damaged_film() {
-    let made = Recipe { sounds: &[LONG, EAC3, Sound::Plain], seconds: 6, ..Recipe::default() }.make();
+    for can in [CAN, Can::PACKETS] {
+        damaged(can).await;
+    }
+}
+
+async fn damaged(can: Can) {
+    let sounds = if can.packets { &[LONG, ALAC, Sound::Plain] } else { &[LONG, EAC3, Sound::Plain] };
+    let made = Recipe { sounds, seconds: 6, ..Recipe::default() }.make();
     let whole = std::fs::read(made.path()).unwrap();
     let tables = whole.windows(4).position(|name| name == b"mdat").unwrap();
     let (mut opened, mut told) = (0, 0);
@@ -591,12 +603,17 @@ async fn makes_do_with_a_damaged_film() {
             }
         }
         std::fs::write(made.path(), &file).unwrap();
-        let film = Remux::open(made.place(), CAN).await;
+        let film = Remux::open(made.place(), can).await;
         let Some(film) = film.unwrap().map(Arc::new) else {
             continue;
         };
         *if seed % 3 == 0 { &mut opened } else { &mut told } += 1;
-        play_some(&film, &mut noise).await;
+        if can.packets {
+            let found = unpacked(&film, noise.below(6000) as f64 / 1000.0, &[1, 2, 3, 4]).await;
+            assert!(found.iter().all(|packet| (1..=4).contains(&packet.track)));
+        } else {
+            play_some(&film, &mut noise).await;
+        }
     }
     assert!(opened == 20 && told > 25, "{opened} {told}");
 }
@@ -654,6 +671,94 @@ async fn nobody_reads_alac_out_of_an_mp4() {
     for (can, along) in [(Can::SEE, [true, false]), (CAN, [true, true])] {
         let film = Remux::open(made.place(), can).await.unwrap().unwrap();
         assert!(film.is_for_looks() && film.sounds().map(|(_, comes)| comes).eq(along));
+    }
+}
+
+/// Windows does not see ALAC in an MP4. So all of the film comes in packets, with what it knows.
+#[tokio::test]
+async fn gives_every_packet_from_the_keyframe_on() {
+    const SOUNDS: &[Sound] = &[Sound::Unknown, Sound::Plain, LONG, ALAC, EAC3];
+    let plain = || Recipe { sounds: SOUNDS, ..Recipe::default() };
+    unpacks(plain(), "plain").await;
+    unpacks(Recipe { open: true, chunk: 0, behind: true, ..plain() }, "one track behind the other").await;
+    unpacks(Recipe { cut: 3010, ..plain() }, "cut in the middle of a group").await;
+}
+
+async fn unpacks(recipe: Recipe, what: &str) {
+    let made = recipe.make();
+    let film = Remux::open(made.place(), Can::PACKETS).await.unwrap().map(Arc::new).expect("a film");
+    let expected = ["V_MPEG4/ISO/AVC", "A_AAC", "A_PCM/INT/BIG", "A_ALAC", "A_EAC3"];
+    assert_eq!(codecs(&film), (1..).zip(expected).collect::<Vec<_>>());
+    let hidden = recipe.cut * RATE / 1000;
+    let length = recipe.seconds * RATE;
+    let clip = |track, name, each: i64| -> Vec<Block> {
+        let time = |number: i64| ((number * each - hidden) * 1000 + RATE / 2).div_euclid(RATE);
+        let packets = (0..length / each).zip(cut(name).into_iter().cycle());
+        packets.map(|(number, data)| (track, time(number), KEY, data)).collect()
+    };
+    let plain: Vec<Block> = made.plain.iter().map(|(time, data)| (2, *time, KEY, data.clone())).collect();
+    let (alac, eac3) = (clip(4, "5.1.caf", 4096), clip(5, "5.1.eac3", 1536));
+    let end = (recipe.seconds * 1000 - recipe.cut) as f64 / 1000.0;
+    for time in [0.0, 0.5, 3.99, 4.0, 7.3, end] {
+        let what = format!("{what}, from {time}");
+        let sent = (time * 1000.0) as i64;
+        let moment = recipe.moments().into_iter().rfind(|moment| *moment <= sent).unwrap();
+        // Sounds are heard from the keyframe on, or from a second before the moment.
+        let from = moment.max(sent - 1000);
+        let heard_of = |sound: &[Block]| sound.iter().filter(|block| block.1 >= from).cloned().collect();
+        let block = |packet: packets::Packet| {
+            let units = (packet.track == 1).then_some(usize::from(filler(1, 300)[4] & 3) + 1);
+            assert_eq!((packet.lasts, packet.units), (None, units), "{what}");
+            (packet.track, packet.time / MS, if packet.key { KEY } else { 0 }, packet.data)
+        };
+        let found = unpacked(&film, time, &[1, 2, 3, 4, 5]).await;
+        let found: Vec<Block> = found.into_iter().map(block).collect();
+        let samples: Vec<_> = found.iter().filter(|block| block.0 == 3).cloned().collect();
+        let sounds = vec![heard_of(&plain), samples.clone(), heard_of(&alac), heard_of(&eac3)];
+        compare(&found, (made.pictures(moment), sounds), &what);
+
+        // These are of 24 bits, the highest first. They come one behind the other.
+        let short = |(track, time, flags, data): Block| {
+            let data = data.as_chunks::<3>().0.iter().flat_map(|[high, low, _]| [*low, *high]).collect();
+            (track, time, flags, data)
+        };
+        let mut next = None;
+        for (time, first, count) in heard(&samples.into_iter().map(short).collect::<Vec<_>>(), hidden, &what)
+        {
+            assert!((time * RATE / 1000 + hidden - first).abs() <= RATE / 1000, "{what}: {first} at {time}");
+            match next {
+                Some(next) => assert_eq!(first, next, "{what}"),
+                None => assert!((from..from + 100).contains(&time), "{what}: {time}"),
+            }
+            next = Some(first + count);
+        }
+        assert_eq!(next, Some(length), "{what}");
+    }
+}
+
+/// It gets a film as it is where it sees all there is in it.
+#[tokio::test]
+async fn takes_those_apart_that_have_to_be() {
+    const AC3: Sound = Sound::Clip(b"ac-3", "FL+FR+FC+LFE+SL+SR.ac3", 1536);
+    // What is in it does not matter here.
+    const DTS: Sound = Sound::Clip(b"dtsc", "5.1.eac3", 1536);
+    for (sound, quicktime, codec) in [
+        (ALAC, false, Some("A_ALAC")),
+        (DTS, false, Some("A_DTS")),
+        (AC3, true, Some("A_AC3")),
+        (EAC3, true, Some("A_EAC3")),
+        (MP2_BY_NAME, true, Some("A_MPEG/L2")),
+        (AC3, false, None),
+        (EAC3, false, None),
+        (MP2, false, None),
+        (LONG, false, None),
+        (LONG, true, None),
+        (Sound::Plain, true, None),
+        (Sound::Unknown, false, None),
+    ] {
+        let recipe = Recipe { sounds: vec![sound].leak(), quicktime, seconds: 2, ..Recipe::default() };
+        let film = Remux::open(recipe.make().place(), Can::PACKETS).await.unwrap();
+        assert_eq!(film.as_ref().map(|film| codecs(film)[1].1), codec, "{quicktime}");
     }
 }
 
