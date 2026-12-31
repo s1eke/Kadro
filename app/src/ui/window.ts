@@ -13,4 +13,4 @@ export const titleBar = (buttons = true): TitleBarOptions => ({
 });
 
 /** The pointer is on the window's own buttons. As far as the app is told it has left the window then, on Windows. */
-export const onButtons = () => System.isPointerInCorner(area().right, area().height);
+export const onButtons = () => platform.os === "windows" && System.isPointerInCorner(area().right, area().height);

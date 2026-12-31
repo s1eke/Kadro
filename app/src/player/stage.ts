@@ -54,13 +54,13 @@ export function createStage(session: Session, isOnButtons = onButtons) {
     clearTimeout(rest);
     awake.set(true);
     still.set(!untracked(session.playing));
-    rest = setTimeout(() => awake.set(false), REST);
+    rest = setTimeout(left, REST);
   }
   function sleep() {
     clearTimeout(rest);
     awake.set(false);
   }
-  /** The pointer left. From the window's buttons it can only press one while they are there. */
+  /** The pointer left, or rests. On the window's buttons it can only press one while they are there. */
   function left() {
     if (!isOnButtons()) return sleep();
     clearTimeout(rest);

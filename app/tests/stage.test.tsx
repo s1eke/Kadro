@@ -29,6 +29,10 @@ test("the window's buttons stay while the pointer is on them", async () => {
   await pointAt(app, "id:beside");
   await app.clock!.runFor(20_000);
   expect(shown(app)).toBe("the controls");
+  // Not only its leaving shows the controls.
+  await app.press("label:The next film");
+  await app.clock!.runFor(20_000);
+  expect(shown(app)).toBe("the controls");
   await app.press("label:It is nowhere");
   await app.clock!.runFor(300);
   expect(shown(app)).toBe("the picture alone");

@@ -23,6 +23,7 @@ mount(() => {
       <View testID="beside" class="h-40" />
       <Button label="It is on the buttons" onPress={() => onButtons.set(true)} />
       <Button label="It is nowhere" onPress={() => onButtons.set(false)} />
+      <Button label="The next film" onPress={stage.wake} />
     </View>
   );
 });
