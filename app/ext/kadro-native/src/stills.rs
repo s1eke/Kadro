@@ -3,7 +3,7 @@
 
 use std::{
     collections::HashSet,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -203,6 +203,18 @@ pub fn write(path: PathBuf, data: &[u8]) -> Option<String> {
         return None;
     }
     Some(path.to_str()?.to_owned())
+}
+
+/// The file at a path, to read out of it.
+pub fn file_at(path: &Path) -> io::Result<fs::File> {
+    let file = fs::File::open(path);
+    // On Android 10 no path opens a video, but its address in the system's list does.
+    #[cfg(target_os = "android")]
+    let file = file.or_else(|error| {
+        let address = crate::android::address_of(path);
+        address.and_then(|address| crate::android::films::open_file(&address)).ok_or(error)
+    });
+    file
 }
 
 /// The address players open a file by.

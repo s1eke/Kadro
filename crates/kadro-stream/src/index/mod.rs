@@ -23,7 +23,6 @@ use std::{
     fs::File,
     io,
     ops::Range,
-    path::Path,
     pin::pin,
     sync::Arc,
     task::{Context, Poll, Waker},
@@ -126,8 +125,8 @@ impl Contents {
     }
 
     /// The same of a file on this device.
-    pub fn of_file(path: &Path) -> io::Result<Self> {
-        at_once(Contents::from(&Source::file(path)?)).map_err(io::Error::other)
+    pub fn of_file(file: File) -> io::Result<Self> {
+        at_once(Contents::from(&Source::open(Arc::new(file))?)).map_err(io::Error::other)
     }
 
     pub(crate) async fn from(source: &Source) -> Result<Self> {
@@ -355,8 +354,8 @@ impl Index {
 /// How long a file on this device plays, in seconds, when its container says
 /// so near its start. It costs a few short reads: enough for every row of a
 /// list.
-pub fn length_of(path: &Path) -> Option<f64> {
-    let source = Source::file(path).ok()?;
+pub fn length_of(file: File) -> Option<f64> {
+    let source = Source::open(Arc::new(file)).ok()?;
     let length = at_once(async {
         match Container::of(&source).await? {
             Some(Container::Mp4) => mp4::length(&source).await,
@@ -425,10 +424,6 @@ pub(crate) enum Source {
 }
 
 impl Source {
-    fn file(path: &Path) -> io::Result<Self> {
-        Source::open(Arc::new(File::open(path)?))
-    }
-
     pub fn open(file: Arc<File>) -> io::Result<Self> {
         let size = file.metadata()?.len();
         Ok(Source::File(file, size))
@@ -650,7 +645,7 @@ mod tests {
         let length = |name: &str, data: &[u8]| {
             let path = dir.path().join(name);
             std::fs::write(&path, data).unwrap();
-            length_of(&path)
+            length_of(File::open(&path).unwrap())
         };
         let mut times = vec![0; 12];
         times.extend(600u32.to_be_bytes());
@@ -683,6 +678,5 @@ mod tests {
         assert_eq!(length("text.mp4", b"this is no video, whatever its name says"), None);
         assert_eq!(length("empty.mkv", b""), None);
         assert_eq!(length("cut.mp4", &moov[..30]), None);
-        assert_eq!(length_of(&dir.path().join("missing.mp4")), None);
     }
 }

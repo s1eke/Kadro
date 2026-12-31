@@ -13,6 +13,7 @@ use percent_encoding::percent_decode_str;
 
 use crate::{
     core::{Core, Spot, core, is_share, spot},
+    stills,
     system::joined,
     values::{Entry, Failure, Media, Place, PlaceKind},
 };
@@ -127,7 +128,7 @@ impl Browser {
         if place.kind != PlaceKind::File {
             return None;
         }
-        blocking(move || length_of(Path::new(&place.path))).await.ok()?
+        blocking(move || length_of(stills::file_at(Path::new(&place.path)).ok()?)).await.ok()?
     }
 
     /// The folders this system has for videos.

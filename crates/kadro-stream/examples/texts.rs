@@ -2,15 +2,14 @@
 //! kadro-stream --example texts -- <path> [<track> [<second>]]`. Without a track
 //! it lists them; without a second, all it says from the start on.
 
-use std::path::Path;
+use std::fs::File;
 
 use kadro_stream::index::{Contents, texts::Reading, tracks::Kind};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let path = args.next().ok_or("which film?")?;
-    let path = Path::new(&path);
-    let contents = Contents::of_file(path)?;
+    let contents = Contents::of_file(File::open(&path)?)?;
     let Some(number) = args.next() else {
         for track in &contents.tracks {
             if let Kind::Subtitle(subtitle) = &track.kind {
@@ -32,7 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut told = -1.0;
     loop {
         let begun = std::time::Instant::now();
-        let said = reading.around_in_file(time, path)?;
+        let said = reading.around_in_file(time, File::open(&path)?)?;
         eprintln!("{} at {time:.1} s, up to {:.1}, in {:?}", said.texts.len(), said.until, begun.elapsed());
         for text in said.texts.iter().filter(|text| text.start > told) {
             let end = text.end.map_or("…".into(), |end| format!("{end:.2}"));

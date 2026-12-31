@@ -2,7 +2,7 @@
 //! -p kadro-stream --example index -- <URL or path>`. Its tracks first, then one
 //! keyframe a line, its time and its place.
 
-use std::sync::Arc;
+use std::{fs::File, sync::Arc};
 
 use kadro_stream::{Access, Config, Contents, Http, HttpFile, Opening, Session};
 
@@ -17,7 +17,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         Contents::read(&session).await?
     } else {
-        Contents::of_file(address.as_ref())?
+        Contents::of_file(File::open(address)?)?
     };
     for track in &contents.tracks {
         eprintln!("{track:?}");

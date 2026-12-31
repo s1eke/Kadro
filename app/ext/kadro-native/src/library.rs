@@ -8,6 +8,7 @@ use nsh_core::prelude::*;
 
 use crate::{
     core::{Core, core},
+    stills,
     system::joined,
     values::{Changes, Failure, Media, Place, PlaceKind},
 };
@@ -206,7 +207,8 @@ impl Library {
                 let file = (video.place.kind == PlaceKind::File).then(|| video.place.path.clone());
                 let media = known(core, video)?;
                 if media.duration.is_none()
-                    && let Some(length) = file.and_then(|file| length_of(Path::new(&file)))
+                    && let Some(length) =
+                        file.and_then(|file| length_of(stills::file_at(Path::new(&file)).ok()?))
                 {
                     core.library.save_duration(media.id, length)?;
                 }

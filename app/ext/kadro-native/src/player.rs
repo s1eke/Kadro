@@ -495,7 +495,7 @@ impl Player {
             return true;
         };
         let there = blocking(move || match &open.file {
-            Some(file) => fs::File::open(file).is_ok(),
+            Some(file) => stills::file_at(file).is_ok(),
             #[cfg(target_os = "android")]
             None => open.src.last().is_none_or(|address| films::is_there(address)),
             #[cfg(not(target_os = "android"))]
@@ -933,7 +933,7 @@ fn stop_covers(core: &Core) {
 impl Open {
     /// What a file here says of itself. It is read once.
     pub fn contents(&self) -> Option<&Contents> {
-        let read = || Contents::of_file(self.file.as_ref()?).ok();
+        let read = || Contents::of_file(stills::file_at(self.file.as_ref()?).ok()?).ok();
         self.contents.get_or_init(read).as_ref()
     }
 

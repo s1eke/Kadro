@@ -207,7 +207,8 @@ mod tests {
         let open = |name: &str, film: &[u8]| {
             let path = dir.path().join(name);
             std::fs::write(&path, film).unwrap();
-            (Contents::of_file(&path).unwrap(), Source::file(&path).unwrap())
+            let file = || std::fs::File::open(&path).unwrap();
+            (Contents::of_file(file()).unwrap(), Source::open(file().into()).unwrap())
         };
         let (contents, source) = open("film.mkv", film);
         let cut = |time: &f64| {

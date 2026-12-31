@@ -9,7 +9,7 @@
 //! that stretch as well, so nothing is ever fetched for subtitles, and they are
 //! there when their moment comes.
 
-use std::{collections::BTreeMap, io, path::Path, sync::Arc};
+use std::{collections::BTreeMap, fs::File, io, sync::Arc};
 
 use super::{
     Contents, Point, Source, at_once,
@@ -156,8 +156,8 @@ impl Reading {
     }
 
     /// The same of a file on this device.
-    pub fn around_in_file(&mut self, time: f64, path: &Path) -> io::Result<Said> {
-        let source = Source::file(path)?;
+    pub fn around_in_file(&mut self, time: f64, file: File) -> io::Result<Said> {
+        let source = Source::open(Arc::new(file))?;
         let read = async { Ok(self.read(&source, time).await) };
         at_once(read).map_err(io::Error::other)
     }
@@ -298,11 +298,15 @@ impl Reading {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::fs::{self, File};
+    use std::{fs, path::Path};
 
     use tempfile::tempdir;
 
     use super::*;
+
+    fn open(path: &Path) -> File {
+        File::open(path).unwrap()
+    }
 
     pub(crate) fn element(id: u32, data: &[u8]) -> Vec<u8> {
         let id: Vec<u8> = id.to_be_bytes().into_iter().skip_while(|b| *b == 0).collect();
@@ -426,19 +430,19 @@ pub(crate) mod tests {
         let dir = tempdir().unwrap();
         let path = dir.path().join("film.mkv");
         fs::write(&path, film(true)).unwrap();
-        let contents = Contents::of_file(&path).unwrap();
+        let contents = Contents::of_file(open(&path)).unwrap();
         assert_eq!(contents.index.as_ref().unwrap().points().len(), 5);
         let mut reading = Reading::new(&contents, 2).unwrap();
         assert_eq!(reading.track().listed.len(), 5);
 
-        let said = reading.around_in_file(0.0, &path).unwrap();
+        let said = reading.around_in_file(0.0, open(&path)).unwrap();
         let first = [(1000, 2500, "one"), (5100, 55_100, "long"), (10_100, 10_800, "two")];
         let first = first.map(|(start, end, text)| (start, Some(end), text.to_owned()));
         assert_eq!(told(&said), first);
         assert_eq!(said.until, 30.0);
         // Begun long ago, and still there.
         let mut reading = Reading::new(&contents, 2).unwrap();
-        let said = reading.around_in_file(49.0, &path).unwrap();
+        let said = reading.around_in_file(49.0, open(&path)).unwrap();
         assert_eq!(names(&said), ["long", "three", "four"]);
         assert!(said.until.is_infinite());
         assert!(Reading::new(&contents, 1).is_none());
@@ -450,21 +454,21 @@ pub(crate) mod tests {
         let dir = tempdir().unwrap();
         let path = dir.path().join("film.mkv");
         fs::write(&path, film(false)).unwrap();
-        let contents = Contents::of_file(&path).unwrap();
+        let contents = Contents::of_file(open(&path)).unwrap();
         let mut reading = Reading::new(&contents, 2).unwrap();
-        let said = reading.around_in_file(0.0, &path).unwrap();
+        let said = reading.around_in_file(0.0, open(&path)).unwrap();
         assert_eq!(names(&said), ["one", "long", "two"]);
         assert_eq!(told(&said)[1].1, Some(55_100));
         assert_eq!(said.until, 50.0, "to the next keyframe that was not looked at");
         // What was read on the way is not forgotten.
-        let said = reading.around_in_file(49.0, &path).unwrap();
+        let said = reading.around_in_file(49.0, open(&path)).unwrap();
         assert_eq!(names(&said), ["long", "three", "four"]);
         assert!(said.until.is_infinite());
         let mut packed = Reading::new(&contents, 3).unwrap();
-        assert_eq!(names(&packed.around_in_file(1.0, &path).unwrap()), ["unpacked"]);
+        assert_eq!(names(&packed.around_in_file(1.0, open(&path)).unwrap()), ["unpacked"]);
         // Going there at once, only what began of late is found.
         let mut late = Reading::new(&contents, 2).unwrap();
-        assert_eq!(names(&late.around_in_file(49.0, &path).unwrap()), ["three", "four"]);
+        assert_eq!(names(&late.around_in_file(49.0, open(&path)).unwrap()), ["three", "four"]);
     }
 
     #[test]
@@ -475,10 +479,10 @@ pub(crate) mod tests {
         let cues = film.windows(4).rposition(|id| id == 0x1c53_bb6b_u32.to_be_bytes()).unwrap();
         film.truncate(cues);
         fs::write(&path, film).unwrap();
-        let contents = Contents::of_file(&path).unwrap();
+        let contents = Contents::of_file(open(&path)).unwrap();
         assert_eq!(contents.index, None);
         let mut reading = Reading::new(&contents, 2).unwrap();
-        let said = reading.around_in_file(49.0, &path).unwrap();
+        let said = reading.around_in_file(49.0, open(&path)).unwrap();
         assert_eq!(names(&said), ["long", "three", "four"]);
         assert!(said.until.is_infinite());
     }
@@ -491,7 +495,7 @@ pub(crate) mod tests {
             let (whole, begun) = (dir.path().join("whole.mkv"), dir.path().join("begun.mkv"));
             let film = film(named);
             fs::write(&whole, &film).unwrap();
-            let contents = Contents::of_file(&whole).unwrap();
+            let contents = Contents::of_file(open(&whole)).unwrap();
             let mut reading = Reading::new(&contents, 2).unwrap();
             let size = film.len() as u64;
             let mut before = (0, 0.0);
@@ -565,12 +569,12 @@ pub(crate) mod tests {
         let dir = tempdir().unwrap();
         let path = dir.path().join("disc.mkv");
         let told = |reading: &mut Reading, time: f64| {
-            let said = reading.around_in_file(time, &path).unwrap();
+            let said = reading.around_in_file(time, open(&path)).unwrap();
             let names = said.texts.iter().map(|set| String::from_utf8_lossy(&set.data[14..]).into_owned());
             names.collect::<Vec<_>>()
         };
         fs::write(&path, disc(true)).unwrap();
-        let contents = Contents::of_file(&path).unwrap();
+        let contents = Contents::of_file(open(&path)).unwrap();
         let mut reading = Reading::new(&contents, 1).unwrap();
         assert_eq!(reading.track().listed.len(), 5);
         // It came long ago, and is still there.
@@ -583,7 +587,7 @@ pub(crate) mod tests {
 
         // Without a list, what was met on the way counts, and nothing before a gap.
         fs::write(&path, disc(false)).unwrap();
-        let contents = Contents::of_file(&path).unwrap();
+        let contents = Contents::of_file(open(&path)).unwrap();
         let mut reading = Reading::new(&contents, 1).unwrap();
         assert!(reading.track().listed.is_empty());
         for time in [0.0, 10.0, 30.0, 50.0] {
@@ -611,7 +615,7 @@ pub(crate) mod tests {
                 damaged[at] = (dice >> 20) as u8;
             }
             fs::write(&path, &damaged).unwrap();
-            let Ok(contents) = Contents::of_file(&path) else {
+            let Ok(contents) = Contents::of_file(open(&path)) else {
                 continue;
             };
             for track in [2, 3] {
@@ -619,7 +623,7 @@ pub(crate) mod tests {
                     continue;
                 };
                 for time in [0.0, 49.0, 5.0] {
-                    let _ = reading.around_in_file(time, &path);
+                    let _ = reading.around_in_file(time, open(&path));
                 }
             }
         }
