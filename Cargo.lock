@@ -2447,6 +2447,7 @@ dependencies = [
  "percent-encoding",
  "tokio",
  "url",
+ "windows",
  "x11rb",
 ]
 

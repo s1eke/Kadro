@@ -4,7 +4,7 @@ import { cleanup, computed, effect, linkedSignal, platform, screenReaderEnabled,
 import { currentWindow, windowState } from "nsh/desktop";
 import { touch } from "../nav";
 import type { IconName } from "../ui/icon";
-import { titleBar } from "../ui/window";
+import { onButtons, titleBar } from "../ui/window";
 import type { Session } from "./session";
 
 export type PanelName = "speed" | "subtitles" | "queue" | "more";
@@ -23,7 +23,7 @@ const pinned = signal(false);
 
 export type Stage = ReturnType<typeof createStage>;
 
-export function createStage(session: Session) {
+export function createStage(session: Session, isOnButtons = onButtons) {
   const awake = signal(true);
   const panel = signal<PanelName | null>(null);
   const note = signal<Note | null>(null);
@@ -59,6 +59,13 @@ export function createStage(session: Session) {
   function sleep() {
     clearTimeout(rest);
     awake.set(false);
+  }
+  /** The pointer left. From the window's buttons it can only press one while they are there. */
+  function left() {
+    if (!isOnButtons()) return sleep();
+    clearTimeout(rest);
+    awake.set(true);
+    rest = setTimeout(left, 200);
   }
   /** Phones: a tap on the picture while they show. */
   function putAway() {
@@ -119,7 +126,7 @@ export function createStage(session: Session) {
   });
 
   return {
-    panel, note, pointing, turned, filling, facts, pinned, shown, wake, sleep, putAway, moved, tell, full, setFull,
+    panel, note, pointing, turned, filling, facts, pinned, shown, wake, left, putAway, moved, tell, full, setFull,
     toggle: (name: PanelName) => panel.set(panel() === name ? null : name),
   };
 }

@@ -139,7 +139,7 @@ export function PlayerPage() {
       <View
         class={`flex-1 overflow-hidden bg-black ${stage.shown() || touch ? "" : "cursor-none"}`}
         onMouseMove={(event) => stage.moved(event.pagePosition)}
-        onMouseLeave={stage.sleep}
+        onMouseLeave={stage.left}
         onFileDrop={(given) => void dropped(given)}
       >
         <ContextMenu entries={commands.menu} disabled={touch} fill>

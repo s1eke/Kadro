@@ -17,6 +17,8 @@ mod glimpses;
 mod inside;
 mod library;
 mod player;
+#[cfg(windows)]
+mod pointer;
 mod sounds;
 mod sources;
 mod stills;

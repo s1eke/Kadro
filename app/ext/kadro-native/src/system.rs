@@ -189,6 +189,19 @@ impl System {
         let _ = (on, cx);
     }
 
+    /// Windows: the pointer is in the upper right corner of the window, in an area
+    /// of this size. The window's buttons are there, and with the pointer on them
+    /// the app hears that it left.
+    pub fn is_pointer_in_corner(width: f64, height: f64) -> bool {
+        #[cfg(windows)]
+        return crate::pointer::is_in_corner(width, height);
+        #[cfg(not(windows))]
+        {
+            let _ = (width, height);
+            false
+        }
+    }
+
     /// Linux: shows the menu that the desktop has for the window, where it
     /// was pressed last. `false` if it has none.
     pub async fn show_window_menu() -> bool {

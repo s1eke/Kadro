@@ -34,6 +34,11 @@ nsh-platform-android = { version = "=0.11.1", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 kadro-mf = { path = "../../../crates/kadro-mf" }
+windows = { version = "0.62.2", features = [
+    "Win32_Graphics_Gdi",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [target.'cfg(windows)'.dev-dependencies]
 kadro-viewer = { path = "../../../crates/kadro-viewer" }
