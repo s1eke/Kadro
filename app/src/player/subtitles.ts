@@ -215,6 +215,7 @@ export function createSubtitles(session: Session) {
   /** Shows subtitles, or none for `""`, and those like them in the videos that follow. Tells the code of what is wrong
    * with them. Nothing is when the user chose others since. */
   async function choose(id: string): Promise<string | null> {
+    const now = session.opened();
     const number = ++numbers;
     const wish: Wish = [id, id === "" ? null : files().find((file) => file.id === id)];
     failure.set(null);
@@ -228,7 +229,8 @@ export function createSubtitles(session: Session) {
     pending.add(number);
     const wrong = await read(id, number, wish);
     pending.delete(number);
-    if (newest === number || number !== numbers) return null;
+    // Whoever went on to the next video meanwhile wants them there, too.
+    if (session.opened() !== now || newest === number || number !== numbers) return null;
     // What was on the screen still is, and is wanted the next time.
     want(settled);
     failure.set(wrong);

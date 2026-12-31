@@ -7,8 +7,8 @@ interface Answer {
   fails(): void;
 }
 
-/** Plays a film that has these subtitles beside it. What is `slow` comes when the test says so: one of them, or the
- * `folder` they are found in. */
+/** Plays a film that has these subtitles beside it, as those after it have. What is `slow` comes when the test says so:
+ * one of them, the `folder` they are found in, or a `film` after the first. */
 async function plays(names: string[], slow: string[]) {
   const files = names.map((name) => ({
     id: `file:/films/${name}.srt`,
@@ -21,6 +21,7 @@ async function plays(names: string[], slow: string[]) {
     readable: true,
   }));
   const asked = new Map<string, Answer>();
+  let films = 0;
   const answer = (name: string, what: unknown) => {
     if (!slow.includes(name)) return what;
     return new Promise((resolve, reject) => {
@@ -31,6 +32,7 @@ async function plays(names: string[], slow: string[]) {
     platform: "linux",
     modules: {
       "kadro-native": {
+        "Player.prepare": () => (films++ > 0 ? answer("film", true) : true),
         "Subtitles.find": () => answer("folder", files),
         "Subtitles.read": (_film: unknown, id: string) =>
           answer(files.find((file) => file.id === id)!.label, [{ language: null, cues: [] }]),
@@ -107,6 +109,22 @@ test("those that were chosen before others that are wrong come in the end, and a
   await app.waitUntil(() => state(app) === "X, nothing, other");
   a.arrives();
   await app.waitUntil(() => state(app) === "A, A, other");
+});
+
+test("the next film has the subtitles that were chosen just before, whatever became of them", async () => {
+  const slow = ["film", "B", "C"];
+  const { app, of } = await plays(["X", "B", "C"], slow);
+  await app.waitUntil(() => state(app) === "X, nothing, nothing");
+  for (const [name, comes] of [["B", "arrives"], ["C", "fails"]] as const) {
+    await app.press(`Choose ${name} and go on`);
+    const chosen = await of(name);
+    const film = await of("film");
+    // They come at once the next time.
+    slow.splice(slow.indexOf(name), 1);
+    chosen[comes]();
+    film.arrives();
+    await app.waitUntil(() => state(app) === `${name}, nothing, nothing`);
+  }
 });
 
 test("subtitle files that are dropped on a film are for that film, whether they can be shown or not", async () => {
