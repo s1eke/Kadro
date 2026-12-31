@@ -129,8 +129,9 @@ export function PlayerPage() {
   async function dropped(given: Dropped) {
     const paths = await filesOf(given.uris);
     const files = paths.map((path) => Subtitles.byId(`file:${path}`)).filter((file) => file !== null);
-    // Subtitles alone are for the film that is on. Among videos they are found by their names.
-    if (session.opened() && files.length > 0 && files.length === paths.length) void commands.takeSubtitles(files);
+    // Subtitles alone are for the film that is on, or on its way. Among videos they are found by their names.
+    const there = session.opened() || !session.failure();
+    if (there && files.length > 0 && files.length === paths.length) void commands.takeSubtitles(files);
     else void playDropped(given);
   }
 

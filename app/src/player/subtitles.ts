@@ -5,7 +5,7 @@ import { batch, cleanup, computed, effect, locale, signal, untracked } from "nsh
 import { t } from "nsh/i18n";
 import { settings } from "../store/settings";
 import { codeOf, say as explain } from "../store/words";
-import { taste } from "./queue";
+import { taste, turn } from "./queue";
 import type { Session } from "./session";
 import { languageName, like, trackName } from "./tracks";
 
@@ -64,6 +64,8 @@ export function createSubtitles(session: Session) {
   let known: Known | null = null;
   /** What `toggle` hid. */
   let last: string | null = null;
+  /** What takes the files that were given before the video was open. */
+  const early: (() => void)[] = [];
 
   // Reading takes a while, from a server above all, and the user may choose others meanwhile. So each choice has a
   // number, and so has what comes by itself when a video opens.
@@ -92,6 +94,7 @@ export function createSubtitles(session: Session) {
       const number = ++numbers;
       pending.add(number);
       void begin(now, number).finally(() => pending.delete(number));
+      for (const next of early.splice(0)) next();
     });
   });
 
@@ -237,8 +240,14 @@ export function createSubtitles(session: Session) {
     return wrong;
   }
 
-  /** Takes files from anywhere into the list, and shows the first. Tells the code of what is wrong with that. */
+  /** Takes files from anywhere into the list, and shows the first. Tells the code of what is wrong with that. They
+   * wait for a video that is still opening. If it does not open, or the user goes on to another one, nothing becomes
+   * of them. */
   function take(given: readonly SubtitleFile[]): Promise<string | null> {
+    if (!session.opened()) {
+      const mine = turn();
+      return new Promise((done) => early.push(() => mine === turn() && done(take(given))));
+    }
     const fresh = given.filter((file) => !files().some((known) => known.id === file.id));
     if (fresh.length > 0) beside.set([...fresh, ...beside()]);
     return choose(given[0]!.id);
