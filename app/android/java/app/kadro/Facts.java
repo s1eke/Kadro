@@ -8,13 +8,11 @@ import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaPlayer;
 import android.net.Uri;
-import android.os.Build;
 import android.os.PersistableBundle;
 import android.view.View;
 import android.view.ViewGroup;
 import java.io.IOException;
 import java.lang.reflect.Field;
-import java.util.Locale;
 
 /** What a film is and what decodes it, for the panel that tells ({@code android/facts.rs}). */
 public final class Facts {
@@ -132,11 +130,6 @@ public final class Facts {
     /** Whether a decoder is hardware: {@code "true"}, {@code "false"}, or {@code null} for one that is not known. */
     private static String hardware(String decoder) {
         if (decoder == null) return null;
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            String name = decoder.toLowerCase(Locale.ROOT);
-            // What the platform brings along itself runs on the processor.
-            return String.valueOf(!name.startsWith("omx.google.") && !name.startsWith("c2.android."));
-        }
         for (MediaCodecInfo codec : new MediaCodecList(MediaCodecList.ALL_CODECS).getCodecInfos()) {
             if (codec.getName().equals(decoder)) return String.valueOf(codec.isHardwareAccelerated());
         }

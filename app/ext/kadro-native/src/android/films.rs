@@ -104,14 +104,13 @@ impl Stopper {
     }
 }
 
-/// What the system's player can do. Out of a Matroska it takes samples from Android 10
-/// on: those of the sounds it cannot decode. They do not matter to who only `looks`.
+/// What the system's player can do. Out of a Matroska it takes samples: those of the
+/// sounds it cannot decode. They do not matter to who only `looks`.
 fn can(looks: bool) -> Can {
-    let version = version();
-    let vp9_in_mp4 = version >= 31;
+    let vp9_in_mp4 = version() >= 31;
     match looks {
         true => Can { vp9_in_mp4, ..Can::SEE },
-        false => Can { samples: version >= 29, decodes: facts::hears, vp9_in_mp4, ..Can::SEE },
+        false => Can { samples: true, decodes: facts::hears, vp9_in_mp4, ..Can::SEE },
     }
 }
 

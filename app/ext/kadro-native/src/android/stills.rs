@@ -14,7 +14,7 @@ use nsh::{
 use super::{
     Jni, class, context,
     films::{Cut, Stopper, Wrapped},
-    parse, text, version,
+    parse, text,
 };
 use crate::stills;
 
@@ -182,7 +182,7 @@ impl Retriever {
         let at = (time.max(0.0) * 1e6) as i64;
         let quality = if width.is_some() { 82 } else { 95 };
         with_env(|env| {
-            let picture = match width.filter(|_| version() >= 27) {
+            let picture = match width {
                 Some(width) => {
                     // It fits the picture into this, and keeps its shape.
                     let width = width as i32;

@@ -13,7 +13,7 @@ pub mod stills;
 
 use std::{
     ffi::c_void,
-    fs::{self, File},
+    fs::File,
     io,
     path::{Path, PathBuf},
     pin::Pin,
@@ -55,7 +55,6 @@ const FOR_GOOD: i32 = 0x40;
 const ALL_VIDEOS: &str = "android.permission.READ_MEDIA_VIDEO";
 const CHOSEN_VIDEOS: &str = "android.permission.READ_MEDIA_VISUAL_USER_SELECTED";
 const READ_STORAGE: &str = "android.permission.READ_EXTERNAL_STORAGE";
-const WRITE_STORAGE: &str = "android.permission.WRITE_EXTERNAL_STORAGE";
 
 /// What a chooser offers. Providers that do not know a type call it
 /// `application/octet-stream`, `.mkv` more often than not.
@@ -234,25 +233,18 @@ fn value(address: &str, column: &str, filter: Option<(&str, &str)>) -> Option<St
 /// Whether Kadro may read every file. `None` on Android 10, which has no such
 /// permission.
 pub fn all_files() -> Option<bool> {
-    match version() {
-        ..29 => Some(permissions::state(READ_STORAGE) == Ok(Permission::Granted)),
-        29 => None,
-        30.. => {
-            let asked = with_env(|env| {
-                let class = "android/os/Environment";
-                env.call_static_method(class, "isExternalStorageManager", "()Z", &[])?.z()
-            });
-            Some(asked.unwrap_or(false))
-        }
+    if version() < 30 {
+        return None;
     }
+    let asked = with_env(|env| {
+        let class = "android/os/Environment";
+        env.call_static_method(class, "isExternalStorageManager", "()Z", &[])?.z()
+    });
+    Some(asked.unwrap_or(false))
 }
 
 /// Leads the user to where they allow that. Tells whether they did.
 pub async fn ask_all_files() -> Result<bool, Failure> {
-    if version() < 30 {
-        let answer = permissions::request(&[READ_STORAGE]).await;
-        return Ok(answer.is_ok_and(|answer| answer == [Permission::Granted]));
-    }
     let started = with_env(|env| {
         let name = env.call_method(context(), "getPackageName", "()Ljava/lang/String;", &[])?.l()?;
         let name = text(env, name)?.unwrap_or_default();
@@ -692,41 +684,11 @@ fn path_of(address: &str) -> Option<PathBuf> {
 
 /// Saves a picture among the user's, where their gallery shows it.
 pub async fn save_picture(name: String, picture: Vec<u8>) -> Result<String, Failure> {
-    let old = version() < 29;
-    if old {
-        let answer = permissions::request(&[WRITE_STORAGE]).await;
-        if !answer.is_ok_and(|answer| answer == [Permission::Granted]) {
-            return Err(Failure::new("capture", "no permission to write"));
-        }
-    }
-    let saved = blocking(move || match old {
-        true => write_picture(&name, &picture),
-        false => {
-            let saved = with_env(|env| insert_picture(env, &name, &picture));
-            saved.map_err(|error| Failure::new("capture", error))
-        }
+    let saved = blocking(move || {
+        let saved = with_env(|env| insert_picture(env, &name, &picture));
+        saved.map_err(|error| Failure::new("capture", error))
     });
     joined(saved.await)
-}
-
-/// Before Android 10 pictures are files like others.
-fn write_picture(name: &str, picture: &[u8]) -> Result<String, Failure> {
-    let storage = storage().ok_or_else(|| Failure::new("capture", "no storage"))?;
-    let folder = storage.join("Pictures/Kadro");
-    fs::create_dir_all(&folder)?;
-    let path = folder.join(name);
-    fs::write(&path, picture)?;
-    let path = path.to_string_lossy().into_owned();
-    // The gallery looks for new ones only when it is told to.
-    with_env(|env| {
-        let (app, paths, nothing) = (context(), strings(env, &[&path])?, JObject::null());
-        let what = "(Landroid/content/Context;[Ljava/lang/String;[Ljava/lang/String;\
-                    Landroid/media/MediaScannerConnection$OnScanCompletedListener;)V";
-        let given = [(&app).into(), (&paths).into(), (&nothing).into(), (&nothing).into()];
-        env.call_static_method("android/media/MediaScannerConnection", "scanFile", what, &given)?;
-        Ok(())
-    })?;
-    Ok(path)
 }
 
 fn insert_picture(env: &mut JNIEnv, name: &str, picture: &[u8]) -> Jni<String> {
