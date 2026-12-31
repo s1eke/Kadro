@@ -302,6 +302,11 @@ function linesOf(spans: readonly CueSpan[], room: number): number {
   return lines.reduce((sum, width) => sum + Math.max(1, Math.ceil(width / room)), 0);
 }
 
+/** Whether it is a text in one of the stacks at the lower edge. */
+const isStacked = (cue: Cue) => cue.spans.length > 0 && height(cue) === 0 && !isPlaced(cue);
+/** Whether it moves up for what is at the lower edge. */
+export const isLow = (cue: Cue) => isStacked(cue) || half(cue, true).length > 0;
+
 /** Something at the lower edge of the window: how far above it that begins, and how high it is. */
 interface Standing {
   from: number;
@@ -318,7 +323,7 @@ export function standing(cues: readonly Cue[], film: Box, room: Box, covered: nu
   const from = Math.max(covered, lowest(picture, room));
   // Those at the left, in the middle and at the right are stacks of their own.
   const texts = [1, 2, 3].map((align) => {
-    const stack = cues.filter((cue) => cue.align === align && !isPlaced(cue) && cue.spans.length > 0);
+    const stack = cues.filter((cue) => cue.align === align && isStacked(cue));
     const lines = stack.reduce((sum, { spans }) => sum + linesOf(spans, (picture.width * WIDTH) / size), 0);
     return { from, high: lines * leading(size) };
   });

@@ -38,7 +38,7 @@ import { Failed } from "../ui/state";
 import { clearInPlayer, say, TALL } from "../ui/toast";
 import { beforeClosing } from "../ui/window";
 import { BOTTOM, fade, LowerBand, type PlayerParts, ThumbControls, TOP, UpperBand } from "./Controls";
-import { clearOf, CueLayer, standing } from "./Cues";
+import { clearOf, CueLayer, isLow, standing } from "./Cues";
 import { createCommands, inPlayer } from "./commands";
 import { FilmFacts } from "./FilmFacts";
 import { KEYS } from "./keys";
@@ -119,7 +119,7 @@ export function PlayerPage() {
     const { bottom } = safeArea();
     // Without a card it is the time that is pointed at on the seek bar.
     const least = Math.max(from, BOTTOM + (card() > 0 ? 24 + card() + 8 : touch ? 16 : 40));
-    const lines = subtitles.ahead(ms / 1000).flatMap((cues) => standing(cues, picture(), room(), edge()));
+    const lines = subtitles.ahead(ms / 1000, isLow).flatMap((cues) => standing(cues, picture(), room(), edge()));
     return Math.max(least, Math.min(clearOf(lines, bottom + least, TALL), windowSize().height - TALL) - bottom);
   };
   queueMicrotask(() => clearInPlayer.set(clear));

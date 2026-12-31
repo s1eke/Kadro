@@ -19,6 +19,22 @@ test("a message goes by itself, but not from under the pointer", async () => {
   expect(app.shows("It is back")).toBe(false);
 });
 
+test("only lines at the lower edge are looked for ahead", async () => {
+  // Signs and songs have places of their own. In a typeset script thousands of them come while a message is there.
+  const cue = (text: string, start: number, end: number, y: number | null = null) => {
+    const span = { text, bold: false, italic: false, underline: false, color: null, scale: 1 };
+    return { start, end, align: 2, x: y && 0.5, y, spans: [span], pictures: [] };
+  };
+  const signs = [1.5, 2, 2.5, 3, 3.5].map((start) => cue(`Sign ${start}`, start, start + 0.5, 0.3));
+  const cues = [...signs, cue("Now", 0, 2), cue("Soon", 3.2, 5), cue("With it", 4, 5), cue("Late", 7, 8)];
+  const app = await open("./parts/ahead.tsx", {
+    platform: "linux",
+    clock: {},
+    modules: { "kadro-native": { "Subtitles.read": [{ language: null, cues }] } },
+  });
+  await app.waitFor("text:Now / Sign 3 + Soon / Soon + With it");
+});
+
 describe("over a film", () => {
   const here = (name: string) => new URL(`./${encodeURI(name)}`, import.meta.url).href;
   const HEIGHT = 760;

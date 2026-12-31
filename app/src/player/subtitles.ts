@@ -261,15 +261,15 @@ export function createSubtitles(session: Session) {
     }
     return active;
   }
-  /** What is on the screen now, and what will be each time that something appears in the next `seconds`. */
-  function ahead(seconds: number): (readonly Cue[])[] {
+  /** What is on the screen now, and what will be each time that one which `counts` appears in the next `seconds`. */
+  function ahead(seconds: number, counts: (cue: Cue) => boolean): (readonly Cue[])[] {
     const now = track();
     const moments: (readonly Cue[])[] = [shown()];
     if (!now || !session.running()) return moments;
     const time = place();
     const until = time + seconds * session.speed();
     for (let n = after(now, time); n < now.cues.length && now.cues[n]!.start < until; n++) {
-      moments.push(at(now, now.cues[n]!.start));
+      if (counts(now.cues[n]!)) moments.push(at(now, now.cues[n]!.start));
     }
     return moments;
   }
