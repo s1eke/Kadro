@@ -212,6 +212,7 @@ impl Streams {
     /// Opens a file for playing.
     pub async fn open(&self, file: impl RemoteFile, name: Option<String>, config: Config) -> Result<Ready> {
         let file: Arc<dyn RemoteFile> = Arc::new(file);
+        let tells_size = config.tells_size;
         let opening = match self.under_way(&*file, &config) {
             Some(session) => Opening::Seekable(session),
             None => {
@@ -245,7 +246,7 @@ impl Streams {
                 ready(id, url, true, true)
             }
             Opening::Sequential(info) => {
-                let address = self.server.serve_sequential(file, &info, &shown);
+                let address = self.server.serve_sequential(file, &info, &shown, tells_size);
                 let url = address.url.clone();
                 ready(self.add(Stream::new(Some(address), None)), url, false, false)
             }

@@ -385,19 +385,34 @@ pub(crate) enum Container {
 
 impl Container {
     pub async fn of(source: &Source) -> Result<Option<Self>> {
-        let head = source.bytes(0, 16).await?;
+        if let Some(container) = Container::marked(&source.bytes(0, 16).await?) {
+            return Ok(Some(container));
+        }
+        let packets = Layout::of(&source.bytes(0, Layout::HEAD).await?);
+        Ok(packets.map(|_| Container::Ts))
+    }
+
+    /// By the mark that most have at their beginning.
+    fn marked(head: &[u8]) -> Option<Self> {
         let mark = head.get(4..8).unwrap_or_default();
-        Ok(if matches!(mark, b"ftyp" | b"moov" | b"mdat" | b"wide" | b"free" | b"skip") {
+        if matches!(mark, b"ftyp" | b"moov" | b"mdat" | b"wide" | b"free" | b"skip") {
             Some(Container::Mp4)
         } else if head.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
             Some(Container::Mkv)
         } else if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"AVI ") {
             Some(Container::Avi)
-        } else if Layout::of(&source.bytes(0, Layout::HEAD).await?).is_some() {
-            Some(Container::Ts)
         } else {
             None
-        })
+        }
+    }
+}
+
+/// Whether a player has to know how many bytes a film has, by its beginning: an MP4 that does
+/// not have its index in front, and an AVI, have it at their end. A WAV goes by that as well.
+pub(crate) fn needs_its_size(beginning: &[u8]) -> bool {
+    match Container::marked(beginning) {
+        Some(Container::Mp4) => !mp4::has_index(beginning),
+        _ => beginning.starts_with(b"RIFF"),
     }
 }
 

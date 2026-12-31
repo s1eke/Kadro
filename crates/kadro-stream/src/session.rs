@@ -88,6 +88,10 @@ pub struct Config {
     pub patience: Duration,
     /// Whether what comes is kept on the disk, for the next time.
     pub kept: bool,
+    /// Whether a player that can only get a film [from its beginning on](Opening::Sequential) is
+    /// always told how many bytes that has. Windows' looks at the end first then, and does not
+    /// begin until all has come. Otherwise it is told where it cannot do without.
+    pub tells_size: bool,
 }
 
 const MIB: u64 = 1024 * 1024;
@@ -101,6 +105,7 @@ impl Default for Config {
             ahead_bytes: 16 * MIB..256 * MIB,
             patience: Duration::from_secs(60),
             kept: true,
+            tells_size: true,
         }
     }
 }

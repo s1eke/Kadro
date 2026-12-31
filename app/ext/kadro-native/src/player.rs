@@ -1009,7 +1009,7 @@ async fn find(core: &Core, place: &Place) -> Result<Found, Failure> {
         let address = blocking(move || stills::address_of(&path)).await;
         return Ok(Found::Direct(joined(address)?, true));
     }
-    let mut config = Config::default();
+    let mut config = Config { tells_size: !cfg!(windows), ..Config::default() };
     let connections = core.library.setting("connections")?;
     if let Some(connections) = connections.and_then(|number| number.parse().ok()) {
         config.connections = connections;

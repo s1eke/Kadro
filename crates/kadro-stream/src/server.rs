@@ -28,7 +28,7 @@ use socket2::SockRef;
 use tokio::{net::TcpListener, task::JoinHandle};
 
 use crate::{
-    Error,
+    Error, Result, index,
     remux::front::{Front, Stretch},
     session::{Role, Session},
     source::{FileInfo, RemoteFile},
@@ -37,6 +37,9 @@ use crate::{
 /// Ends the address of a reader who only takes a look here and there, for
 /// whom nothing is read ahead.
 const LOOK: &str = "look";
+
+/// How much of a film is looked at to tell whether its player needs to know how long it is.
+const BEGINNING: usize = 64 * 1024;
 
 /// What is not escaped in the name at the end of an address.
 const NAME: &AsciiSet = &NON_ALPHANUMERIC.remove(b'.').remove(b'-').remove(b'_');
@@ -63,8 +66,8 @@ enum Stream {
     Seekable(Session, HeaderValue),
     /// With an index in front.
     Listed(Session, HeaderValue, Arc<Front>),
-    /// Handed on as it comes, from the start.
-    Sequential(Arc<dyn RemoteFile>, HeaderValue),
+    /// Handed on as it comes, from the start, and whether it is always told how long it is.
+    Sequential(Arc<dyn RemoteFile>, HeaderValue, bool),
 }
 
 type Body = Either<Empty<Bytes>, StreamBody<BoxStream<'static, io::Result<Frame<Bytes>>>>>;
@@ -121,10 +124,17 @@ impl Server {
         }
     }
 
-    /// Gives a file an address that can only be read from the start.
-    pub fn serve_sequential(&self, file: Arc<dyn RemoteFile>, info: &FileInfo, name: &str) -> Address {
+    /// Gives a file an address that can only be read from the start. Who reads there is told how
+    /// long it is if that `tells_size`, or if there is no playing it otherwise.
+    pub fn serve_sequential(
+        &self,
+        file: Arc<dyn RemoteFile>,
+        info: &FileInfo,
+        name: &str,
+        tells_size: bool,
+    ) -> Address {
         let kind = content_type(name, info);
-        self.add(Stream::Sequential(file, kind), name)
+        self.add(Stream::Sequential(file, kind, tells_size), name)
     }
 
     fn add(&self, stream: Stream, name: &str) -> Address {
@@ -234,7 +244,7 @@ fn respond(shared: &Shared, request: &Request<Incoming>) -> impl Future<Output =
             Stream::Listed(session, kind, front) => {
                 listed(&session, kind, &front, range.as_ref(), role, head).await
             }
-            Stream::Sequential(file, kind) => whole(file, kind, head).await,
+            Stream::Sequential(file, kind, tells_size) => whole(file, kind, tells_size, head).await,
         }
     }
 }
@@ -333,7 +343,7 @@ fn given(code: StatusCode, kind: HeaderValue, range: Range<u64>, size: u64, body
 }
 
 /// Hands a file on as the server gives it.
-async fn whole(file: Arc<dyn RemoteFile>, kind: HeaderValue, head: bool) -> Response<Body> {
+async fn whole(file: Arc<dyn RemoteFile>, kind: HeaderValue, tells_size: bool, head: bool) -> Response<Body> {
     let opened = match file.open(0..u64::MAX).await {
         Ok(opened) => opened,
         Err(Error::NotFound) => return status(StatusCode::NOT_FOUND),
@@ -342,19 +352,43 @@ async fn whole(file: Arc<dyn RemoteFile>, kind: HeaderValue, head: bool) -> Resp
             return status(StatusCode::BAD_GATEWAY);
         }
     };
+    let (mut size, mut data) = (opened.info.size, opened.body);
+    if size.is_some() && !tells_size {
+        let (beginning, all) = begin(data).await;
+        size = size.filter(|_| index::needs_its_size(&beginning));
+        data = all;
+    }
     let body = if head {
         Either::Left(Empty::new())
     } else {
-        let data = opened.body.map(|data| data.map(Frame::data).map_err(io::Error::other));
+        let data = data.map(|data| data.map(Frame::data).map_err(io::Error::other));
         Either::Right(StreamBody::new(data.boxed()))
     };
     let mut response = Response::new(body);
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, kind);
-    if let Some(size) = opened.info.size {
+    // Windows keeps gigabytes of films among the pages of the web otherwise.
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Some(size) = size {
         headers.insert(header::CONTENT_LENGTH, HeaderValue::from(size));
     }
     response
+}
+
+/// Waits for the beginning of what comes. All of it still comes with the other.
+async fn begin(mut data: BoxStream<'static, Result<Bytes>>) -> (Vec<u8>, BoxStream<'static, Result<Bytes>>) {
+    let (mut beginning, mut came) = (Vec::new(), Vec::new());
+    while beginning.len() < BEGINNING
+        && let Some(next) = data.next().await
+    {
+        let ends = next.is_err();
+        beginning.extend_from_slice(next.as_deref().unwrap_or_default());
+        came.push(next);
+        if ends {
+            break;
+        }
+    }
+    (beginning, stream::iter(came).chain(data).boxed())
 }
 
 fn status(code: StatusCode) -> Response<Body> {

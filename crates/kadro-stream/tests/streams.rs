@@ -12,8 +12,9 @@ use std::{
 };
 
 use android::{Film, Played, Player};
+use futures_util::TryStreamExt;
 use kadro_origin::{Conditions, Files, LoginKind, Origin, PASSWORD, USER, made};
-use kadro_stream::{Access, Config, Dav, Error, Http, HttpFile, Playing, Role, Streams};
+use kadro_stream::{Access, Config, Dav, Error, Http, HttpFile, Playing, RemoteFile, Role, Streams};
 use tempfile::{TempDir, tempdir};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -174,6 +175,40 @@ async fn hands_on_what_never_ends() {
     line.read_exact(&mut answer).await.unwrap();
     let head = answer.windows(4).position(|end| end == b"\r\n\r\n").unwrap() + 4;
     assert!(answer[head..] == made(0..MIB - head as u64));
+    // Nobody else is to keep it.
+    assert!(String::from_utf8_lossy(&answer[..head]).contains("cache-control: no-store\r\n"));
+}
+
+/// There is no room to keep them, and the server gives them from their beginning only.
+#[tokio::test(flavor = "multi_thread")]
+async fn tells_how_long_a_film_is_where_that_is_needed() {
+    let films: [(&str, &[u8], bool); 6] = [
+        ("cues.mkv", b"\x1a\x45\xdf\xa3", false),
+        ("film.wmv", b"\x30\x26\xb2\x75", false),
+        ("film.avi", b"RIFF\0\0\x30\0AVI LIST", true),
+        ("song.wav", b"RIFF\0\0\x30\0WAVEfmt ", true),
+        ("fast.mp4", b"\0\0\0\x0cftypisom\0\0\x10\0moov", false),
+        ("late.mov", b"\0\0\0\x0cftypisom\0\x20\0\0mdat", true),
+    ];
+    let folder = tempdir().unwrap();
+    let whole = |begins: &[u8]| [begins, &made(0..3 * MIB)].concat();
+    films.iter().for_each(|(name, begins, _)| write(&folder, name, &whole(begins)));
+    let plain = Conditions { no_ranges: true, ..Conditions::default() };
+    let origin = Origin::start(Files::Folder(folder.path().to_owned()), plain).await;
+    let streams = Streams::start(None, 0).await.unwrap();
+    for (name, begins, needed) in films {
+        for tells_size in [true, false] {
+            let config = Config { memory: MIB, tells_size, ..Config::default() };
+            let ready = streams.open(url_file(&origin, &format!("/{name}")), None, config).await.unwrap();
+            let size = begins.len() as u64 + 3 * MIB;
+            assert!(!ready.cached && !ready.jumps && ready.size == Some(size));
+            let player = HttpFile::new(Http::new().unwrap(), ready.url.parse().unwrap(), Access::default());
+            let opened = player.unwrap().open(0..u64::MAX).await.unwrap();
+            assert_eq!(opened.info.size, (tells_size || needed).then_some(size), "{name}");
+            let data: Vec<_> = opened.body.try_collect().await.unwrap();
+            assert!(data.concat() == whole(begins), "{name}");
+        }
+    }
 }
 
 /// A film from a server without ranges, with its index in front.

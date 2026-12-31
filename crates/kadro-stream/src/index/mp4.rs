@@ -120,6 +120,17 @@ async fn moov(source: &Source) -> Result<Option<(u64, u64)>> {
     Ok(None)
 }
 
+/// Whether that begins in the `beginning` of a file.
+pub(super) fn has_index(beginning: &[u8]) -> bool {
+    let mut rest = Some(beginning);
+    let kinds = std::iter::from_fn(|| {
+        let (kind, _, len) = box_head(rest?, u64::MAX)?;
+        rest = usize::try_from(len).ok().and_then(|len| rest?.get(len..));
+        Some(kind)
+    });
+    kinds.take(MOST_BOXES).any(|kind| &kind == b"moov")
+}
+
 /// A box's type, and the lengths of its header and of all of it.
 fn box_head(head: &[u8], rest: u64) -> Option<([u8; 4], u64, u64)> {
     let mut cursor = Cursor(head);
@@ -484,6 +495,18 @@ pub mod tests {
         // The sound for second 2 is at 1240, in front of the picture at 1300.
         let places: Vec<_> = found.points.iter().map(|p| (p.time, p.pos)).collect();
         assert_eq!(places, [(0.0, 1040), (2.0, 1240), (4.0, 1440), (6.0, 1640)]);
+    }
+
+    #[test]
+    fn knows_whether_the_index_is_in_front() {
+        let (kind, room) = (atom(b"ftyp", &[b"isom"]), atom(b"free", &[&[0; 100]]));
+        let index = atom(b"moov", &[&[0; 500]]);
+        // How long it is, when that is more than 4 GiB, is told behind the name.
+        let media = [&1u32.to_be_bytes()[..], b"mdat", &(5u64 << 30).to_be_bytes(), &[0; 100]].concat();
+        assert!(has_index(&[&kind[..], &room, &index[..40]].concat()));
+        assert!(!has_index(&[&kind[..], &room, &media, &index].concat()));
+        assert!(!has_index(&[&kind[..], &room[..40]].concat()));
+        assert!(!has_index(b""));
     }
 
     /// What is left of a film after its beginning was cut off without encoding it
