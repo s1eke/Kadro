@@ -274,4 +274,16 @@ describe("a playlist", () => {
     await app.waitFor("1/5");
     await app.waitUntil(() => app.texts().some((text) => text.endsWith("B/s")), { timeout: 20_000 });
   });
+
+  test("calls a film by its name, whichever way its address is written", async () => {
+    const app = await start();
+    await app.press("role:button[/New playlist/]");
+    await app.type("label:Name", "Mornings");
+    await app.submit("label:Name");
+    await app.press("role:button[Add address…]");
+    await app.type("label:Address", `${FREE}/Harbour%20(2019).mp4`);
+    await app.press("role:button[Add]");
+    await app.waitFor("role:button[/2019/]", { timeout: 20_000 });
+    expect(app.texts()).toContain("Harbour (2019)");
+  });
 });

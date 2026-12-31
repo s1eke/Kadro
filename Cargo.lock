@@ -2406,6 +2406,7 @@ dependencies = [
  "apple-native-keyring-store",
  "keyring-core",
  "log",
+ "percent-encoding",
  "rusqlite",
  "tempfile",
  "windows-native-keyring-store",

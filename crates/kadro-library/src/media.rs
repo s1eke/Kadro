@@ -1,5 +1,6 @@
 //! Videos: where they are, how far they were watched, how they are played.
 
+use percent_encoding::percent_decode_str;
 use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
 
 use crate::{Library, Result, now};
@@ -52,6 +53,19 @@ impl Place {
     pub fn path(&self) -> &str {
         match self {
             Place::File(path) | Place::Url(path) | Place::Server { path, .. } => path,
+        }
+    }
+
+    /// What to call a video that is there, until somebody knows better.
+    fn title(&self) -> String {
+        match self {
+            // On this device a `%20` is part of a name.
+            Place::File(path) => title_of(path),
+            Place::Url(path) | Place::Server { path, .. } => {
+                let path = path.split(['?', '#']).next().unwrap_or(path).trim_end_matches('/');
+                let name = path.rsplit('/').next().unwrap_or(path);
+                title_of(&percent_decode_str(name).decode_utf8_lossy())
+            }
         }
     }
 }
@@ -159,7 +173,7 @@ impl Library {
         let db = self.db();
         let title = match &details.title {
             Some(title) => title.clone(),
-            None => title_of(place.path()),
+            None => place.title(),
         };
         db.prepare_cached(
             "INSERT INTO media (kind, source, path, title, added)
@@ -322,12 +336,8 @@ impl Library {
     }
 }
 
-/// A name to show for a path or an address: the file's, without its extension.
+/// A name to show for a file, by its path or its name: that without the extension.
 pub fn title_of(path: &str) -> String {
-    let path = match path.split_once("://") {
-        Some((_, rest)) => rest.split(['?', '#']).next().unwrap_or(rest),
-        None => path,
-    };
     let name = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next();
     let name = name.unwrap_or(path);
     // A year or a version is no file extension.
@@ -425,14 +435,27 @@ mod tests {
         for (path, title) in [
             ("/a/b/Film.mkv", "Film"),
             ("C:\\Videos\\Film.mp4", "Film"),
-            ("https://host/x/Film%20A.mp4?token=1.2", "Film%20A"),
-            ("https://host/live", "live"),
+            ("/a/影片 100%.mkv", "影片 100%"),
+            ("/a/Film%20A.mkv", "Film%20A"),
             ("/a/Film 2.0", "Film 2.0"),
             ("/a/Film.1999", "Film.1999"),
             ("/a/.hidden", ".hidden"),
         ] {
-            assert_eq!(title_of(path), title, "{path}");
+            assert_eq!(Place::File(path.into()).title(), title, "{path}");
         }
+        for (address, title) in [
+            ("https://host/x/Film%20A.mp4?token=1.2", "Film A"),
+            ("https://host/x/Film%20(2019)#t=5", "Film (2019)"),
+            ("smb://nas/films/%E5%BD%B1%E7%89%87/", "影片"),
+            ("nfs://nas/films/100%2520.mkv", "100%20"),
+            ("https://host/100%.mkv", "100%"),
+            ("https://host/live", "live"),
+            ("https://host/?film=a/b.mkv", "host"),
+        ] {
+            assert_eq!(Place::Url(address.into()).title(), title, "{address}");
+        }
+        let place = Place::Server { source: 1, path: "/%E5%BD%B1%E7%89%87/a%20%231%3F%20100%25.mkv".into() };
+        assert_eq!(place.title(), "a #1? 100%");
     }
 
     #[test]
