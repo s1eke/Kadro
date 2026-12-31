@@ -1160,4 +1160,33 @@ mod tests {
         assert_eq!(picture_name("A: B/C?", 2530.25), "A  B C 00.42.10.250.jpg");
         assert_eq!(picture_name("第 1 集", 3661.0), "第 1 集 01.01.01.000.jpg");
     }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_film_left_open_goes_with_its_core() {
+        use crate::core::start;
+
+        let core = start(None, None).unwrap();
+        let film = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/films/Harbour (2019).mp4");
+        let open = Open {
+            media: 1,
+            title: String::new(),
+            stream: None,
+            wrapped: Some(Wrapped::of(film).unwrap()),
+            src: Vec::new(),
+            look: Vec::new(),
+            glimpses: Arc::default(),
+            left: Mutex::default(),
+            size: None,
+            file: None,
+            contents: OnceLock::new(),
+            readers: Readers::default(),
+            folder: None,
+        };
+        core.open.lock().unwrap().insert(1, Arc::new(open));
+        drop(core);
+        let (tell, told) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tell.send(start(None, None).is_ok()));
+        assert_eq!(told.recv_timeout(Duration::from_secs(10)), Ok(true));
+    }
 }

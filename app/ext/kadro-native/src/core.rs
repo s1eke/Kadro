@@ -127,7 +127,10 @@ pub fn start(data: Option<PathBuf>, cache: Option<PathBuf>) -> Result<Arc<Core>,
             tokio::task::spawn_blocking(move || core.tidy());
         });
     }
-    *core = Some(made.clone());
+    // Films that are still open in the last one ask for the core as they go: not under its lock.
+    let last = core.replace(made.clone());
+    drop(core);
+    drop(last);
     Ok(made)
 }
 
