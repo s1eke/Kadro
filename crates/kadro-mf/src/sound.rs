@@ -5,8 +5,9 @@
 //! samples that are not coded it describes wrongly, and then finds nothing to play
 //! them with. A film with such a sound does not open at all, not even its picture.
 //! Others are played, but not well: FLAC with many channels is ten decibels too quiet,
-//! Vorbis has the voices on the left, and AAC that lists its speakers is silent, which
-//! is what FFmpeg makes of 5.1 with a pair at the sides.
+//! Vorbis has the voices on the left, ALAC has every speaker of 5.1 at the place of
+//! another, and AAC that lists its speakers is silent, which is what FFmpeg makes of 5.1
+//! with a pair at the sides.
 //!
 //! This decoder is for all of these. It is known to our own process only; the player
 //! finds it as it finds the system's, before those. Were it to refuse a sound, the
@@ -16,12 +17,13 @@
 use std::{
     collections::VecDeque,
     ffi::c_void,
+    iter,
     mem::ManuallyDrop,
     slice,
     sync::{Mutex, MutexGuard, OnceLock, PoisonError},
 };
 
-use kadro_aac::{Head, find};
+use kadro_aac::{Head, find, latm};
 use kadro_sound::{Decoder, Format, Pcm, SECOND, STEREO, Sound};
 use windows::{
     Win32::{
@@ -32,14 +34,15 @@ use windows::{
             MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, MF_E_TRANSFORM_TYPE_NOT_SET,
             MF_MT_ALL_SAMPLES_INDEPENDENT, MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE,
             MF_MT_AUDIO_BLOCK_ALIGNMENT, MF_MT_AUDIO_CHANNEL_MASK, MF_MT_AUDIO_NUM_CHANNELS,
-            MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_FIXED_SIZE_SAMPLES, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
-            MF_MT_USER_DATA, MFAudioFormat_AAC, MFAudioFormat_ADTS, MFAudioFormat_DTS_HD,
-            MFAudioFormat_DTS_RAW, MFAudioFormat_Dolby_AC3, MFAudioFormat_Dolby_DDPlus, MFAudioFormat_FLAC,
-            MFAudioFormat_Float, MFAudioFormat_Opus, MFAudioFormat_PCM, MFAudioFormat_Vorbis,
-            MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Audio,
-            MFSampleExtension_Discontinuity, MFT_CATEGORY_AUDIO_DECODER, MFT_ENUM_FLAG_SYNCMFT,
-            MFT_INPUT_STATUS_ACCEPT_DATA, MFT_INPUT_STREAM_INFO, MFT_INPUT_STREAM_WHOLE_SAMPLES,
-            MFT_MESSAGE_COMMAND_DRAIN, MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_TYPE, MFT_OUTPUT_DATA_BUFFER,
+            MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_FIXED_SIZE_SAMPLES, MF_MT_MAJOR_TYPE,
+            MF_MT_MPEG4_SAMPLE_DESCRIPTION, MF_MT_SUBTYPE, MF_MT_USER_DATA, MFAudioFormat_AAC,
+            MFAudioFormat_ADTS, MFAudioFormat_ALAC, MFAudioFormat_DTS_HD, MFAudioFormat_DTS_RAW,
+            MFAudioFormat_Dolby_AC3, MFAudioFormat_Dolby_DDPlus, MFAudioFormat_FLAC, MFAudioFormat_Float,
+            MFAudioFormat_Opus, MFAudioFormat_PCM, MFAudioFormat_Vorbis, MFCreateMediaType,
+            MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Audio, MFSampleExtension_Discontinuity,
+            MFT_CATEGORY_AUDIO_DECODER, MFT_ENUM_FLAG_SYNCMFT, MFT_INPUT_STATUS_ACCEPT_DATA,
+            MFT_INPUT_STREAM_INFO, MFT_INPUT_STREAM_WHOLE_SAMPLES, MFT_MESSAGE_COMMAND_DRAIN,
+            MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_TYPE, MFT_OUTPUT_DATA_BUFFER,
             MFT_OUTPUT_DATA_BUFFER_FORMAT_CHANGE, MFT_OUTPUT_STATUS_SAMPLE_READY, MFT_OUTPUT_STREAM_INFO,
             MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_OUTPUT_STREAM_WHOLE_SAMPLES, MFT_REGISTER_TYPE_INFO,
             MFT_SET_TYPE_TEST_ONLY, MFTRegisterLocal,
@@ -56,11 +59,21 @@ use crate::{formats, start};
 pub const AC3_BY_NUMBER: GUID = GUID::from_u128(0x00002000_0000_0010_8000_00aa00389b71);
 pub const DTS_BY_NUMBER: GUID = GUID::from_u128(0x00002001_0000_0010_8000_00aa00389b71);
 pub const TRUEHD: GUID = GUID::from_u128(0xeb27cec4_163e_4ca3_8b74_8e25f91b517e);
-/// FLAC in MP4: `fLaC`, and what all have that is told by its four letters there.
-pub const FLAC_IN_MP4: GUID = GUID::from_u128(0x664c6143_767a_494d_b478_f29d25dc9037);
+/// What goes by its four letters in MP4.
+const fn in_mp4(letters: &[u8; 4]) -> GUID {
+    GUID { data1: u32::from_be_bytes(*letters), ..GUID::from_u128(0x767a_494d_b478_f29d_25dc_9037) }
+}
+pub const FLAC_IN_MP4: GUID = in_mp4(b"fLaC");
+pub const ALAC_IN_MP4: GUID = in_mp4(b"alac");
+/// Samples that are not coded: whole numbers, and floats.
+pub const PCM_IN_MP4: GUID = in_mp4(b"ipcm");
+pub const FLOATS_IN_MP4: GUID = in_mp4(b"fpcm");
+/// These letters are for many sounds. All that Windows knows of have names of their own;
+/// this one it does not.
+pub const MP2_IN_MP4: GUID = in_mp4(b"mp4a");
 
 /// What it takes.
-const CODED: [GUID; 15] = [
+const CODED: [GUID; 20] = [
     MFAudioFormat_Dolby_AC3,
     AC3_BY_NUMBER,
     MFAudioFormat_Dolby_DDPlus,
@@ -74,8 +87,13 @@ const CODED: [GUID; 15] = [
     MFAudioFormat_Vorbis,
     MFAudioFormat_FLAC,
     FLAC_IN_MP4,
+    MFAudioFormat_ALAC,
+    ALAC_IN_MP4,
+    MP2_IN_MP4,
     MFAudioFormat_PCM,
     MFAudioFormat_Float,
+    PCM_IN_MP4,
+    FLOATS_IN_MP4,
 ];
 
 /// The name a format has in a Matroska file: `A_PCM/INT/BIG`.
@@ -193,13 +211,22 @@ fn coded(kind: &IMFMediaType) -> Option<(Format, Shape)> {
         MFAudioFormat_DTS_HD | MFAudioFormat_DTS_RAW | DTS_BY_NUMBER => Format::Dts,
         TRUEHD => Format::TrueHd,
         // Before the setup there is what `HEAACWAVEINFO` has behind its first part. That
-        // begins with a number for how the frames come: 1 is with heads.
-        MFAudioFormat_AAC => Format::Aac { setup: data.get(12..)?.to_vec(), heads: data[0] == 1 },
-        // The heads say everything.
+        // begins with a number for how the frames come: 1 is with heads, and 3 in LATM.
+        MFAudioFormat_AAC => Format::Aac { setup: data.get(12..)?.to_vec(), heads: matches!(data[0], 1 | 3) },
+        // The heads say everything. What comes in LATM is called the same where there are
+        // but a few seconds of it.
         MFAudioFormat_ADTS => Format::Aac { setup: Vec::new(), heads: true },
         MFAudioFormat_Opus => Format::Opus(data),
         MFAudioFormat_Vorbis => vorbis(&data)?,
         MFAudioFormat_FLAC | FLAC_IN_MP4 => Format::Flac { rate },
+        MFAudioFormat_ALAC | ALAC_IN_MP4 => Format::Alac(data),
+        MP2_IN_MP4 => matches!(object(&described(kind)?)?, 0x69 | 0x6b).then_some(Format::Mp2)?,
+        subtype @ (PCM_IN_MP4 | FLOATS_IN_MP4) => {
+            let described = described(kind)?;
+            let [_, _, _, _, flags, bits] = *inside(&described, b"pcmC")?.first_chunk()?;
+            let (float, big) = (subtype == FLOATS_IN_MP4, flags & 1 == 0);
+            Format::Pcm(Pcm { rate, channels, bits: bits.into(), float, big })
+        }
         subtype @ (MFAudioFormat_PCM | MFAudioFormat_Float) => {
             let bits = number(kind, &MF_MT_AUDIO_BITS_PER_SAMPLE)?;
             let big = text(kind, &NAME_IN_MATROSKA).is_some_and(|name| name.ends_with("/BIG"));
@@ -220,6 +247,7 @@ fn theirs(kind: &IMFMediaType) -> Option<IMFTransform> {
     let most = match subtype {
         MFAudioFormat_AAC | MFAudioFormat_ADTS => 6,
         MFAudioFormat_Opus | MFAudioFormat_Vorbis | MFAudioFormat_FLAC | FLAC_IN_MP4 => 2,
+        MFAudioFormat_ALAC | ALAC_IN_MP4 => 2,
         _ => return None,
     };
     if number(kind, &MF_MT_AUDIO_NUM_CHANNELS).is_some_and(|channels| channels > most) {
@@ -240,28 +268,64 @@ fn theirs(kind: &IMFMediaType) -> Option<IMFTransform> {
     })
 }
 
-/// Whether the frames of a sound have heads, as those of AAC in transport streams do.
+/// Whether the frames of a sound have heads, as those of AAC in transport streams do, or
+/// come in LATM.
 /// What the film says of such a sound may be made up, and it may become another.
 fn has_heads(kind: &IMFMediaType) -> bool {
     matches!(coded(kind), Some((Format::Aac { heads: true, .. }, _)))
 }
 
-/// Whether a packet of it lists its speakers, or has no word about them at all.
-fn has_no_number(packet: &[u8]) -> bool {
-    let first = find(packet).and_then(|at| Head::read(&packet[at..]));
-    first.is_some_and(|head| head.setting == 0)
+/// Whether Windows' decoder makes nothing of a packet of it: one that lists its speakers,
+/// that has no word about them at all, or more than six.
+fn is_beyond_theirs(packet: &[u8]) -> bool {
+    let setting = match find(packet).and_then(|at| Head::read(&packet[at..])) {
+        Some(head) => Some(head.setting),
+        None => iter::successors(latm::first(packet), |(_, behind)| latm::first(behind))
+            .find_map(|(frame, _)| kadro_aac::setting(&latm::told(frame)?.setup)),
+    };
+    setting.is_some_and(|setting| !(1..=6).contains(&setting))
 }
 
 /// What a file has for the decoder of a sound.
 fn data(kind: &IMFMediaType) -> Option<Vec<u8>> {
+    bytes(kind, &MF_MT_USER_DATA)
+}
+
+/// How an MP4 describes a sound: the box with that (`stsd`), as it is in the file.
+fn described(kind: &IMFMediaType) -> Option<Vec<u8>> {
+    bytes(kind, &MF_MT_MPEG4_SAMPLE_DESCRIPTION)
+}
+
+fn bytes(kind: &IMFMediaType, key: &GUID) -> Option<Vec<u8>> {
     // SAFETY: plain calls on an object that is there; the blob's length is its own.
     unsafe {
-        let mut data = vec![0; kind.GetBlobSize(&MF_MT_USER_DATA).unwrap_or(0) as usize];
+        let mut data = vec![0; kind.GetBlobSize(key).unwrap_or(0) as usize];
         if !data.is_empty() {
-            kind.GetBlob(&MF_MT_USER_DATA, &mut data, None).ok()?;
+            kind.GetBlob(key, &mut data, None).ok()?;
         }
         Some(data)
     }
+}
+
+/// What is in one of the boxes of a description.
+fn inside<'a>(described: &'a [u8], name: &[u8; 4]) -> Option<&'a [u8]> {
+    let at = described.windows(4).position(|letters| letters == name)?;
+    described.get(at + 4..)
+}
+
+/// The number MPEG-4 has for a sound (`objectTypeIndication`).
+fn object(described: &[u8]) -> Option<u8> {
+    // A part begins with its kind and its length, which has up to four bytes: all but the
+    // last with their highest bit.
+    let part = |data: &'_ [u8], kind: u8| {
+        let (first, rest) = data.split_first()?;
+        let long = rest.iter().take(3).take_while(|byte| **byte >= 0x80).count();
+        (*first == kind).then_some(1 + long + 1)
+    };
+    let data = inside(described, b"esds")?.get(4..)?;
+    // Behind the head of the first, a number and what else there is, which is nothing.
+    let data = data.get(part(data, 3)? + 3..)?;
+    data.get(part(data, 4)?).copied()
 }
 
 fn subtype(kind: &IMFMediaType) -> Option<GUID> {
@@ -551,7 +615,7 @@ impl IMFTransform_Impl for Transform_Impl {
     fn ProcessInput(&self, stream: u32, packet: Ref<IMFSample>, flags: u32) -> Answer<()> {
         let watched = self.state().watched.clone();
         if let (Some(kind), Some(packet)) = (watched, packet.as_ref())
-            && with_bytes(packet, has_no_number)?
+            && with_bytes(packet, is_beyond_theirs)?
         {
             log::debug!("Windows' decoder is left out from here on");
             let ours = State::ours(&kind).ok_or(MF_E_INVALIDMEDIATYPE)?;

@@ -73,38 +73,55 @@ fn every_sound_is_decoded() {
     assert_eq!(decoded, 5);
 }
 
+/// Plays a film from each of these seconds on. Every channel has to have its tone, a tenth
+/// as loud as can be, and no other.
+fn channels_have_their_tones(film: &str, rate: usize, tones: &[u32], times: [f64; 2]) {
+    let reader = open(film);
+    let stream = (0..2).find(|stream| choose(&reader, *stream).unwrap()).unwrap();
+    for time in times {
+        let there = PROPVARIANT::from((time * 1e7) as i64);
+        unsafe { reader.SetCurrentPosition(&GUID::zeroed(), &there) }.unwrap();
+        let wanted = rate * tones.len() * 2 / 3;
+        let samples = samples(&reader, stream, wanted).unwrap();
+        assert!(samples.len() >= wanted, "{film} has {} samples", samples.len());
+        for (channel, own) in tones.iter().enumerate() {
+            // The first tenth of a second may be silent.
+            let sound = samples[channel..].iter().step_by(tones.len()).skip(rate / 10).take(rate / 2);
+            let sound: Vec<_> = sound.map(|value| f64::from(*value)).collect();
+            let loud = |hz: u32| {
+                let turn = |at: usize| TAU * f64::from(hz) * at as f64 / rate as f64;
+                let part = |wave: fn(f64) -> f64| -> f64 {
+                    sound.iter().enumerate().map(|(at, value)| value * wave(turn(at))).sum()
+                };
+                2.0 * part(f64::sin).hypot(part(f64::cos)) / sound.len() as f64
+            };
+            for tone in tones {
+                let (loud, wanted) = (loud(*tone), if tone == own { 0.1 } else { 0.0 });
+                assert!((loud - wanted).abs() < 0.01, "{film} from {time}, {channel}, {tone} Hz: {loud}");
+            }
+        }
+    }
+}
+
 /// AAC may list its speakers where other AAC has a number for them. Nothing comes of it
 /// by Windows' own decoder.
 #[test]
 fn speakers_from_a_list_have_their_tones() {
-    const RATE: usize = 48_000;
-    let sides: &[u32] = &[400, 500, 600, 60, 1000, 1100];
-    let films =
-        [("sides.mkv", sides), ("sides.ts", sides), ("latm.ts", sides), ("languages.ts", &[400, 500][..])];
-    for (name, tones) in films {
-        let reader = open(&format!("kadro-aac/tests/films/{name}"));
-        let stream = (0..2).find(|stream| choose(&reader, *stream).unwrap()).unwrap();
-        // From the beginning, and from where the list is far away.
-        for time in [0i64, 30_000_000] {
-            unsafe { reader.SetCurrentPosition(&GUID::zeroed(), &PROPVARIANT::from(time)) }.unwrap();
-            let samples = samples(&reader, stream, RATE * tones.len()).unwrap();
-            assert!(samples.len() >= RATE * tones.len(), "{name} has {} samples", samples.len());
-            for (channel, own) in tones.iter().enumerate() {
-                // The first tenth of a second may be silent.
-                let sound = samples[channel..].iter().step_by(tones.len()).skip(RATE / 10).take(RATE / 2);
-                let sound: Vec<_> = sound.map(|value| f64::from(*value)).collect();
-                let loud = |hz: u32| {
-                    let turn = |at: usize| TAU * f64::from(hz) * at as f64 / RATE as f64;
-                    let part = |wave: fn(f64) -> f64| -> f64 {
-                        sound.iter().enumerate().map(|(at, value)| value * wave(turn(at))).sum()
-                    };
-                    2.0 * part(f64::sin).hypot(part(f64::cos)) / sound.len() as f64
-                };
-                for tone in tones {
-                    let (loud, wanted) = (loud(*tone), if tone == own { 0.1 } else { 0.0 });
-                    assert!((loud - wanted).abs() < 0.01, "{name} from {time}, {channel}, {tone} Hz: {loud}");
-                }
-            }
-        }
+    let sides = &[400, 500, 600, 60, 1000, 1100];
+    // From the beginning, and from where the list is far away.
+    let times = [0.0, 3.0];
+    for name in ["sides.mkv", "sides.ts", "latm.ts", "longer.ts"] {
+        channels_have_their_tones(&format!("kadro-aac/tests/films/{name}"), 48_000, sides, times);
     }
+    channels_have_their_tones("kadro-aac/tests/films/languages.ts", 48_000, &[400, 500], times);
+}
+
+/// Windows has the speakers of ALAC in the wrong places, and no decoder for these others
+/// where an MP4 has them.
+#[test]
+fn what_windows_does_not_know_has_its_tones() {
+    let six = &[400, 500, 600, 60, 700, 800];
+    channels_have_their_tones("kadro-mf/tests/films/alac.mkv", 8000, six, [0.0, 1.0]);
+    channels_have_their_tones("kadro-mf/tests/films/mp2.mp4", 48_000, &[400, 500], [0.0, 1.0]);
+    channels_have_their_tones("kadro-mf/tests/films/ipcm.mp4", 8000, &[400, 500], [0.0, 1.0]);
 }

@@ -10,6 +10,7 @@ use std::{
     time::Instant,
 };
 
+use kadro_aac::latm;
 use kadro_sound::{Counter, Decoder, Format, Pcm, SECOND, Sound};
 
 /// The bits of the speakers, their names in the files, and their tones.
@@ -91,6 +92,7 @@ fn film(name: &'static str, speakers: &str, rate: u32, samples: i64) -> Film {
             let setup = vec![0x11, if heads { 0x80 } else { 0xb8 }];
             (Format::Aac { setup, heads }, adts(&bytes, heads))
         }
+        "latm" => (Format::Aac { setup: Vec::new(), heads: true }, loas(&bytes)),
         "flac" => {
             let first = bytes.windows(2).position(|mark| mark == [0xff, 0xf8]).unwrap();
             (Format::Flac { rate }, alike(&bytes[first..], &[0xff, 0xf8]))
@@ -177,6 +179,16 @@ fn pcm(name: &'static str, speakers: &str, pcm: Pcm) -> Film {
 fn adts(bytes: &[u8], heads: bool) -> Vec<Vec<u8>> {
     let packets = kadro_aac::packets(bytes);
     packets.map(|(head, packet)| packet[if heads { 0 } else { head.own }..].to_vec()).collect()
+}
+
+/// The same in LATM, as television has it.
+fn loas(mut bytes: &[u8]) -> Vec<Vec<u8>> {
+    let mut packets = Vec::new();
+    while let Some((packet, behind)) = latm::first(bytes) {
+        packets.push(packet.to_vec());
+        bytes = behind;
+    }
+    packets
 }
 
 /// Frames that all begin with a mark, and are about as long as each other.
@@ -289,6 +301,7 @@ fn films() -> Vec<Film> {
         film("7.1.aac", "FL+FR+FC+LFE+BL+BR+SL+SR", 48_000, 1024),
         film("sides.aac", surround, 48_000, 1024),
         film("wide.aac", "FL+FR+FC+LFE+BL+BR+SL+SR", 48_000, 1024),
+        film("sides.latm", surround, 48_000, 1024),
         film("5.1.ogg", "FL+FR+FC+LFE+BL+BR", 48_000, 0),
         film("7.1.ogg", "FL+FR+FC+LFE+BL+BR+SL+SR", 48_000, 0),
         film("5.1.flac", "FL+FR+FC+LFE+BL+BR", 48_000, 512),

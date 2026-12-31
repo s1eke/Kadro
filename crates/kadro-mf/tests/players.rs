@@ -127,7 +127,13 @@ fn films_that_list_their_speakers_play() {
     watch().unwrap();
     decode_sounds().unwrap();
     // Only Matroska says beforehand how many channels there are.
-    let films = [("sides.mkv", Some(6)), ("sides.ts", None), ("latm.ts", None), ("languages.ts", None)];
+    let films = [
+        ("sides.mkv", Some(6)),
+        ("sides.ts", None),
+        ("latm.ts", None),
+        ("longer.ts", None),
+        ("languages.ts", None),
+    ];
     for (name, channels) in films {
         let src = address(&format!("kadro-aac/tests/films/{name}"));
         let (player, heard) = player();

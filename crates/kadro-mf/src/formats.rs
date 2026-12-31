@@ -13,7 +13,9 @@ use windows::{
 };
 
 use crate::{
-    sound::{AC3_BY_NUMBER, DTS_BY_NUMBER, FLAC_IN_MP4, TRUEHD},
+    sound::{
+        AC3_BY_NUMBER, ALAC_IN_MP4, DTS_BY_NUMBER, FLAC_IN_MP4, FLOATS_IN_MP4, MP2_IN_MP4, PCM_IN_MP4, TRUEHD,
+    },
     start,
 };
 
@@ -71,11 +73,15 @@ const SOUNDS: &[(&str, GUID)] = &[
     ("FLAC", MFAudioFormat_FLAC),
     ("FLAC", FLAC_IN_MP4),
     ("ALAC", MFAudioFormat_ALAC),
+    ("ALAC", ALAC_IN_MP4),
     ("MP3", MFAudioFormat_MP3),
     ("MP2", MFAudioFormat_MPEG),
+    ("MP2", MP2_IN_MP4),
     ("PCM", MFAudioFormat_PCM),
     ("PCM", MFAudioFormat_Float),
     ("PCM", MFAudioFormat_LPCM),
+    ("PCM", PCM_IN_MP4),
+    ("PCM", FLOATS_IN_MP4),
     ("WMA", MFAudioFormat_WMAudioV8),
     ("WMA", MFAudioFormat_WMAudioV9),
     ("WMA", MFAudioFormat_WMAudio_Lossless),

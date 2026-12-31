@@ -1,6 +1,6 @@
 #!/bin/sh
-# Makes the films the tests play, with FFmpeg: two seconds with five sounds, and one as
-# most films are.
+# Makes the films the tests play, with FFmpeg: two seconds with five sounds, one as most
+# films are, and some with a single sound that Windows does not know, or not well.
 set -eu
 cd "$(dirname "$0")"
 
@@ -19,3 +19,15 @@ ffmpeg -v error -y -f lavfi -i testsrc2=s=96x54:r=10:d=2 -f lavfi -i "$six" -f l
 ffmpeg -v error -y -f lavfi -i testsrc2=s=96x54:r=10:d=1 -f lavfi -i "$two" -t 1 \
 	-c:v libx264 -crf 40 -pix_fmt yuv420p -c:a aac -b:a 32k \
 	-fflags +bitexact -flags:v +bitexact -flags:a +bitexact usual.mp4
+
+single() { # file, sound, FFmpeg's options
+	file=$1
+	sound=$2
+	shift 2
+	ffmpeg -v error -y -f lavfi -i testsrc2=s=96x54:r=10:d=2 -f lavfi -i "$sound" \
+		-c:v libx264 -crf 40 -pix_fmt yuv420p "$@" \
+		-fflags +bitexact -flags:v +bitexact -flags:a +bitexact "$file"
+}
+single alac.mkv "$(echo "$six" | sed 's/|0|/|0.1*sin(120*PI*t)|/')" -c:a alac -ar 8000
+single mp2.mp4 "$two" -c:a mp2 -ar 48000 -b:a 64k
+single ipcm.mp4 "$two" -c:a pcm_s24le

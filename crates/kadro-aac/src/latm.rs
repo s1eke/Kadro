@@ -39,6 +39,29 @@ pub fn len(data: &[u8]) -> Option<usize> {
     }
 }
 
+/// The first frame that is whole here, and what is behind it: another, or nothing.
+pub fn first(data: &[u8]) -> Option<(&[u8], &[u8])> {
+    (0..data.len()).find_map(|from| {
+        let data = &data[from..];
+        let (frame, behind) = data.split_at_checked(len(data)?)?;
+        (behind.is_empty() || is_mark(behind)).then_some((frame, behind))
+    })
+}
+
+/// Whether a frame may begin here whose other bytes are still to come.
+pub fn may_begin(data: &[u8]) -> bool {
+    is_mark(data) && len(data).is_none_or(|len| len > data.len())
+}
+
+/// Whether this is a mark, as far as it is there.
+fn is_mark(data: &[u8]) -> bool {
+    match data {
+        [0x56] => true,
+        [0x56, high, ..] => high >> 5 == 7,
+        _ => false,
+    }
+}
+
 /// What a frame says. Nothing if it leaves that to one before it, or nobody can read it.
 pub fn told(frame: &[u8]) -> Option<Told> {
     let mut reader = Reader::new(frame.get(MARK..)?);
@@ -224,6 +247,26 @@ mod tests {
     }
 
     #[test]
+    fn finds_frames_among_others() {
+        let one = frame(Some(&Made::usual(STEREO)), &[b"one"]);
+        let two = frame(None, &[b"another"]);
+        // The end of a frame, and what looks like a mark and is none.
+        let stream = [&b"end\x56\xe0\x01nd"[..], &one, &two].concat();
+        let (found, rest) = first(&stream).unwrap();
+        assert_eq!((found, rest), (&one[..], &two[..]));
+        assert_eq!(first(rest), Some((&two[..], &[][..])));
+        assert_eq!(first(&[]), None);
+        // The next one may be cut off anywhere.
+        for cut in 1..two.len() {
+            let stream = [&one, &two[..cut]].concat();
+            let (found, rest) = first(&stream).unwrap();
+            assert_eq!((found, rest), (&one[..], &two[..cut]));
+            assert!(first(rest).is_none() && may_begin(rest), "{cut} bytes");
+        }
+        assert!(!may_begin(&two) && !may_begin(b"\x56\xc0") && !may_begin(b"") && !may_begin(b"end"));
+    }
+
+    #[test]
     fn knows_what_the_packets_are() {
         let what = |made: &Made| {
             let told = told(&frame(Some(made), &[b"sound"])).unwrap();
@@ -302,7 +345,7 @@ mod tests {
                 data[..len].copy_from_slice(&whole[..len]);
                 data[3 + round % 7] ^= (noise >> 8) as u8;
             }
-            let _ = (told(&data[..round % 80]), packets(&data, 4));
+            let _ = (told(&data[..round % 80]), packets(&data, 4), first(&data), may_begin(&data));
         }
     }
 }

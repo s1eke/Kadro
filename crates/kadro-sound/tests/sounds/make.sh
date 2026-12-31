@@ -49,6 +49,8 @@ make 7.1.aac 0.2 48000 FL+FR+FC+LFE+BL+BR+SL+SR -c:a aac -b:a 640k -aac_coder fa
 # FFmpeg lists these speakers in the first packet: 5.1 has a number only with speakers in
 # the back. Of the other eight the list says that the last pair is behind the one before.
 make sides.aac 0.2 48000 FL+FR+FC+LFE+SL+SR -c:a aac -b:a 480k -aac_coder fast
+# In LATM as well, where every fifth packet has the list.
+make sides.latm 0.2 48000 FL+FR+FC+LFE+SL+SR -c:a aac -b:a 480k -aac_coder fast -smc-interval 5
 (
 	tones=FL+FR+FC+LFE+SL+SR+BL+BR
 	make wide.aac 0.2 48000 '7.1(wide)' -c:a aac -b:a 640k -aac_coder fast

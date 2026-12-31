@@ -3,7 +3,7 @@
 mod core;
 mod filter;
 
-use kadro_aac::{Head, Speakers, find, packets};
+use kadro_aac::{Head, Speakers, find, latm, packets};
 use oxideav_core::{ChannelPosition, CodecId, CodecParameters, Decoder};
 
 use self::core::{Core, Failed, Frame};
@@ -21,6 +21,8 @@ pub struct Aac {
     speakers: Speakers,
     /// The kind of AAC the last head told of, its rate and its speakers.
     told: Option<[u8; 3]>,
+    /// The same where they have none, but come in LATM.
+    latm: Option<latm::Told>,
     /// The first bytes of a frame whose others are still to come, and when it is heard.
     begun: (Vec<u8>, Option<i64>),
 }
@@ -56,6 +58,7 @@ impl Aac {
             heads,
             speakers: Speakers::default(),
             told: None,
+            latm: None,
             begun: Default::default(),
         })
     }
@@ -75,13 +78,16 @@ impl Aac {
         made.retain(|piece| piece.speakers.count_ones() >= said.min(had));
         if let Some(Piece { rate, speakers, samples, .. }) = made.last() {
             self.last = Some((*rate, *speakers, samples.len() / speakers.count_ones().max(1) as usize));
-        } else if let Some((rate, speakers, count)) = self.last
-            && !frame.is_empty()
-        {
-            let samples = vec![0.0; count * speakers.count_ones() as usize];
-            made.push(Piece { time, rate, speakers, samples });
+        } else if !frame.is_empty() {
+            made.extend(self.silence(time));
         }
         pieces.append(&mut made);
+    }
+
+    /// As long as the last frame was.
+    fn silence(&self, time: Option<i64>) -> Option<Piece> {
+        let (rate, speakers, count) = self.last?;
+        Some(Piece { time, rate, speakers, samples: vec![0.0; count * speakers.count_ones() as usize] })
     }
 
     fn pieces(&mut self, frame: &[u8], head: Option<&Head>, time: Option<i64>) -> Vec<Piece> {
@@ -130,19 +136,14 @@ impl Aac {
     }
 }
 
-impl Coded for Aac {
-    fn decode(&mut self, packet: &[u8], time: Option<i64>, pieces: &mut Vec<Piece>) {
-        if !self.heads {
-            // Some files have them all the same.
-            let head = Head::read(packet).filter(|head| head.len == packet.len());
-            return self.frame(packet, head.as_ref(), 0, time, pieces);
-        }
-        let (mut data, due) = std::mem::take(&mut self.begun);
-        let late = !data.is_empty();
-        data.extend(packet);
-        // The time is that of the first frame that begins here.
-        let mut times = late.then_some(due).into_iter().chain([time]);
-        let mut rest = &data[..];
+impl Aac {
+    /// Decodes the frames that begin with a head, and leaves the rest.
+    fn with_heads<'a>(
+        &mut self,
+        mut rest: &'a [u8],
+        times: &mut dyn Iterator<Item = Option<i64>>,
+        pieces: &mut Vec<Piece>,
+    ) -> &'a [u8] {
         while let Some(from) = find(rest) {
             rest = &rest[from..];
             let Some((head, frame)) = packets(rest).next() else {
@@ -155,7 +156,61 @@ impl Coded for Aac {
             self.frame(frame, Head::read(frame).as_ref(), channels, time, pieces);
             rest = &rest[head.len..];
         }
-        if Head::may_begin(rest) {
+        rest
+    }
+
+    /// The same with frames of LATM. Before one has said what they are, there is nothing
+    /// to be made of them.
+    fn in_latm<'a>(
+        &mut self,
+        mut rest: &'a [u8],
+        times: &mut dyn Iterator<Item = Option<i64>>,
+        pieces: &mut Vec<Piece>,
+    ) -> &'a [u8] {
+        while let Some((frame, behind)) = latm::first(rest) {
+            rest = behind;
+            let mut time = times.next().flatten();
+            let usual = self.latm.as_ref().map_or(0, |told| told.packets);
+            let Some((told, packets)) = latm::packets(frame, usual) else {
+                pieces.extend(self.silence(time));
+                continue;
+            };
+            if let Some(told) = told
+                && self.latm.as_ref() != Some(&told)
+            {
+                self.setup = known(told.setup.clone());
+                self.way = Way::new(Core::by_setup(&self.setup), &self.setup);
+                self.latm = Some(told);
+            }
+            let channels = self.latm.as_ref().map_or(0, |told| told.channels);
+            for packet in &packets {
+                self.frame(packet, None, channels, time.take(), pieces);
+            }
+        }
+        rest
+    }
+}
+
+impl Coded for Aac {
+    fn decode(&mut self, packet: &[u8], time: Option<i64>, pieces: &mut Vec<Piece>) {
+        if !self.heads {
+            // Some files have them all the same.
+            let head = Head::read(packet).filter(|head| head.len == packet.len());
+            return self.frame(packet, head.as_ref(), 0, time, pieces);
+        }
+        let (mut data, due) = std::mem::take(&mut self.begun);
+        let late = !data.is_empty();
+        data.extend(packet);
+        // The time is that of the first frame that begins here.
+        let mut times = late.then_some(due).into_iter().chain([time]);
+        // It is the one or the other from beginning to end.
+        let in_latm = self.latm.is_some() || self.told.is_none() && find(&data).is_none();
+        let rest = if in_latm {
+            self.in_latm(&data, &mut times, pieces)
+        } else {
+            self.with_heads(&data, &mut times, pieces)
+        };
+        if Head::may_begin(rest) || in_latm && latm::may_begin(rest) {
             self.begun = (rest.to_vec(), times.next().flatten());
         }
     }
