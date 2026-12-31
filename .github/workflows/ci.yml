@@ -57,6 +57,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: linux
+          if-no-files-found: error
           path: |
             app/.nsh/out/kadro_*.deb
             app/.nsh/out/kadro-*.tar.gz
@@ -91,6 +92,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: android
+          if-no-files-found: error
           path: app/.nsh/out/*.apk
 
   apple:
@@ -117,6 +119,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: apple
+          if-no-files-found: error
           path: app/.nsh/out/*.zip
 
   windows:
@@ -133,10 +136,14 @@ jobs:
         with:
           version: ${{ env.NSH }}
       - run: cargo test --workspace
+      # Inno Setup, which the image has, makes the installer.
       - name: Package
         run: nsh package App.tsx --target windows
         working-directory: app
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: app/.nsh/out/*.zip
+          if-no-files-found: error
+          path: |
+            app/.nsh/out/*.zip
+            app/.nsh/out/*-setup.exe
