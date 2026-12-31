@@ -22,6 +22,24 @@ export function fitted(size: Size, room: Size, filling = false): Box {
   };
 }
 
+/** A box that leaves room for this picture alone, by its padding, and holds all ways a picture from the page can take. */
+export function around(picture: Box, room: Size) {
+  const [left, top] = [Math.min(-room.width, picture.left), Math.min(-room.height, picture.top)];
+  const [right, bottom] = [picture.left + picture.width, picture.top + picture.height];
+  const width = Math.max(2 * room.width, right) - left;
+  const height = Math.max(2 * room.height, bottom) - top;
+  return {
+    left,
+    top,
+    width,
+    height,
+    paddingLeft: picture.left - left,
+    paddingTop: picture.top - top,
+    paddingRight: left + width - right,
+    paddingBottom: top + height - bottom,
+  };
+}
+
 /** What of a picture there is to see. */
 export function seen(picture: Box, room: Size): Box {
   const [left, top] = [Math.max(0, picture.left), Math.max(0, picture.top)];

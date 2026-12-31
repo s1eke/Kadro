@@ -1,0 +1,80 @@
+// A film's picture flies in from the list it was pressed in. To have it on top meanwhile, NSH takes views out and puts
+// them in again. On Android a film in one of them loses its surface so, and often shows nothing from then on.
+import { type App, expect, open, test } from "nsh/test";
+import { around, fitted } from "../src/player/picture";
+
+/** Milliseconds: how long the picture flies. */
+const FLIGHT = 300;
+
+/** On a phone, with a film in a playlist that has just been pressed there. */
+async function pressed() {
+  const app = await open("../App.tsx", { platform: "android", width: 412, height: 915, locale: "en-US", clock: {} });
+  await app.waitFor("id:library");
+  await app.press("role:tab[Playlists]");
+  await app.press("role:button[New playlist…] >> nth=0");
+  await app.type("label:Name", "Evenings");
+  await app.submit("label:Name");
+  await app.waitFor("id:playlist");
+  await app.press("Add address…");
+  await app.type("label:Address", "http://127.0.0.1:18393/Long.mp4");
+  await app.submit("label:Address");
+  await app.waitFor("label:Address", { state: "gone" });
+  await app.clock!.runFor(1000);
+  await app.press("Long");
+  return app;
+}
+
+type Views = ReturnType<App["layoutTree"]>;
+
+/** Which one the film is among the views beside it, as the system has them, and so on for all that it is in. */
+function places(views: Views): number[] | null {
+  for (const [place, view] of views.entries()) {
+    const within = view.testID === "video" ? [] : places(view.children);
+    if (within) return [place, ...within];
+  }
+  return null;
+}
+
+test("a film that flies in stays where it is among the views", async () => {
+  const app = await pressed();
+  const first = places(app.layoutTree());
+  expect(first).not.toBeNull();
+  for (let time = 0; time < FLIGHT + 200; time += 20) {
+    await app.clock!.runFor(20);
+    expect(places(app.layoutTree())).toEqual(first);
+  }
+});
+
+test("a film is not put in anew when its size changes on the way", async () => {
+  const work = async (time: number) => {
+    const app = await pressed();
+    await app.clock!.runFor(time);
+    const before = app.workCounts();
+    await app.setViewport(400, 900);
+    return app.workCounts().mountItems - before.mountItems;
+  };
+  expect(await work(FLIGHT / 3)).toBe(await work(FLIGHT + 50));
+});
+
+test("what a film is in holds its way from a card that the window cuts off", () => {
+  const room = { width: 412, height: 915 };
+  for (const filling of [false, true]) {
+    const box = around(fitted({ width: 16, height: 9 }, room, filling), room);
+    // No card is larger than the window, and something of it was there to press.
+    expect(box.left).toBeLessThanOrEqual(-room.width);
+    expect(box.top).toBeLessThanOrEqual(-room.height);
+    expect(box.left + box.width).toBeGreaterThanOrEqual(2 * room.width);
+    expect(box.top + box.height).toBeGreaterThanOrEqual(2 * room.height);
+  }
+});
+
+test("the picture is as large as the window lets it be, or fills it", async () => {
+  const app = await open("../App.tsx", { platform: "linux", width: 1000, height: 800, locale: "en-US" });
+  await app.waitFor("id:library");
+  await app.dropFiles("id:library", [new URL("./films/Lighthouse/Lighthouse%20E01.mkv", import.meta.url).href]);
+  await app.waitFor("id:video");
+  expect(app.layout("id:video")).toMatchObject({ x: 0, y: 119, width: 1000, height: 563 });
+  await app.rightClick("id:surface");
+  await app.press("Fill the screen");
+  expect(app.layout("id:video")).toMatchObject({ x: -211, y: 0, width: 1422, height: 800 });
+});

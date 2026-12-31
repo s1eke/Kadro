@@ -43,7 +43,7 @@ import { clearOf, CueLayer, isLow, standing } from "./Cues";
 import { createCommands, inPlayer } from "./commands";
 import { FilmFacts } from "./FilmFacts";
 import { KEYS } from "./keys";
-import { fitted } from "./picture";
+import { around, fitted } from "./picture";
 import { QueueStrip } from "./QueuePanel";
 import { at, following, jump, playerShown, queue } from "./queue";
 import { createSession, playerIsOurs, type Session } from "./session";
@@ -163,7 +163,7 @@ export function PlayerPage() {
         <ContextMenu entries={commands.menu} disabled={touch} fill>
           <Surface {...parts} />
         </ContextMenu>
-        <View class="pointer-events-none absolute" style={picture()}>
+        <View class="pointer-events-none absolute" style={around(picture(), windowSize())}>
           <Picture session={session} />
         </View>
         <CueLayer
@@ -236,7 +236,12 @@ const lines = (...texts: string[]) => texts.filter(Boolean).join("\n");
 const unseen = (session: Session) =>
   session.failure() || session.countdown() !== null ? null : (session.lacking()?.picture ?? null);
 
-/** The picture, and until there is one what is known of it. */
+/**
+ * The picture, and until there is one what is known of it. While it flies in from a list, NSH has it over what stands
+ * beside it, and what it flies out of too, then puts them back, or before that if they get another style. On Android a
+ * film that is moved so loses its surface, and often shows nothing after. So nothing stands beside it, what it is in is
+ * large enough for the way, and its own style stays as it is.
+ */
 function Picture(props: { session: Session }) {
   const { session } = props;
   const still = () => {
@@ -246,7 +251,7 @@ function Picture(props: { session: Session }) {
   /** The film's own picture is there. */
   const seen = () => session.rolling() && session.pictured() && !session.lacking()?.picture;
   return (
-    <View sharedElement={session.item() ? keyOf(session.item()!.place) : undefined} class="absolute inset-0 bg-black">
+    <View sharedElement={session.item() ? keyOf(session.item()!.place) : undefined} class="flex-1 bg-black">
       <Each of={session.opened() ? [session.opened()!] : []} key={(opened) => opened.src}>
         {(opened) => (
           <Video
