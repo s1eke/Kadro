@@ -219,6 +219,7 @@ tools/test.sh --desktop               # 在本机真实的窗口和播放器里�
 - **加一种语言**：在 `app/locales/` 里照 `en.yml` 写一份，设置里的语言列表会自己多出一项。`nsh check` 会指出漏掉的句子。
 - **试坏网络**：`cargo run -p kadro-origin -- --total 1M --delay 200 ~/Videos` 起一个慢服务器，`--help` 里有断线、限制连接数、要求登录等选项。
 - **换了依赖**：运行 `app/tools/notices.py`，更新随应用附带的许可清单。
+- **提交**：提交说明的格式和提交前要跑的检查见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 还没有做的
 
