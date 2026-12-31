@@ -106,7 +106,7 @@ function Beginning() {
 
 const begin = () =>
   mount(() => (
-    <Window id="main" restoreBounds titleBar={titleBar()}>
+    <Window id="main" defaultPosition="center" restoreBounds titleBar={titleBar()}>
       {App}
     </Window>
   ));

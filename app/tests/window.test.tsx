@@ -55,8 +55,10 @@ test("Kadro that ended while a film filled the screen opens as it was before tha
   }
 });
 
-test("when nothing is known of the time before, it opens as it does the first time", async () => {
-  const app = await starts("windows", { [kept]: JSON.stringify({ mode: "fullScreen", bounds }) });
-  expect(placed(app).mode).toBe("normal");
-  expect(placed(app).bounds.size).toEqual({ width: 1180, height: 760 });
+test("the first time, and when nothing is known of the last, it opens in the middle of the screen", async () => {
+  const middle = { mode: "normal", bounds: { origin: { x: 370, y: 160 }, size: { width: 1180, height: 760 } } };
+  for (const platform of ["windows", "macos"] as const) {
+    expect(placed(await starts(platform, {}))).toEqual(middle);
+    expect(placed(await starts(platform, { [kept]: JSON.stringify({ mode: "fullScreen", bounds }) }))).toEqual(middle);
+  }
 });
