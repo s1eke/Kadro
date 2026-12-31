@@ -127,14 +127,39 @@ test("the next film has the subtitles that were chosen just before, whatever bec
   }
 });
 
-test("subtitle files that are dropped on a film are for that film, whether they can be shown or not", async () => {
+const here = (name: string) => new URL(`./${encodeURI(name)}`, import.meta.url).href;
+
+/** Kadro with a film that has no subtitles. It is paused, so it keeps its controls. */
+async function watches() {
   const app = await open("../App.tsx", { platform: "linux", width: 1180, height: 760, locale: "en-US", clock: {} });
-  const here = (name: string) => new URL(`./${encodeURI(name)}`, import.meta.url).href;
   await app.waitFor("id:library");
   await app.dropFiles("id:library", [here("films/Harbour (2019).mp4")]);
   await app.waitFor("id:player");
-  // Paused, it keeps its controls.
   await app.keyboard.press("space");
+  return app;
+}
+
+test("the key says that subtitles are on when they are, and else why they are not", async () => {
+  const app = await watches();
+  /** What stands over the picture, and what is said below it, when the key is pressed. */
+  async function presses() {
+    await app.keyboard.press("alt+h");
+    const notes = ["Subtitles on", "Subtitles off"].filter((note) => app.viewStyle(`text:${note}`)?.effectiveOpacity);
+    const said = [...notes, ...app.texts("role:alert")];
+    // All of it goes by itself.
+    await app.clock!.runFor(10_000);
+    return said;
+  }
+  await app.dropFiles("id:surface", [here("wrong/Empty.srt")]);
+  await app.clock!.runFor(10_000);
+  expect(await presses()).toEqual(["There is no text in this file."]);
+  await app.dropFiles("id:surface", [here("lines.srt")]);
+  expect(await presses()).toEqual(["Subtitles off"]);
+  expect(await presses()).toEqual(["Subtitles on"]);
+});
+
+test("subtitle files that are dropped on a film are for that film, whether they can be shown or not", async () => {
+  const app = await watches();
   /** What is said when these are dropped, and then the list of the subtitles, with a star at those that are on. */
   async function drops(...names: string[]) {
     await app.dropFiles("id:surface", names.map(here));

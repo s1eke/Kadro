@@ -244,19 +244,18 @@ export function createSubtitles(session: Session) {
     return choose(given[0]!.id);
   }
 
-  /** Off, or on again with the ones that were there. */
-  function toggle(): boolean {
+  /** Off, or on again with the ones that were there: then it gives what `choose` tells of them. */
+  function toggle(): Promise<string | null> | null {
     const now = track();
     // What is on its way would be there in a moment.
     if (now || [...pending].some((number) => number > newest)) {
       last = now?.id || session.subtitle() || last;
       void choose("");
-      return false;
+      return null;
     }
     const able = files().filter((file) => file.readable);
     const back = last ?? (able.find((file) => file.matching) ?? able[0])?.id;
-    if (back) void choose(back);
-    return !!back;
+    return back ? choose(back) : null;
   }
 
   /** `简体中文`, `日语 · Director's cut`, or the whole name of a file that says nothing more than the video's. */

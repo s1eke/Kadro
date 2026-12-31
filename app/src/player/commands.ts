@@ -113,20 +113,26 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
     subtitles: () => {
       const on = subtitles.toggle();
       tell(t(on ? "player.subtitlesOn" : "player.subtitlesOff"), on ? "captions" : "captions-off");
+      if (on) void sayWrong(on);
     },
     subtitlesEarlier: later(-0.5),
     subtitlesLater: later(0.5),
     subtitlesInTime: later(0),
   };
 
-  /** Shows the first of these files, and has the others in the list. Says what is wrong with it: the panel, which tells
-   * that too, is not open when they come from the menu or are dropped on the film. */
-  async function takeSubtitles(files: readonly SubtitleFile[]) {
-    const wrong = await subtitles.take(files);
+  /** Says what is wrong with subtitles that were chosen, if anything is. The panel tells that too, but is not open when
+   * a key or the menu chose them, or when they were dropped on the film. */
+  async function sayWrong(chosen: Promise<string | null>) {
+    const wrong = await chosen;
     if (!wrong) return;
     subtitles.failure.set(null);
+    // It may still say that they are on.
+    stage.note.set(null);
     say(wrongWith(wrong), { bad: true });
   }
+
+  /** Shows the first of these files, and has the others in the list. */
+  const takeSubtitles = (files: readonly SubtitleFile[]) => sayWrong(subtitles.take(files));
 
   async function chooseSound(number: number) {
     if (!(await sounds.choose(number))) return;
