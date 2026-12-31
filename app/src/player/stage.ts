@@ -4,7 +4,7 @@ import { cleanup, computed, effect, linkedSignal, platform, screenReaderEnabled,
 import { currentWindow, windowState } from "nsh/desktop";
 import { touch } from "../nav";
 import type { IconName } from "../ui/icon";
-import { onButtons, titleBar } from "../ui/window";
+import { modeBefore, onButtons, titleBar } from "../ui/window";
 import type { Session } from "./session";
 
 export type PanelName = "speed" | "subtitles" | "queue" | "more";
@@ -99,11 +99,8 @@ export function createStage(session: Session, isOnButtons: () => boolean | Promi
 
   const win = touch ? null : currentWindow();
   const full = () => windowState()?.mode === "fullScreen";
-  let before: "normal" | "maximized" = "normal";
   function setFull(on: boolean) {
-    if (!win || on === full()) return;
-    if (on) before = windowState()?.mode === "maximized" ? "maximized" : "normal";
-    win.setMode(on ? "fullScreen" : before);
+    if (win && on !== full()) win.setMode(on ? "fullScreen" : modeBefore());
   }
 
   // GTK leaves that to the desktop.

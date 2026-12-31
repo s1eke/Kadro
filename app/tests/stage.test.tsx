@@ -1,4 +1,4 @@
-// When the player's controls show.
+// When the player's controls show, and what the window is after it filled the screen.
 import { type App, expect, open, test } from "nsh/test";
 
 const start = () => open("./parts/stage.tsx", { platform: "windows", width: 1180, height: 760, clock: {} });
@@ -49,4 +49,27 @@ test("a pointer that is back already did not leave", async () => {
   await pointAt(app, "id:beside");
   await app.clock!.runFor(1000);
   expect(shown(app)).toBe("the picture alone");
+});
+
+test("the window is as it was before it filled the screen, whoever took it there", async () => {
+  const bounds = { origin: { x: 300, y: 200 }, size: { width: 900, height: 600 } };
+  for (const mode of ["normal", "maximized"] as const) {
+    for (const way of [
+      ["A film", "Enter", "Enter"],
+      ["A film", "Enter", "Escape"],
+      ["A film", "F11", "Enter"],
+      ["A film", "F11", "Escape"],
+      ["F11", "A film", "Enter"],
+      ["F11", "A film", "Escape"],
+    ]) {
+      const storage = { "nsh.window:main": JSON.stringify({ mode, bounds }) };
+      const app = await open("./parts/full.tsx", { platform: "windows", storage });
+      const modes = [];
+      for (const label of way) {
+        await app.press(`label:${label}`);
+        modes.push(app.window("main").state()!.mode);
+      }
+      expect([...way, ...modes]).toEqual([...way, way[0] === "F11" ? "fullScreen" : mode, "fullScreen", mode]);
+    }
+  }
 });

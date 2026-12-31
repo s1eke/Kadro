@@ -1,7 +1,7 @@
 // The window, whose title bar the app draws itself.
 import { System } from "kadro-native";
-import { cleanup, computed, effect, platform, Storage } from "nsh";
-import { currentWindow, titleBar as area, type TitleBarOptions, Window } from "nsh/desktop";
+import { cleanup, effect, platform, Storage } from "nsh";
+import { currentWindow, titleBar as area, type TitleBarOptions, Window, type WindowPlacement } from "nsh/desktop";
 
 /** The title bar, with the window's own buttons in it or without them. `nsh.json` has the same for the first moment. */
 export const titleBar = (buttons = true): TitleBarOptions => ({
@@ -54,23 +54,27 @@ const BEFORE = "window.before";
 export async function leaveFullScreen() {
   const kept = await Storage.getItem(KEPT);
   if (!kept || JSON.parse(kept).mode !== "fullScreen") return;
-  const before = await Storage.getItem(BEFORE);
-  await (before ? Storage.setItem(KEPT, before) : Storage.removeItem(KEPT));
+  const last = await Storage.getItem(BEFORE);
+  await (last ? Storage.setItem(KEPT, last) : Storage.removeItem(KEPT));
 }
 
-/** Keeps how the window is while it does not fill the screen, for `leaveFullScreen`. */
+/** How the window was when it last did not fill the screen. */
+let before: WindowPlacement | null = null;
+
+/** Keeps that, for the next time that Kadro starts as well. */
 export function keepPlace() {
   if (!platform.desktop) return;
   const win = currentWindow();
-  const place = computed(() => {
-    const now = win.state()?.placement;
-    return now && now.mode !== "fullScreen" ? JSON.stringify(now) : null;
-  });
   effect(() => {
-    const now = place();
-    if (now) void Storage.setItem(BEFORE, now).catch(() => {});
+    const now = win.state()?.placement;
+    if (!now || now.mode === "fullScreen") return;
+    before = now;
+    void Storage.setItem(BEFORE, JSON.stringify(now)).catch(() => {});
   });
 }
+
+/** What the window goes back to when it fills the screen no longer. The player does not know: F11 is NSH's own key. */
+export const modeBefore = () => before?.mode ?? "normal";
 
 /** How long the app stays at most once its window is closed, for what is still to be done, in milliseconds. */
 const STAYS = 2000;
