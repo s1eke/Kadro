@@ -130,12 +130,31 @@ jobs:
       RUST_MIN_STACK: "268435456"
     steps:
       - uses: actions/checkout@v6
+      # A Windows for servers comes without it. This takes seconds, and no
+      # restart; `Install-WindowsFeature` does the same in minutes.
+      - name: Install Media Foundation
+        run: dism.exe /Online /Enable-Feature /FeatureName:ServerMediaFoundation /All /NoRestart
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
       - uses: native-shell/setup-nsh@v1
         with:
           version: ${{ env.NSH }}
+      # The job for Linux sees nothing of what is for Windows alone.
+      - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - run: nsh check
+        working-directory: app
+      - name: Test the app
+        run: tools/test.sh
+        working-directory: app
+        shell: bash
+      # Off the screen, and with nothing to hear them on.
+      - name: Test the app with films that play
+        run: tools/test.sh --desktop
+        working-directory: app
+        shell: bash
       # Inno Setup, which the image has, makes the installer.
       - name: Package
         run: nsh package App.tsx --target windows
