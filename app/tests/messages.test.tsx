@@ -95,6 +95,8 @@ describe("over a film", () => {
   test("on a phone it goes over a line only where there is no room under it", async () => {
     const app = await open("../App.tsx", { platform: "android", width: 412, height: 915, locale: "en-US", network: "live" });
     await app.waitFor("id:library");
+    // The library asks for one only while no films are on this computer.
+    await app.press("Files");
     await app.press("Open address");
     await app.type("label:Address", "http://127.0.0.1:18391/Lighthouse/Lighthouse%20E01.mkv");
     await app.submit("label:Address");
