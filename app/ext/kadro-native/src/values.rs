@@ -4,6 +4,8 @@ use kadro_library as library;
 use kadro_stream as stream;
 use nsh_core::prelude::*;
 
+use crate::stills;
+
 /// Why something did not work. In TSX an `Error` with a `code`.
 #[derive(Clone, Debug)]
 pub struct Failure {
@@ -168,7 +170,7 @@ impl From<library::Media> for Media {
             resume,
             finished: media.finished,
             played: media.played.map(|played| played as f64),
-            still: media.still,
+            still: media.still.filter(|still| stills::is_there(still)),
             rate: media.choices.rate,
             subtitle: media.choices.subtitle,
             subtitle_delay: media.choices.subtitle_delay,

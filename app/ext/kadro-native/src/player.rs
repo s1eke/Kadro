@@ -1084,7 +1084,7 @@ async fn save_picture(name: String, picture: Vec<u8>) -> Result<String, Failure>
         let folder = kadro_files::pictures().ok_or_else(|| unable("no folder"))?;
         let folder = folder.join("Kadro");
         fs::create_dir_all(&folder)?;
-        stills::write(folder.join(name), &picture).ok_or_else(|| unable("not written"))
+        stills::write_to_stay(folder.join(name), &picture).ok_or_else(|| unable("not written"))
     });
     joined(saved.await)
 }

@@ -3,7 +3,8 @@
 
 use std::{
     collections::HashSet,
-    fs, io,
+    fs,
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -145,7 +146,7 @@ impl Pictures {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
         // A name of its own: what shows the old one must notice.
         let name = format!("{media}-{}.jpg", now.as_millis());
-        write(self.left.as_ref()?.join(name), picture)
+        write_to_stay(self.left.as_ref()?.join(name), picture)
     }
 
     /// Deletes pictures of where videos were left.
@@ -192,17 +193,43 @@ impl Pictures {
     }
 }
 
-/// Writes a file whole or not at all, and gives its path.
+/// Writes a file for as long as the app runs, whole or not at all, and gives its path.
 pub fn write(path: PathBuf, data: &[u8]) -> Option<String> {
+    write_by(path, |part| fs::write(part, data))
+}
+
+/// The same for one that is there to stay. It waits for the disk, which may
+/// write the name first: a power cut in between would leave an empty file.
+pub fn write_to_stay(path: PathBuf, data: &[u8]) -> Option<String> {
+    write_by(path, |part| {
+        let mut file = fs::File::create(part)?;
+        file.write_all(data)?;
+        file.sync_all()
+    })
+}
+
+fn write_by(path: PathBuf, write: impl FnOnce(&Path) -> io::Result<()>) -> Option<String> {
     let part = path.with_extension("part");
     // The folder was there when the app began. A phone short of room deletes it.
     let folder = path.parent().map_or(Ok(()), fs::create_dir_all);
-    let written = folder.and_then(|()| fs::write(&part, data)).and_then(|()| fs::rename(&part, &path));
+    let written = folder.and_then(|()| write(&part)).and_then(|()| fs::rename(&part, &path));
     if let Err(error) = written {
         log::warn!("a picture was not kept: {error}");
         return None;
     }
     Some(path.to_str()?.to_owned())
+}
+
+/// Whether a file begins as our pictures do. After a power cut there may be
+/// nothing in it, or nothing but zeros.
+pub fn has_picture(mut file: &fs::File) -> bool {
+    let mut head = [0; 3];
+    file.read_exact(&mut head).is_ok() && head == [0xff, 0xd8, 0xff]
+}
+
+/// Whether there is a picture at a path.
+pub fn is_there(path: &str) -> bool {
+    fs::File::open(path).is_ok_and(|file| has_picture(&file))
 }
 
 /// The file at a path, to read out of it.
@@ -238,7 +265,10 @@ pub fn address_of(path: &Path) -> Result<String, Failure> {
 
 #[cfg(test)]
 mod tests {
+    use kadro_library::{Details, Library, Place};
+
     use super::*;
+    use crate::values::Media;
 
     /// The head of a JPEG of 640 × 360 pixels, and `bytes` of picture.
     fn jpeg(bytes: usize) -> Vec<u8> {
@@ -286,6 +316,26 @@ mod tests {
         pictures.tidy(&HashSet::from([known.clone()]));
         assert_eq!([&known, &gone, &new].map(|path| Path::new(path).exists()), [true, false, true]);
         fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn what_a_power_cut_left_is_no_picture() {
+        let folder = std::env::temp_dir().join(format!("kadro-cut-{}", std::process::id()));
+        let library = Library::in_memory().unwrap();
+        let film = library.media_at(&Place::File("/a.mkv".into()), &Details::default()).unwrap();
+        let still = |data: &[u8]| {
+            let path = write_to_stay(folder.join("one.jpg"), data).unwrap();
+            library.save_still(film.id, &path).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), data);
+            let film = library.media_at(&film.place, &Details::default()).unwrap();
+            Media::from(film).still.is_some()
+        };
+        assert!(still(&jpeg(10)));
+        assert!(!still(b""));
+        assert!(!still(&[0; 4096]));
+        fs::remove_dir_all(&folder).unwrap();
+        let film = library.media_at(&film.place, &Details::default()).unwrap();
+        assert!(film.still.is_some() && Media::from(film).still.is_none());
     }
 
     #[test]

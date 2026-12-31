@@ -13,7 +13,7 @@ use std::{
 };
 
 use crate::{
-    stills::write,
+    stills::{has_picture, write_to_stay},
     values::{Place, PlaceKind},
 };
 
@@ -156,9 +156,9 @@ impl Covers {
         if now.version != kind.version {
             let _ = fs::rename(self.path(name, kind)?, &path);
         }
-        // The system may have emptied the folder.
-        let file = fs::File::options().append(true).open(&path);
-        let Ok(file) = file else {
+        // The system may have emptied the folder, or a power cut the file.
+        let file = fs::File::options().read(true).append(true).open(&path);
+        let Some(file) = file.ok().filter(has_picture) else {
             self.delete(&mut kept, name);
             return None;
         };
@@ -189,7 +189,7 @@ impl Covers {
             used: SystemTime::now(),
         };
         let path = self.path(name, kind)?;
-        write(path.clone(), jpeg)?;
+        write_to_stay(path.clone(), jpeg)?;
         kept.covers.insert(name, kind);
         kept.bytes += kind.bytes;
         self.make_room(&mut kept, MOST);
@@ -320,6 +320,9 @@ mod tests {
         Place::server(3, path)
     }
 
+    /// As much of one as is looked at.
+    const JPEG: &[u8] = &[0xff, 0xd8, 0xff, 0xe0];
+
     #[test]
     fn finds_a_cover_by_where_the_film_is() {
         let folder = Folder::new("find");
@@ -327,8 +330,8 @@ mod tests {
         let place = film("/films/a.mkv");
         assert_eq!(covers.find(&place, None), None);
         let now = version(Some(10), Some(20));
-        let kept = covers.keep(&place, now, Some(61.5), b"jpeg").unwrap();
-        assert_eq!(fs::read(&kept.path).unwrap(), b"jpeg");
+        let kept = covers.keep(&place, now, Some(61.5), JPEG).unwrap();
+        assert_eq!(fs::read(&kept.path).unwrap(), JPEG);
         assert_eq!(kept.length, Some(61.5));
         // Also by a list that knows nothing but the place, and the next time.
         for covers in [covers, folder.covers()] {
@@ -347,7 +350,7 @@ mod tests {
         let covers = folder.covers();
         let place = film("/a.mkv");
         // Whoever took it did not know the file's state. The first who does tells.
-        let first = covers.keep(&place, None, None, b"one").unwrap();
+        let first = covers.keep(&place, None, None, JPEG).unwrap();
         let known = covers.find(&place, version(Some(1), None)).unwrap();
         assert_ne!(first, known);
         assert!(!Path::new(&first.path).exists() && Path::new(&known.path).exists());
@@ -363,7 +366,7 @@ mod tests {
         let covers = folder.covers();
         let places = ["/f/a.mkv", "/f/b.mkv", "/f/below/c.mkv", "/d.mkv"].map(film);
         for place in &places {
-            covers.keep(place, None, None, b"jpeg");
+            covers.keep(place, None, None, JPEG);
         }
         covers.only(&film("/f/"), &places[1..2]);
         let left = |covers: &Covers| places.clone().map(|place| covers.find(&place, None).is_some());
@@ -375,13 +378,30 @@ mod tests {
         assert_eq!((left(&covers), covers.used()), ([false; 4], 0));
 
         // And with the folder, which the system may empty at any time.
-        let kept = covers.keep(&places[0], None, None, b"jpeg").unwrap();
+        let kept = covers.keep(&places[0], None, None, JPEG).unwrap();
         fs::remove_file(kept.path).unwrap();
         assert_eq!(covers.find(&places[0], None), None);
-        covers.keep(&places[0], None, None, b"jpeg").unwrap();
+        covers.keep(&places[0], None, None, JPEG).unwrap();
         covers.clear();
         assert_eq!((left(&covers), covers.used()), ([false; 4], 0));
-        assert!(covers.keep(&places[0], None, None, b"jpeg").is_some());
+        assert!(covers.keep(&places[0], None, None, JPEG).is_some());
+    }
+
+    #[test]
+    fn one_that_a_power_cut_emptied_is_taken_again() {
+        let folder = Folder::new("cut");
+        let place = film("/a.mkv");
+        for left in [&b""[..], &[0; 4096]] {
+            let kept = folder.covers().keep(&place, None, None, JPEG).unwrap();
+            fs::write(&kept.path, left).unwrap();
+            // The next time.
+            let covers = folder.covers();
+            assert_eq!(covers.find(&place, None), None);
+            assert!(!Path::new(&kept.path).exists());
+            assert_eq!(covers.used(), 0);
+            let again = covers.keep(&place, None, None, JPEG);
+            assert_eq!(covers.find(&place, None), again);
+        }
     }
 
     #[test]
@@ -390,7 +410,7 @@ mod tests {
         let covers = folder.covers();
         let places: Vec<_> = (0..20).map(|number| film(&format!("/{number}.mkv"))).collect();
         for place in &places {
-            covers.keep(place, None, None, b"0123456789");
+            covers.keep(place, None, None, b"\xff\xd8\xff3456789");
             std::thread::sleep(Duration::from_millis(2));
         }
         let mut kept = covers.kept();
