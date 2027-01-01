@@ -88,6 +88,9 @@ export const SCENE_COMES = {
   motion: { keyframes: { opacity: [0, 1], scale: [1.06, 1] }, duration: MS.scene, easing: SETTLE },
 };
 
+/** A film's picture goes back from the player to where it is on a page. */
+export const FLIES = { type: "bezier", bezier: SETTLE, duration: MS.come } as const;
+
 /** A question rises over the page. To be made in what is made when it is asked. */
 export const rise = () =>
   createMotion({

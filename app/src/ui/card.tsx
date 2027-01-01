@@ -15,6 +15,8 @@ export interface CardProps {
   loading?: boolean;
   /** The picture it grows into, or came from. */
   shared?: string;
+  /** Which of the groups of pictures on its page it is in. */
+  group?: string;
   /** Beneath the title. */
   note?: string;
   /** How long it plays. */
@@ -100,6 +102,7 @@ export function Card(props: CardProps) {
             title={props.title}
             loading={props.loading}
             shared={props.shared}
+            group={props.group}
             class="flex-1 rounded-frame"
           />
           <View class="pointer-events-none absolute inset-0 overflow-hidden rounded-frame">
@@ -173,6 +176,7 @@ export function LargeCard(props: CardProps) {
             title={props.title}
             loading={props.loading}
             shared={props.shared}
+            group={props.group}
             class="flex-1 rounded-hero"
           />
           <View class="pointer-events-none absolute inset-0 overflow-hidden rounded-hero">

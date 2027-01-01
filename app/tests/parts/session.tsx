@@ -2,7 +2,7 @@
 import { effect, mount, signal, Text, View } from "nsh";
 import { at, fromAddress, jump, queue } from "../../src/player/queue";
 import { createSession } from "../../src/player/session";
-import { placeAt, start, started } from "../../src/store/library";
+import { placeAt, start, started, unfinished } from "../../src/store/library";
 import { change } from "../../src/store/settings";
 import { Button } from "../../src/ui/button";
 import { Notices } from "../../src/ui/toast";
@@ -80,6 +80,7 @@ function Film(props: { address: string }) {
       <Text testID="speed">{session.speed()}</Text>
       <Text testID="opened">{session.opened()?.id ?? ""}</Text>
       <Text testID="title">{session.opened()?.media.title ?? ""}</Text>
+      <Text testID="begun">{unfinished()?.[0]?.title ?? "none"}</Text>
     </View>
   );
 }

@@ -23,6 +23,7 @@ const idOf = ({ place }: Item) => keyOf(place);
 
 const shotOf = (item: Item, origin: Group, onPress: () => void): Shot => ({
   ...cardOf(item),
+  group: origin,
   entries: () => entriesOf(item, [], origin),
   onPress,
 });
@@ -66,24 +67,22 @@ export function LibraryPage() {
   useLight(() => (first() ? cardOf(first()!).still : null), scrolled);
 
   const Row = (props: { large?: boolean }) => (
-    <View sharedScope="row">
-      <Strip
-        name="library/row"
-        table={table}
-        large={props.large}
-        chosen={chosen()}
-        onRest={(item) => chosen.set(idOf(item))}
-        each={row()}
-        keyOf={idOf}
-        shotOf={(item) => shotOf(item, "row", () => start(item, "row"))}
-      />
-    </View>
+    <Strip
+      name="library/row"
+      table={table}
+      large={props.large}
+      chosen={chosen()}
+      onRest={(item) => chosen.set(idOf(item))}
+      each={row()}
+      keyOf={idOf}
+      shotOf={(item) => shotOf(item, "row", () => start(item, "row"))}
+    />
   );
   const Large = () => (
-    <View sharedScope="hero" class={INSET}>
+    <View class={INSET}>
       <Hero
         table={table}
-        film={{ ...cardOf(first()!), key: idOf(first()!) }}
+        film={{ ...cardOf(first()!), key: idOf(first()!), group: "hero" }}
         head={some() ? t("library.begun") : t("library.fresh")}
         action={some() ? t("action.resume") : t("action.play")}
         entries={() => entriesOf(first()!, [], "hero")}
@@ -153,17 +152,15 @@ export function LibraryPage() {
             <If when={some()}>
               <Heading class="pb-1 pt-7">{t("library.fresh")}</Heading>
             </If>
-            <View sharedScope="grid">
-              <Grid
-                name="library/grid"
-                table={table}
-                after={narrow() ? 1 : Math.min(4, row().length)}
-                inPage
-                each={grid()}
-                keyOf={idOf}
-                shotOf={(item) => shotOf(item, "grid", () => play(fresh(), fresh().indexOf(item), { origin: "grid" }))}
-              />
-            </View>
+            <Grid
+              name="library/grid"
+              table={table}
+              after={narrow() ? 1 : Math.min(4, row().length)}
+              inPage
+              each={grid()}
+              keyOf={idOf}
+              shotOf={(item) => shotOf(item, "grid", () => play(fresh(), fresh().indexOf(item), { origin: "grid" }))}
+            />
           </If>
           <If when={arrivals.error()}>
             <Failure />

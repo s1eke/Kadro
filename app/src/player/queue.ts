@@ -1,9 +1,11 @@
 // What plays, and what comes after it.
 import { Browser, type Entry, type Media, type Place, type SoundTrack, type SubtitleFile } from "kadro-native";
 import { batch, computed, signal } from "nsh";
+import { windowState } from "nsh/desktop";
 import { root } from "../nav";
 import { nameAt } from "../store/address";
-import { placeAt, samePlace } from "../store/library";
+import { keyOf, placeAt, samePlace } from "../store/library";
+import { goHome, HOME } from "../ui/flight";
 
 /** A video wherever it is listed. */
 export interface Item {
@@ -85,6 +87,19 @@ export function play(items: readonly Item[], index = 0, how: How = {}) {
     if (!playerShown()) origin.set(how.origin);
   });
   if (!playerShown()) root.push({ name: "player" });
+}
+
+/** A group of pictures that there is none in. */
+const NOWHERE = "nowhere";
+
+/** Out of the player. The film's picture goes back to where it is on the page below; if it is not there, all just fades. */
+export async function leave() {
+  const film = current();
+  // Out of full screen the page below is laid out anew: nobody can tell yet where anything will be.
+  const flies = !!film && windowState()?.mode !== "fullScreen" && (await goHome(keyOf(film.place), origin()));
+  origin.set(flies ? HOME : NOWHERE);
+  // By then the picture is in its place under the player.
+  requestAnimationFrame(() => playerShown() && root.pop());
 }
 
 /** Plays one, with the videos beside it as the queue. */

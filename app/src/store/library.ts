@@ -30,7 +30,14 @@ export const allFiles = signal<boolean | null>(null);
 export const allowed = signal(0);
 
 const watched = signal<() => Changes>(() => ({ history: 0, playlists: 0, sources: 0, given: 0 }));
-export const changes = computed(() => watched()());
+/** Goes up when a film has begun to play. Where it is the core keeps to itself until it is left. */
+const begins = signal(0);
+/** Has the pages know that another film is the one watched last, as long as they are out of sight. */
+export const tellBegun = () => begins.update((now) => now + 1);
+export const changes = computed(() => {
+  const now = watched()();
+  return { ...now, history: now.history + begins() };
+});
 /** Android: goes up when other apps give Kadro something to play. */
 export const given = computed(() => changes().given);
 

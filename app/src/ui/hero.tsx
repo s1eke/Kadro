@@ -5,12 +5,14 @@ import { touch } from "../nav";
 import { labelOf } from "../store/format";
 import { Button } from "./button";
 import { type CardProps, Note } from "./card";
+import { usePlace } from "./flight";
 import { ContextMenu, type Entry } from "./menu";
 import { come, MS, SCENE_COMES, useTurns } from "./motion";
 import { Seen, Still } from "./picture";
 import type { Table } from "./table";
 
-export interface HeroFilm extends Pick<CardProps, "still" | "title" | "loading" | "shared" | "note" | "seen" | "remote"> {
+export interface HeroFilm
+  extends Pick<CardProps, "still" | "title" | "loading" | "shared" | "group" | "note" | "seen" | "remote"> {
   key: string;
 }
 
@@ -110,6 +112,11 @@ export function Hero(props: {
   const small = () => size().width < 700;
   /** On a phone on its side there is no room for a second line of the name. */
   const low = () => touch && size().height < 260;
+  const place = usePlace(
+    () => props.film.shared,
+    () => props.film.group,
+    () => ({ src: props.film.still, title: props.film.title, plain: true, class: "flex-1 rounded-hero" }),
+  );
   return (
     <ContextMenu entries={() => props.entries?.() ?? []} disabled={!props.entries} of={() => play}>
       <View
@@ -119,7 +126,12 @@ export function Hero(props: {
       >
         {/* It gives the height. A limit of its own height would take its width down with it. */}
         <View style={{ aspectRatio: 1 / PART }} />
-        <View sharedElement={props.film.shared} class="absolute inset-0 overflow-hidden rounded-hero">
+        <View
+          ref={place}
+          sharedScope={props.film.group}
+          sharedElement={props.film.shared}
+          class="absolute inset-0 overflow-hidden rounded-hero"
+        >
           <Each of={scenes()} key={({ turn }) => turn}>
             {(scene) => <Scene film={props.film} key_={scene().it} first={scene().turn === 0} />}
           </Each>

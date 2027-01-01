@@ -20,7 +20,7 @@ import {
 import { NavPage } from "nsh/base";
 import { t } from "nsh/i18n";
 import { AppSettings } from "nsh/mobile";
-import { root, roomy, touch } from "../nav";
+import { roomy, touch } from "../nav";
 import { clock, pace, roughly, speed } from "../store/format";
 import { serverAsk } from "../store/asks";
 import { readAddress, serverAt } from "../store/address";
@@ -46,7 +46,7 @@ import { FilmFacts } from "./FilmFacts";
 import { KEYS } from "./keys";
 import { around, fitted } from "./picture";
 import { QueueStrip } from "./QueuePanel";
-import { at, following, jump, origin, playerShown, queue } from "./queue";
+import { at, following, jump, leave, origin, playerShown, queue } from "./queue";
 import { createSession, playerIsOurs, type Session } from "./session";
 import { createSounds } from "./sounds";
 import { createStage } from "./stage";
@@ -149,12 +149,13 @@ export function PlayerPage() {
       // A finger across the picture looks for a place. And while NSH 0.11.1 shows the page below under a
       // back gesture, a stack in there takes the press: Android's back would leave a folder nobody sees.
       popOnSwipe={false}
-      popOnBack={!stage.full() && stage.panel() === null}
+      // Phones take the page away by themselves, and only tell when it is gone. Elsewhere that would be a fade alone.
+      popOnBack={touch && !stage.full() && stage.panel() === null}
       onBackPress={() => {
-        if (stage.panel() !== null) stage.panel.set(null);
-        else if (stage.full()) stage.setFull(false);
-        // The system takes the page away by itself now, and only tells when it is gone.
-        else session.keep();
+        if (stage.panel() !== null) return stage.panel.set(null);
+        if (stage.full()) return stage.setFull(false);
+        session.keep();
+        if (!touch) void leave();
       }}
     >
       <View
@@ -537,7 +538,7 @@ function useMediaKeys(session: Session) {
   try {
     MediaSession.setActionHandler("play", session.play);
     MediaSession.setActionHandler("pause", session.pause);
-    MediaSession.setActionHandler("stop", () => root.pop());
+    MediaSession.setActionHandler("stop", () => void leave());
   } catch {
     return;
   }

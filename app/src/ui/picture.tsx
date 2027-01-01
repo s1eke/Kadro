@@ -1,7 +1,18 @@
 // Pictures out of videos, and what stands for one that there is none of (DESIGN.md, 没有画面的影片).
-import { Canvas, cleanup, computed, createAnimatedValue, Image, signal, untracked, View } from "nsh";
+import {
+  Canvas,
+  cleanup,
+  computed,
+  createAnimatedValue,
+  Image,
+  type LayoutAnimationAnimation,
+  signal,
+  untracked,
+  View,
+} from "nsh";
 import { markOf, retake } from "../store/library";
 import { oklch } from "./colour";
+import { usePlace } from "./flight";
 import { CLOSER, moves, MS } from "./motion";
 
 /** Since Kadro was started a page had its large picture, or turned out to have none. */
@@ -17,12 +28,16 @@ export function Still(props: {
   loading?: boolean;
   /** The picture it grows into, or came from. */
   shared?: string;
+  /** Which of the groups of pictures on its page it is in, where a film may be in several. */
+  group?: string;
   /** It comes a little closer when the `group` around it is pointed at. */
   lively?: boolean;
   /** Words lie on it: without a picture there is only the ground, no number or character. */
   plain?: boolean;
   /** The picture is in, or cannot be read. Who wants to know has it appear: it does not fade in by itself. */
   onSettled?: () => void;
+  /** How it moves to its place from the one it came from. */
+  flies?: LayoutAnimationAnimation;
   /** It is the large one of a page: it is there with the page, and fades in only if that takes longer. */
   leads?: boolean;
   class?: string;
@@ -47,9 +62,20 @@ export function Still(props: {
   };
   if (leads && untracked(none)) queueMicrotask(settled);
   const fade = () => (there() ? MS.swap : props.onSettled || !waited() ? 0 : MS.tint);
+  const place = usePlace(
+    () => props.shared,
+    () => props.group,
+    () => ({ src: props.src, title: props.title, plain: props.plain, class: props.class }),
+  );
   return (
     // No ground under a picture: it would show as a line along the round corners.
-    <View sharedElement={props.shared} class={`overflow-hidden ${empty() ? "bg-frame" : ""} ${props.class ?? ""}`}>
+    <View
+      ref={place}
+      sharedScope={props.group}
+      sharedElement={props.shared}
+      sharedTransition={props.flies}
+      class={`overflow-hidden ${empty() ? "bg-frame" : ""} ${props.class ?? ""}`}
+    >
       <View class={`absolute inset-0 ${props.lively ? CLOSER : ""}`}>
         <If when={standsIn()}>
           <StandIn title={props.title} loading={props.loading} plain={props.plain} />

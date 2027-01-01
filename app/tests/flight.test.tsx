@@ -1,6 +1,6 @@
 // A film's picture flies in from the list it was pressed in. To have it on top meanwhile, NSH takes views out and puts
 // them in again. On Android a film in one of them loses its surface so, and often shows nothing from then on.
-import { type App, expect, open, test } from "nsh/test";
+import { type App, expect, open, type OpenOptions, test } from "nsh/test";
 import { around, fitted } from "../src/player/picture";
 import { MS } from "../src/ui/motion";
 import { broughtTo, pointerAt } from "../src/ui/pointer";
@@ -8,11 +8,11 @@ import { broughtTo, pointerAt } from "../src/ui/pointer";
 /** Milliseconds: how long the picture flies. */
 const FLIGHT = 300;
 
-/** On a phone, with a film in a playlist that has just been pressed there. */
-async function pressed() {
-  const app = await open("../App.tsx", { platform: "android", width: 412, height: 915, locale: "en-US", clock: {} });
+/** With a film in a playlist that has just been pressed there: on a phone, or in a window. */
+async function pressed(where: OpenOptions = { platform: "android", width: 412, height: 915 }) {
+  const app = await open("../App.tsx", { ...where, locale: "en-US", clock: {} });
   await app.waitFor("id:library");
-  await app.press("role:tab[Playlists]");
+  if (where.platform === "android") await app.press("role:tab[Playlists]");
   await app.press("role:button[New playlist…] >> nth=0");
   await app.type("label:Name", "Evenings");
   await app.submit("label:Name");
@@ -28,6 +28,33 @@ async function pressed() {
   await app.press("Long");
   return app;
 }
+
+const WINDOW: OpenOptions = { platform: "linux", width: 1000, height: 800 };
+
+test("on its way back it is over all of the page, where the film is in the list", async () => {
+  const app = await pressed(WINDOW);
+  await app.waitFor("id:video");
+  await app.clock!.runFor(1000);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:homing");
+  const [row, picture] = [app.layout("role:button[Long]")!, app.layout("id:homing")!];
+  expect(picture.width / picture.height).toBeCloseTo(16 / 9, 1);
+  expect(picture.x).toBeGreaterThan(row.x);
+  expect(picture.y).toBeGreaterThan(row.y);
+  expect(picture.y + picture.height).toBeLessThan(row.y + row.height);
+  // It is there for the way alone.
+  await app.waitFor("id:player", { state: "gone" });
+  await app.clock!.runFor(MS.come + MS.between + MS.go + 50);
+  expect(app.count("id:homing")).toBe(0);
+});
+
+test("without motion there is no picture on its way", async () => {
+  const app = await pressed({ ...WINDOW, reducedMotion: true });
+  await app.waitFor("id:video");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:player", { state: "gone" });
+  expect(app.count("id:homing")).toBe(0);
+});
 
 test("a pointer that rests points at nothing that comes beneath it", async () => {
   const place = { x: 40, y: 60 };

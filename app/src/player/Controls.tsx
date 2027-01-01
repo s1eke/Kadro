@@ -3,7 +3,7 @@
 import { type JSX, safeArea, Text, View, windowSize } from "nsh";
 import { TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
-import { root, roomy, touch } from "../nav";
+import { roomy, touch } from "../nav";
 import { clock, pace, speed } from "../store/format";
 import { settings } from "../store/settings";
 import { Button, Trigger } from "../ui/button";
@@ -16,7 +16,7 @@ import type { Commands } from "./commands";
 import { edge, fitting } from "./fits";
 import { type Command, keyFor } from "./keys";
 import { QueueStrip } from "./QueuePanel";
-import { at, following, queue } from "./queue";
+import { at, following, leave, queue } from "./queue";
 import { SeekBar } from "./SeekBar";
 import type { Session } from "./session";
 import type { SoundState } from "./sounds";
@@ -88,7 +88,7 @@ export function UpperBand(props: PlayerParts & { title: string }) {
         label={t("action.back")}
         keys="escape"
         class={`${OVER.left} ${TOOL.class}`}
-        onPress={() => root.pop()}
+        onPress={() => void leave()}
       />
       <Text role="header" class="line-clamp-1 min-w-0 shrink text-heading font-semibold text-white">
         {props.title}

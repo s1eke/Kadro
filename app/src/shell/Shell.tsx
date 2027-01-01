@@ -16,10 +16,12 @@ import { addressAsk } from "../store/asks";
 import { playlists, useCovers } from "../store/library";
 import { addFolder, openFiles, playDropped } from "../store/open";
 import { addDropped } from "../store/playlists";
+import { HOME, type Homing, homing } from "../ui/flight";
 import { Icon, type IconName } from "../ui/icon";
 import { Light } from "../ui/light";
 import { SURFACE } from "../ui/menu";
-import { appear, FADE_AWAY, rise, useStay } from "../ui/motion";
+import { appear, FADE_AWAY, FLIES, rise, useStay } from "../ui/motion";
+import { Still } from "../ui/picture";
 import { useMenuBar } from "./menuBar";
 import { Sidebar } from "./Sidebar";
 import { Tabs } from "./Tabs";
@@ -112,8 +114,32 @@ export function Shell() {
             {list() ? t("playlist.drop", { name: list()!.name }) : t("open.drop")}
           </Held>
         </If>
+        <If when={homing()}>{(way) => <Coming way={way()} />}</If>
       </View>
     </NavPage>
+  );
+}
+
+/** The picture of a film on its way out of the player. Then it makes way for the one that it came down on. */
+function Coming(props: { way: Homing }) {
+  const look = () => props.way.look();
+  return (
+    <View
+      testID="homing"
+      class={`pointer-events-none absolute ${FADE_AWAY} ${props.way.landed ? "opacity-0" : ""}`}
+      style={props.way.box}
+      accessibilityElementsHidden
+    >
+      <Still
+        src={look().src}
+        title={look().title}
+        plain={look().plain}
+        class={look().class}
+        group={HOME}
+        shared={props.way.film}
+        flies={FLIES}
+      />
+    </View>
   );
 }
 

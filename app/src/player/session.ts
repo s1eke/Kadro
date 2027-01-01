@@ -6,7 +6,7 @@ import { t } from "nsh/i18n";
 import { touch } from "../nav";
 import { known } from "../store/actions";
 import { roughly } from "../store/format";
-import { isLocal, samePlace } from "../store/library";
+import { isLocal, samePlace, tellBegun } from "../store/library";
 import { settings } from "../store/settings";
 import { codeOf } from "../store/words";
 import { say } from "../ui/toast";
@@ -447,9 +447,9 @@ export function createSession(shown: () => boolean) {
     if (now_) Player.playing(now_.id, now(), speed(), duration());
   }
 
-  function keep() {
+  async function keep() {
     const now_ = opened();
-    if (now_ && loaded()) void Library.savePosition(now_.media.id, now(), duration()).catch(() => {});
+    if (now_ && loaded()) await Library.savePosition(now_.media.id, now(), duration()).catch(() => {});
   }
 
   /** With a picture of where it is, for the library: what is on the screen, as long as it is there. */
@@ -467,6 +467,7 @@ export function createSession(shown: () => boolean) {
     // Out of sight, there is no picture for want of a screen.
     if (!running() || lifecycle() !== "active") return;
     played += 1;
+    if (played === 1) void keep().then(tellBegun);
     // It should be faster than it is.
     if (played === 2 && tied() && rate() !== 1) sayWhen("player.notYet", opened()!, now());
     if (LOOKED.includes(played) || played % LOOKS === 0) void look(opened()!);

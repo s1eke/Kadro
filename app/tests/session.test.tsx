@@ -29,6 +29,13 @@ test("what goes by while a film waits for data is not played", async () => {
   expect(after).toBeLessThan(11.4);
 });
 
+test("the pages know what is watched while it plays", async () => {
+  const app = await plays("A long film");
+  expect(app.texts("id:begun")).toEqual(["none"]);
+  await app.press("label:It plays far on");
+  await app.waitUntil(() => app.texts("id:begun")[0] === "Long");
+});
+
 test("a film sent elsewhere before it begins shows what it plays there", async () => {
   const app = await plays("A long film");
   const picture = () => app.texts("id:picture")[0];
