@@ -5,7 +5,7 @@ import { playerShown } from "../player/queue";
 import { Button } from "./button";
 import { Icon, type IconName } from "./icon";
 import { SURFACE } from "./menu";
-import { FADE, fromEdge, MS, SETTLE } from "./motion";
+import { FADE, fromEdge, MS, SETTLE, useStay } from "./motion";
 import { BAR } from "./page";
 
 interface Notice {
@@ -74,14 +74,19 @@ function Stack() {
   }, 50);
   cleanup(() => clearInterval(timer));
 
+  const overPlayer = useStay(playerShown, true);
   /** What they made way for may come again: they stay up there, unless the window changes. */
-  const place = computed<{ where: string; up: number; down?: number; left?: number }>((before) => {
-    const clear = playerShown() ? clearInPlayer() : null;
+  const place = computed<{ size: string; inPlayer: boolean; up: number; down?: number; left?: number }>((before) => {
     const { width, height } = windowSize();
-    const where = `${clear !== null} ${width} ${height}`;
-    if (!clear) return { where, up: 12 + (layout() === "narrow" ? BAR.above + BAR.height : 12) };
+    const size = `${width} ${height}`;
+    const last = before?.size === size ? before : undefined;
+    const clear = overPlayer() ? clearInPlayer() : null;
+    // The player is left, but still to be seen: further down they would lie on its controls.
+    if (!clear && last && overPlayer()) return last;
+    if (!clear) return { size, inPlayer: false, up: 12 + (layout() === "narrow" ? BAR.above + BAR.height : 12) };
     const until = Math.max(...shown().map(({ id }) => notices.get(id)?.until ?? 0));
-    return { where, up: 0, ...clear(before?.where === where ? before.up : 0, Math.max(0, until - performance.now())) };
+    const from = last?.inPlayer ? last.up : 0;
+    return { size, inPlayer: true, up: 0, ...clear(from, Math.max(0, until - performance.now())) };
   });
   const up = computed(() => place().up);
   const down = computed(() => place().down);

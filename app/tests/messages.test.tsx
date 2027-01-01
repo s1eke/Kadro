@@ -1,5 +1,6 @@
 // What is said at the lower edge: how long it stays, and where it stands.
-import { type App, describe, expect, open, test } from "nsh/test";
+import { type App, describe, expect, open, type OpenOptions, test } from "nsh/test";
+import { MS } from "../src/ui/motion";
 
 test("a message goes by itself, but not from under the pointer", async () => {
   const app = await open("./parts/messages.tsx", { platform: "linux", width: 800, height: 600, clock: {} });
@@ -47,8 +48,8 @@ describe("over a film", () => {
   ];
 
   /** A film that nothing decodes, with those lines. */
-  async function plays() {
-    const app = await open("../App.tsx", { platform: "linux", width: 1180, height: HEIGHT, locale: "en-US" });
+  async function plays(more: OpenOptions = {}) {
+    const app = await open("../App.tsx", { platform: "linux", width: 1180, height: HEIGHT, locale: "en-US", ...more });
     await app.waitFor("id:library");
     await app.dropFiles("id:library", [here("films/Harbour (2019).mp4")]);
     await app.waitFor("id:player");
@@ -90,6 +91,22 @@ describe("over a film", () => {
     // A window of another size has other places.
     await app.setViewport(1180, HEIGHT - 60);
     expect(above(app)).toBe(free + 60);
+  });
+
+  test("a message lies on no controls while the player goes or comes", async () => {
+    const app = await plays({ clock: {} });
+    await says(app);
+    expect(above(app)).toBe(140);
+    await app.keyboard.press("escape");
+    await app.waitFor("id:player", { state: "gone" });
+    expect(above(app)).toBe(140);
+    // Then it stands at the edge of the page, until there is a film again.
+    await app.clock!.runFor(MS.go + 50);
+    expect(above(app)).toBe(24);
+    await app.dropFiles("id:library", [here("films/Harbour (2019).mp4")]);
+    await app.waitFor("id:player");
+    await app.clock!.runFor(50);
+    expect(above(app)).toBe(140);
   });
 
   /** A phone with a film that is paused at its start, two seconds into its one line. */

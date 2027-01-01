@@ -129,14 +129,18 @@ export const DANCE = [
   { steps: [0.6, 0.9, 0.35, 1, 0.6], ms: 1000, rest: 0.6 },
 ] as const;
 
-/** Whether something is there: for as long as it is `wanted`, and then until it is out of sight. */
-export function useStay(wanted: () => boolean) {
+/**
+ * Whether something is there: for as long as it is `wanted`, and then until it is out of sight. What moves for a page
+ * that comes does so `after` its first frame: in that, it would jump.
+ */
+export function useStay(wanted: () => boolean, after = false) {
   const there = signal(untracked(wanted));
   effect(() => {
-    if (wanted()) return queueMicrotask(() => there.set(true));
+    const now = wanted();
+    if (now && !after) return queueMicrotask(() => there.set(true));
     let timer: ReturnType<typeof setTimeout> | undefined;
     // It begins to go with the next frame, and where much else changes that takes a while.
-    const first = requestAnimationFrame(() => (timer = setTimeout(() => there.set(false), moves() ? MS.go : 0)));
+    const first = requestAnimationFrame(() => (timer = setTimeout(() => there.set(now), !now && moves() ? MS.go : 0)));
     return () => {
       cancelAnimationFrame(first);
       clearTimeout(timer);
