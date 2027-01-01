@@ -28,7 +28,7 @@ export function Plate(props: PlateProps) {
         }}
         role="button"
         accessibilityLabel={labelOf(props.title, props.note)}
-        class={`group min-h-14 flex-row items-center gap-3 rounded-frame border border-line bg-card px-3.5 py-2 outline-none ${PRESS}`}
+        class={`group min-h-14 flex-row items-center gap-3 rounded-frame border border-line bg-card px-3.5 py-[5px] outline-none ${PRESS}`}
         onFocus={() => keyboardOn(plate)}
         onPress={() => {
           keyboardOn(plate);
@@ -39,7 +39,10 @@ export function Plate(props: PlateProps) {
         <View class={`absolute inset-0 rounded-frame group-active:bg-press ${TINT}`} />
         <Icon name={props.icon} class={`tint-muted-foreground group-hover:tint-foreground ${TINT}`} />
         <View class="min-w-0 flex-1">
-          <Text class="line-clamp-1 text-body font-medium text-foreground">{props.title}</Text>
+          {/* Two lines of it are as high as one and the note. */}
+          <Text class={`${props.note ? "line-clamp-1" : "line-clamp-2"} text-body font-medium text-foreground`}>
+            {props.title}
+          </Text>
           <If when={props.note}>
             <Text class="line-clamp-1 text-label text-muted-foreground">{props.note}</Text>
           </If>
