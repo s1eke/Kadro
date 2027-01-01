@@ -103,7 +103,7 @@ export function SpeedPanel(props: { session: Session; commands: Commands }) {
                 kind="ghost"
                 size="sm"
                 text={speed(rate())}
-                class="bg-transparent px-1.5 font-mono text-code"
+                class="min-w-(--control-sm) bg-transparent px-1.5 font-mono text-code"
                 on={session.rate() === rate()}
                 onPress={() => commands.setRate(rate())}
               />
