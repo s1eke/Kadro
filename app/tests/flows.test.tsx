@@ -18,6 +18,8 @@ async function start(more = {}) {
 const titles = (app: App) => app.texts().filter((text) => text.startsWith("Lighthouse"));
 
 async function choose(app: App, title: string, ...path: string[]) {
+  // The menu before this one may still be leaving, and has the same entries.
+  await app.waitFor("role:menuitem", { state: "gone" });
   await app.rightClick(title);
   for (const entry of path) {
     await app.waitFor(`role:menuitem[${entry}]`);
