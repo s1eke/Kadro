@@ -117,12 +117,14 @@ function Gallery() {
                   <Button kind="white" size={size()} icon="play" text="white" />
                   <Button kind="veil" size={size()} text="veil" />
                   <Button kind="veil" size={size()} icon="rotate-ccw" label="veil" />
+                  <Button kind="shade" size={size()} icon="chevron-right" label="shade" />
                   <Turning kind="white" size={size()} />
                 </>
               )}
             </Each>
             <Button kind="white" size="lg" icon="play" text="disabled" disabled />
             <Button kind="veil" size="lg" icon="rotate-ccw" label="disabled" disabled />
+            <Button kind="shade" size="lg" icon="chevron-right" label="disabled" disabled />
           </View>
         </Block>
         <Block title="Menu, Panel, Dialog, Toast">
@@ -170,7 +172,9 @@ function Gallery() {
               <Switch label="开关" on={on()} onChange={(next) => on.set(next)} />
             </Line>
             <Line title="不能用的开关">
-              <Switch label="不能用的开关" on disabled onChange={() => {}} />
+              <View class="flex-row gap-3">
+                <Each of={[false, true]}>{(on) => <Switch label="不能用的开关" on={on()} disabled onChange={() => {}} />}</Each>
+              </View>
             </Line>
             <Line title="滑块">
               <Slider label="滑块" class="w-48" value={value()} min={0} max={1} onChange={(next) => value.set(next)} />
@@ -222,7 +226,7 @@ function Gallery() {
           </View>
         </Block>
         <Block title="Empty, Failed, Waiting">
-          <View class="flex-row flex-wrap">
+          <View class="sm:flex-row">
             <Empty icon="folder-open" title="这里没有视频" note="只列出视频和文件夹。" />
             <Failed error={{ code: "unreachable" }} onRetry={() => {}} />
             <Waiting />
