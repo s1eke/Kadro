@@ -37,6 +37,7 @@ const SIZES: ButtonSize[] = ["lg", "md", "sm"];
 const CARDS: CardProps[] = [
   { still: null, title: "第 1 集", note: "剩余 23 分钟", length: "1:05:33", seen: 0.64 },
   { still: null, title: "花样年华", note: "1 小时 38 分钟", length: "1:38:20", remote: true },
+  { still: null, title: "地下室手记", note: "剩余 42 分钟", length: "1:12:04", seen: 0.41, remote: true },
   { still: undefined, loading: true, title: "Babylon Berlin S01E12", note: "47 分钟", length: "47:10" },
   { still: null, title: "The Third Man (1949), restored from the negative", note: "看完了", length: "1:44:09", seen: 1, finished: true },
   { still: null, title: "名侦探柯南 第 1104 集", remote: true },

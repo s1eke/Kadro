@@ -78,6 +78,7 @@ function Pressed(props: { card: CardProps; width: number; children: JSX.Element 
 export function Card(props: CardProps) {
   const width = () => props.width ?? 228;
   const begun = () => (props.finished ? null : props.seen);
+  const played = () => !!props.finished || !!begun();
   return (
     <Pressed card={props} width={width()}>
       <View style={{ height: pictureHeight(width()) }}>
@@ -99,7 +100,7 @@ export function Card(props: CardProps) {
                 </>
               )}
             </If>
-            <If when={!props.finished && !begun() && (props.length || props.remote)}>
+            <If when={!played() && (props.length || props.remote)}>
               <Shade of="words" />
               <View class="absolute bottom-2 right-2.5 flex-row items-center gap-1.5">
                 <If when={props.remote}>
@@ -123,9 +124,27 @@ export function Card(props: CardProps) {
       </View>
       <Text class="line-clamp-1 pt-2.5 text-body font-medium text-foreground">{props.title}</Text>
       <If when={props.note}>
-        <Text class="line-clamp-1 text-label text-muted-foreground">{props.note}</Text>
+        <View class="flex-row items-center gap-1.5">
+          {/* Once it was played there is no length for it to stand at. */}
+          <If when={props.remote && played()}>
+            <Icon name="cloud" class="size-3.5 tint-muted-foreground" />
+          </If>
+          <Text class="line-clamp-1 min-w-0 flex-1 text-label text-muted-foreground">{props.note}</Text>
+        </View>
       </If>
     </Pressed>
+  );
+}
+
+/** How much there is left of it, or how long it plays, on a large picture. A cloud says that it comes from the network. */
+export function Note(props: { remote?: boolean; children: string }) {
+  return (
+    <View class="shrink-0 flex-row items-center gap-1.5">
+      <If when={props.remote}>
+        <Icon name="cloud" class="size-3.5 tint-white/85" />
+      </If>
+      <Text class="line-clamp-1 text-label text-white/85">{props.children}</Text>
+    </View>
   );
 }
 
@@ -151,7 +170,7 @@ export function LargeCard(props: CardProps) {
                 <Text class="line-clamp-2 text-title font-bold tracking-tight text-white">{props.title}</Text>
                 <View class="h-(--text-label--line-height) flex-row items-center gap-2.5">
                   <If when={props.seen}>{(part) => <Seen part={part()} class="min-w-12 flex-1" />}</If>
-                  <Text class="line-clamp-1 shrink-0 text-label text-white/85">{props.note ?? ""}</Text>
+                  <Note remote={props.remote}>{props.note ?? ""}</Note>
                 </View>
               </View>
               <View class="size-(--control-lg) items-center justify-center rounded-full bg-white">

@@ -4,11 +4,11 @@ import { t } from "nsh/i18n";
 import { touch } from "../nav";
 import { labelOf } from "../store/format";
 import { Button } from "./button";
-import type { CardProps } from "./card";
+import { type CardProps, Note } from "./card";
 import { come, MS, SCENE_COMES, useTurns } from "./motion";
 import { Seen, Still } from "./picture";
 
-export interface HeroFilm extends Pick<CardProps, "still" | "title" | "loading" | "shared" | "note" | "seen"> {
+export interface HeroFilm extends Pick<CardProps, "still" | "title" | "loading" | "shared" | "note" | "seen" | "remote"> {
   key: string;
 }
 
@@ -77,7 +77,7 @@ function Words(props: { film: HeroFilm; key_: string; head: string; low: boolean
       </View>
       <View class="h-(--text-label--line-height) flex-row items-center gap-3" style={rest}>
         <If when={film().seen}>{(part) => <Seen part={part()} class="w-2/5" />}</If>
-        <Text class="line-clamp-1 shrink-0 text-label text-white/85">{film().note ?? ""}</Text>
+        <Note remote={film().remote}>{film().note ?? ""}</Note>
       </View>
     </View>
   );
