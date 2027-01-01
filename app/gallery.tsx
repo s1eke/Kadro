@@ -21,7 +21,7 @@ import { Hero } from "./src/ui/hero";
 import { Icon } from "./src/ui/icon";
 import { Light, useLight } from "./src/ui/light";
 import { Menu } from "./src/ui/menu";
-import { INSET } from "./src/ui/page";
+import { FADED, INSET } from "./src/ui/page";
 import { Panel } from "./src/ui/panel";
 import { Cell, Row, Thumb } from "./src/ui/row";
 import { Empty, Failed, Waiting } from "./src/ui/state";
@@ -80,7 +80,7 @@ function Gallery() {
           />
         </View>
       </TitleBar>
-      <Scroll class="flex-1" contentClass="gap-8 pb-12 pt-2" scrollValue={scrolled} fadingEdgeLength={{ start: 14 }}>
+      <Scroll class="flex-1" contentClass="gap-8 pb-12 pt-2" scrollValue={scrolled} fadingEdgeLength={{ start: FADED }}>
         <If when={layout() === "narrow"} else={<Large film={film()} row={row()} />}>
           <Strip large {...row()} />
         </If>

@@ -18,6 +18,7 @@ import { t } from "nsh/i18n";
 import { Button, type ButtonKind } from "./button";
 import { SURFACE } from "./menu";
 import { FADE_AWAY, moves, MS, rise } from "./motion";
+import { FADED } from "./page";
 
 /** Where a dialog may stand: below the status bar, and above the keyboard while there is one. */
 const room = computed(() => {
@@ -113,6 +114,7 @@ export function Dialog(props: {
         <Scroll
           class="min-h-0 shrink"
           contentClass={`px-5 ${low() ? "gap-2 pb-1.5" : "gap-4 pt-4"}`}
+          fadingEdgeLength={FADED}
           // With the keyboard up, the first tap on a switch turns it.
           keyboardShouldPersistTaps="handled"
         >

@@ -4,6 +4,9 @@ import { t } from "nsh/i18n";
 import { layout, nav, touch, useCovered } from "../nav";
 import { Button } from "./button";
 
+/** What scrolls out of sight, under the title of a page or in a dialog, fades over so many points. */
+export const FADED = 14;
+
 /** Android's header keeps clear of a cut-out at the window's side, also when the sidebar is what lies there. */
 const own = () => platform.os === "android" && layout() !== "narrow";
 
