@@ -1,20 +1,30 @@
-import { Library, type PlaylistItem } from "kadro-native";
-import { computed, resource, signal, Text, View, type ViewRef } from "nsh";
+import { Library, type Media, type Playlist, type PlaylistItem } from "kadro-native";
+import { computed, createAnimatedValue, resource, signal, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { layout } from "../nav";
 import { fromMedia, play } from "../player/queue";
 import { attempt, entriesOf, noteOf } from "../store/actions";
 import { addressAsk } from "../store/asks";
 import { clock } from "../store/format";
-import { changes, keyOf, lengthOf, playlists, seenOf, stillOf } from "../store/library";
+import { changes, keyOf, lengthOf, playlists, samePlace, seenOf, stillOf } from "../store/library";
 import { addFiles, listEntries, sumOf } from "../store/playlists";
+import { Bars } from "../ui/bars";
 import { Button, Trigger } from "../ui/button";
 import { Icon } from "../ui/icon";
-import { type Entry, makeWay, Menu } from "../ui/menu";
-import { INSET, Middle, Page } from "../ui/page";
+import { useLight } from "../ui/light";
+import { type Entry, Menu } from "../ui/menu";
+import { rearrange } from "../ui/motion";
+import { Movable } from "../ui/movable";
+import { Middle, Page } from "../ui/page";
 import { Cell, Row, Thumb } from "../ui/row";
 import { Rows } from "../ui/rows";
+import { Stack, STACKED } from "../ui/stack";
 import { Empty, Failed, Waiting } from "../ui/state";
+import { useLast, useWayBack } from "./away";
+
+/** The pictures here that a film may fly out of. The first film is in both groups. */
+const GROUPS = ["stack", "rows"] as const;
+type Group = (typeof GROUPS)[number];
 
 /** The videos of a playlist, in the order the user gives them. */
 export function PlaylistPage(props: { id: number }) {
@@ -23,49 +33,61 @@ export function PlaylistPage(props: { id: number }) {
     () => `${changes().playlists}/${changes().history}`,
     () => Library.playlistItems(props.id),
   );
-  const start = (at: number) => play((items() ?? []).map((item) => fromMedia(item.media)), at);
+  const films = computed(() => items()?.map(({ media }) => media) ?? list()?.first ?? []);
+  const start = (at: number, origin: Group) => play(films().map(fromMedia), at, { origin });
+  useWayBack(GROUPS, (group, film) =>
+    (group === "stack" ? films().slice(0, 1) : films()).some(({ place }) => keyOf(place) === film),
+  );
+  const last = useLast();
 
-  /** Puts the item `id` at the place `to`: shown at once, and kept after. */
-  const move = (id: number, to: number) => {
-    const now = items() ?? [];
-    const from = now.findIndex((item) => item.id === id);
-    const at = Math.max(0, Math.min(now.length - 1, to));
-    if (from < 0 || from === at) return;
-    const next = [...now];
-    next.splice(at, 0, ...next.splice(from, 1));
+  /** Shown at once, and kept after. What could not be kept is as it was. */
+  const change = (next: PlaylistItem[], keep: () => Promise<void>) => {
     items.mutate(next);
-    void attempt(() => Library.moveInPlaylist(id, at));
+    void attempt(async () => {
+      try {
+        await keep();
+      } catch (error) {
+        void items.refetch();
+        throw error;
+      }
+    });
+  };
+  const move = (from: number, to: number) => {
+    const next = [...(items() ?? [])];
+    const item = next[from];
+    const at = Math.max(0, Math.min(next.length - 1, to));
+    if (!item || from === at) return;
+    next.splice(from, 1);
+    next.splice(at, 0, item);
+    change(next, () => Library.moveInPlaylist(item.id, at));
+  };
+  const takeOut = ({ id }: PlaylistItem) => {
+    rearrange();
+    change((items() ?? []).filter((item) => item.id !== id), () => Library.removeFromPlaylist(id));
   };
 
+  const scrolled = createAnimatedValue(0);
+  useLight(() => (films()[0] ? stillOf({ place: films()[0]!.place, media: films()[0] }) : null), scrolled);
+  /** How far the page is scrolled, and where the large name ends on it. */
+  const [top, end] = [signal(0), signal(0)];
+  let button: ViewRef | undefined;
   return (
     <Page
       title={list()?.name ?? t("nav.playlists")}
+      named={films().length > 0 && top() <= end()}
       testID="playlist"
       actions={() => (
         <If when={list()}>
           {(list) => (
-            <>
-              <Button
-                leads
-                icon="play"
-                text={layout() === "narrow" ? undefined : t("action.playAll")}
-                label={t("action.playAll")}
-                disabled={list().count === 0}
-                onPress={() => start(0)}
-              />
-              <Menu
-                align="end"
-                trigger={<Trigger kind="ghost" icon="ellipsis" label={t("action.more")} />}
-                entries={() => listEntries(list())}
-              />
-            </>
+            <Menu
+              align="end"
+              trigger={<Trigger kind="ghost" icon="ellipsis" label={t("action.more")} />}
+              entries={() => listEntries(list())}
+            />
           )}
         </If>
       )}
     >
-      <If when={list()}>
-        {(list) => <Text class={`${INSET} pb-3 text-label text-muted-foreground`}>{sumOf(list())}</Text>}
-      </If>
       <If
         when={!items.error()}
         else={
@@ -77,7 +99,23 @@ export function PlaylistPage(props: { id: number }) {
         <Rows
           each={items() ?? []}
           keyOf={(item) => String(item.id)}
-          rowHeight={52}
+          rowHeight={60}
+          scrolled={scrolled}
+          onScroll={(y) => top.set(y)}
+          above={() => button}
+          header={
+            <If when={films().length > 0 ? list() : undefined}>
+              {(list) => (
+                <Head
+                  list={list()}
+                  films={films()}
+                  ref={(view) => (button = view)}
+                  onName={(y) => end.set(y)}
+                  onPlay={() => start(0, "stack")}
+                />
+              )}
+            </If>
+          }
           empty={
             items.loading() ? (
               <Waiting />
@@ -104,14 +142,21 @@ export function PlaylistPage(props: { id: number }) {
           }
         >
           {(item, index, ref) => (
-            <ItemRow
-              item={item()}
-              index={index()}
-              count={items()?.length ?? 0}
-              ref={ref}
-              onPlay={() => start(index())}
-              onMove={move}
-            />
+            <Movable of={`playlist/${props.id}`} index={index()} onMove={move}>
+              <ItemRow
+                item={item()}
+                index={index()}
+                count={films().length}
+                on={!!last() && samePlace(last()!.place, item().media.place)}
+                ref={ref}
+                onPlay={() => start(index(), "rows")}
+                onMove={(to) => {
+                  rearrange();
+                  move(index(), to);
+                }}
+                onTakeOut={() => takeOut(item())}
+              />
+            </Movable>
           )}
         </Rows>
       </If>
@@ -119,81 +164,136 @@ export function PlaylistPage(props: { id: number }) {
   );
 }
 
+/** What the list is: its films one behind the other, its name, large, and the way into it. */
+function Head(props: {
+  list: Playlist;
+  films: readonly Media[];
+  /** Its button. */
+  ref: (view: ViewRef) => void;
+  /** Where its name ends, from the top of the page. */
+  onName: (y: number) => void;
+  onPlay: () => void;
+}) {
+  const narrow = () => layout() === "narrow";
+  let [height, below] = [0, 0];
+  const tell = () => props.onName(height - below);
+  return (
+    <View
+      class={`px-2.5 pb-6 ${narrow() ? "gap-4" : "flex-row items-end gap-7"}`}
+      onLayout={({ bounds }) => {
+        height = bounds.size.height;
+        tell();
+      }}
+    >
+      {/* The picture is for the mouse. The keyboard and screen readers have the button. */}
+      <View
+        class={`group ${narrow() ? "h-52" : "aspect-video w-65"}`}
+        style={{ marginTop: STACKED }}
+        focusable={false}
+        accessibilityElementsHidden
+        onPress={() => props.onPlay()}
+      >
+        <Stack films={props.films} group="stack" />
+      </View>
+      <View class={narrow() ? "" : "min-w-0 flex-1"}>
+        <Text
+          role="header"
+          accessibilityLevel={2}
+          class="line-clamp-2 text-display font-bold tracking-tight text-foreground"
+        >
+          {props.list.name}
+        </Text>
+        <View
+          class="items-start gap-4 pt-1"
+          onLayout={({ bounds }) => {
+            below = bounds.size.height;
+            tell();
+          }}
+        >
+          <Text class="text-body text-muted-foreground">{sumOf(props.list)}</Text>
+          <Button
+            leads
+            ref={props.ref}
+            kind="primary"
+            size="lg"
+            icon="play"
+            text={t("action.playAll")}
+            onPress={() => props.onPlay()}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function ItemRow(props: {
   item: PlaylistItem;
   index: number;
   count: number;
+  /** It was in the player last. */
+  on: boolean;
   ref: (view: ViewRef) => void;
   onPlay: () => void;
-  onMove: (id: number, to: number) => void;
+  onMove: (to: number) => void;
+  onTakeOut: () => void;
 }) {
   const media = () => props.item.media;
   const length = () => lengthOf(media());
-  const over = signal<"before" | "after" | null>(null);
+  const narrow = () => layout() === "narrow";
+  /** How long it is has a column of its own, where there is room for one. */
+  const note = () => (narrow() || media().finished || seenOf(media()) ? noteOf(fromMedia(media())) : undefined);
   const entries = (): Entry[] =>
-    entriesOf(fromMedia(media()), [
-      { label: t("playlist.up"), icon: "arrow-up", disabled: props.index === 0, run: () => props.onMove(props.item.id, props.index - 1) },
-      {
-        label: t("playlist.down"),
-        icon: "arrow-down",
-        disabled: props.index === props.count - 1,
-        run: () => props.onMove(props.item.id, props.index + 1),
-      },
-      "-",
-      {
-        label: t("playlist.takeOut"),
-        icon: "x",
-        run: () => void attempt(() => Library.removeFromPlaylist(props.item.id)),
-      },
-    ]);
+    entriesOf(
+      fromMedia(media()),
+      [
+        { label: t("playlist.up"), icon: "arrow-up", disabled: props.index === 0, run: () => props.onMove(props.index - 1) },
+        {
+          label: t("playlist.down"),
+          icon: "arrow-down",
+          disabled: props.index === props.count - 1,
+          run: () => props.onMove(props.index + 1),
+        },
+        "-",
+        { label: t("playlist.takeOut"), icon: "x", run: () => props.onTakeOut() },
+      ],
+      "rows",
+    );
   return (
-    <View
-      class="data-dragging:opacity-40"
-      dragValue={{ item: props.item.id, from: props.index }}
-      canDrop={(value) => typeof (value as { item?: unknown })?.item === "number"}
-      onDragOver={({ y, height }) => {
-        makeWay();
-        over.set(y < height / 2 ? "before" : "after");
-      }}
-      onDragLeave={() => over.set(null)}
-      onDrop={({ value, y, height }) => {
-        over.set(null);
-        const { item, from } = value as { item: number; from: number };
-        const before = y < height / 2 ? props.index : props.index + 1;
-        props.onMove(item, from < before ? before - 1 : before);
-      }}
+    <Row
+      ref={props.ref}
+      title={media().title}
+      note={note()}
+      current={props.on}
+      class="min-h-15"
+      lead={
+        <>
+          <View class="w-5 items-start">
+            <If
+              when={props.on}
+              else={<Text class="font-mono text-code text-muted-foreground">{props.index + 1}</Text>}
+            >
+              <Bars dance={false} class="bg-foreground" />
+            </If>
+          </View>
+          <Thumb
+            still={stillOf({ place: media().place, media: media() })}
+            title={media().title}
+            seen={seenOf(media())}
+            shared={keyOf(media().place)}
+            group="rows"
+            class="w-20"
+          />
+        </>
+      }
+      entries={entries}
+      onPress={props.onPlay}
     >
-      <If when={over()}>
-        {(side) => (
-          <View class={`absolute inset-x-2.5 h-0.5 rounded-full bg-primary ${side() === "before" ? "top-0" : "bottom-0"}`} />
-        )}
+      <If when={!narrow()}>
+        <Cell end width="w-16">
+          {length() ? clock(length()) : ""}
+        </Cell>
       </If>
-      <Row
-        ref={props.ref}
-        title={media().title}
-        note={noteOf(fromMedia(media()))}
-        lead={
-          <>
-            <Text class="w-6 text-right font-mono text-code text-muted-foreground">{props.index + 1}</Text>
-            <Thumb
-              still={stillOf({ place: media().place, media: media() })}
-              title={media().title}
-              seen={seenOf(media())}
-              shared={keyOf(media().place)}
-            />
-          </>
-        }
-        entries={entries}
-        onPress={props.onPlay}
-      >
-        {/* A narrow window has no room for a column, and the note tells it too. */}
-        <If when={layout() !== "narrow"}>
-          <Cell end width="w-16">
-            {length() ? clock(length()) : ""}
-          </Cell>
-        </If>
-        <Icon name="grip-vertical" class="tint-muted-foreground opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100" />
-      </Row>
-    </View>
+      <Icon name="grip-vertical" class="tint-muted-foreground opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100" />
+    </Row>
   );
 }

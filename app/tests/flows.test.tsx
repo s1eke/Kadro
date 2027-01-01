@@ -139,6 +139,23 @@ describe("a playlist", () => {
     expect(titles(app)).toContain(order[0]!);
   });
 
+  test("is played from the button above its rows, and marks what was on last", async () => {
+    const app = await filled();
+    const marked = () => EPISODES.filter((title) => app.accessibility(`role:button[/^${title}/]`)?.selected);
+    await app.press("Lighthouse E01");
+    await app.waitFor("1/4");
+    await app.keyboard.press("pagedown");
+    await app.waitFor("2/4");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:playlist");
+    await app.waitUntil(() => marked().length === 1);
+    expect(marked()).toEqual(["Lighthouse E02"]);
+    // The keyboard is where the film was pressed: in the first row.
+    await app.keyboard.press("up");
+    await app.keyboard.press("enter");
+    await app.waitFor("1/4");
+  });
+
   test("opens when it is made, and takes what is dropped there", async () => {
     const app = await start();
     await app.press("role:button[New playlist…] >> nth=0");

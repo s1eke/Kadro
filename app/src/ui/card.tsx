@@ -6,7 +6,7 @@ import { Icon } from "./icon";
 import { GROUP_PRESS, MS } from "./motion";
 import { bare, Seen, Shade, Still } from "./picture";
 import { broughtTo } from "./pointer";
-import { outOf, Stack } from "./stack";
+import { Stack, STACKED } from "./stack";
 import { Viewfinder } from "./viewfinder";
 
 export interface CardProps {
@@ -49,9 +49,6 @@ export interface CardProps {
 export const pictureHeight = (width: number) => Math.round((width * 9) / 16);
 /** The same of a large card. Its words lie on the picture, and want some room. */
 export const largeHeight = (width: number) => Math.round(width * 0.68);
-
-/** The room above the first of a stack for those behind it, once they are out as far as they come. */
-const STACKED = 21;
 
 /** What every card is: one button, which says when somebody looks at it. */
 function Pressed(props: { card: CardProps; width: number; children: JSX.Element }) {
@@ -99,8 +96,6 @@ export function Card(props: CardProps) {
   const width = () => props.width ?? 228;
   const begun = () => (props.finished ? null : props.seen);
   const played = () => !!props.finished || !!begun();
-  /** How far others look out above its picture. */
-  const out = () => outOf(props.films ?? []);
   return (
     <Pressed card={props} width={width()}>
       {/* The pictures of all lists stand in one line, whether there is another behind them or not. */}
@@ -152,7 +147,7 @@ export function Card(props: CardProps) {
           </View>
         </View>
         <If when={!props.unframed}>
-          <View class="pointer-events-none absolute inset-0" style={{ top: out() && -STACKED }}>
+          <View class="pointer-events-none absolute inset-0" style={{ top: (props.films?.length ?? 0) > 1 ? -STACKED : 0 }}>
             <Viewfinder />
           </View>
         </If>

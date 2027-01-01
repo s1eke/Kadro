@@ -4,6 +4,7 @@ import { t } from "nsh/i18n";
 import { layout, nav, shellArea, sideWidth, touch, useCovered, useDeep } from "../nav";
 import { Button } from "./button";
 import { Light } from "./light";
+import { FADE } from "./motion";
 
 /** What scrolls out of sight, under the title of a page or in a dialog, fades over so many points. */
 export const FADED = 14;
@@ -21,6 +22,8 @@ const HEADER = platform.os === "ios" ? 44 : 56;
  */
 export function Page(props: {
   title: string;
+  /** The page shows its name itself for now, large. The bar does so once that is out of sight. */
+  named?: boolean;
   /** In place of the title: the way here. */
   way?: () => JSX.Element;
   /** Buttons at the end of the title's row. */
@@ -45,7 +48,7 @@ export function Page(props: {
         />
       </If>
       <View class="min-w-0 flex-1">
-        <If when={props.way} else={<Title large={large()}>{props.title}</Title>}>
+        <If when={props.way} else={<Title large={large()} unseen={props.named}>{props.title}</Title>}>
           {(way) => way()()}
         </If>
       </View>
@@ -55,7 +58,7 @@ export function Page(props: {
   return (
     <NavPage
       testID={props.testID}
-      title={props.title}
+      title={props.named && !own() ? "" : props.title}
       class="flex-1 bg-background"
       headerVisible={!own()}
       headerTransparent
@@ -92,12 +95,12 @@ function Body(props: { under: boolean; hidden: boolean; children: JSX.Element })
   );
 }
 
-function Title(props: { large: boolean; children: string }) {
+function Title(props: { large: boolean; unseen?: boolean; children: string }) {
   return (
     <Text
       role="header"
       accessibilityLevel={1}
-      class={`line-clamp-1 font-bold tracking-tight text-foreground ${props.large ? "text-display" : "text-title"}`}
+      class={`line-clamp-1 font-bold tracking-tight text-foreground ${FADE} ${props.unseen ? "opacity-0" : ""} ${props.large ? "text-display" : "text-title"}`}
     >
       {props.children}
     </Text>

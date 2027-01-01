@@ -73,6 +73,8 @@ export function Thumb(props: {
   title: string;
   seen?: number | null;
   shared?: string;
+  /** Which of the groups of pictures on its page it is in. */
+  group?: string;
   class?: string;
 }) {
   return (
@@ -82,11 +84,12 @@ export function Thumb(props: {
         title={props.title}
         loading={props.still === undefined}
         shared={props.shared}
+        group={props.group}
         class="aspect-video rounded-thumb"
       />
       <If when={props.seen}>
         {(part) => (
-          <View class={`pointer-events-none absolute inset-0 overflow-hidden rounded-thumb ${bare(props.shared)}`}>
+          <View class={`pointer-events-none absolute inset-0 overflow-hidden rounded-thumb ${bare(props.shared, props.group)}`}>
             <Shade of="smallBar" />
             <Seen part={part()} class="absolute inset-x-1.5 bottom-1 h-[3px]" />
           </View>

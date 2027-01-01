@@ -7,12 +7,11 @@ import {
   Scroll,
   type ScrollRef,
   signal,
-  untracked,
   View,
 } from "nsh";
 import { t } from "nsh/i18n";
 import { layout, nav, openTab, touch } from "../nav";
-import { current, fromEntry, fromMedia, type Item, origin, play, playAmong, playerShown } from "../player/queue";
+import { fromEntry, fromMedia, type Item, play, playAmong } from "../player/queue";
 import { cardOf, entriesOf } from "../store/actions";
 import { addressAsk, serverAsk } from "../store/asks";
 import { arrivals, keyOf, unfinished } from "../store/library";
@@ -26,6 +25,7 @@ import { Heading, INSET, Middle, Page, scrolls } from "../ui/page";
 import { Empty, Failed, Waiting } from "../ui/state";
 import { Grid, type Shot, Strip } from "../ui/strip";
 import { useTable } from "../ui/table";
+import { useCalm, useWayBack } from "./away";
 
 /** The groups of pictures here. A film may be in each of them, and flies out of the one that it was pressed in. */
 const GROUPS = ["hero", "row", "grid"] as const;
@@ -68,7 +68,7 @@ export function LibraryPage() {
     return begun().length > 1 ? begun() : [];
   };
   const grid = () => (some() ? fresh() : fresh().slice(1));
-  useWayBack((group, id) => {
+  useWayBack(GROUPS, (group, id) => {
     const there = group === "hero" ? (narrow() || !first() ? [] : [first()!]) : group === "row" ? row() : grid();
     return there.some((item) => idOf(item) === id);
   });
@@ -199,38 +199,6 @@ export function LibraryPage() {
       </If>
     </Page>
   );
-}
-
-/** How long a film is on its way from here into the player, with some to spare, in milliseconds. */
-const FLIGHT = 500;
-
-/**
- * Has what is on a page stay as it is while a film flies out of it. The history knows of the film by then, and would put
- * what it was pressed in to another place, where all can still see it.
- */
-function useCalm() {
-  const flying = signal(false);
-  effect(() => {
-    if (!playerShown()) return;
-    queueMicrotask(() => flying.set(true));
-    const timer = setTimeout(() => flying.set(false), FLIGHT);
-    return () => {
-      clearTimeout(timer);
-      queueMicrotask(() => flying.set(false));
-    };
-  });
-  return <T extends object>(now: () => T) => computed<T>((before?: T) => (flying() && before ? before : now()));
-}
-
-/** The film that is on may be another one by now, or be in that group no longer: it flies back into one that has it. */
-function useWayBack(has: (group: Group, id: string) => boolean) {
-  effect(() => {
-    const film = playerShown() ? current() : null;
-    const from = untracked(origin);
-    if (!film || !GROUPS.includes(from as Group) || has(from as Group, idOf(film))) return;
-    const other = GROUPS.find((group) => has(group, idOf(film)));
-    if (other) queueMicrotask(() => origin.set(other));
-  });
 }
 
 function Nothing() {
