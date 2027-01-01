@@ -16,7 +16,7 @@ import type { Commands } from "./commands";
 import { kept, low, TOP } from "./edges";
 import { edge, fitting } from "./fits";
 import { type Command, keyFor } from "./keys";
-import { Middle } from "./Middle";
+import { Middle, thumbs } from "./Middle";
 import { QueueStrip } from "./QueuePanel";
 import { at, following, leave, queue } from "./queue";
 import { SeekBar } from "./SeekBar";
@@ -320,14 +320,13 @@ function Volume(props: { commands: Commands; slider: boolean }) {
 
 /** Phones: what a thumb finds without looking. `up` is how far above the middle. */
 export function ThumbControls(props: PlayerParts & { up: number }) {
-  const { session, stage, commands } = props;
+  const { stage, commands } = props;
   /** On a phone on its side the facts lie where one of them is. */
   const beside = () => onFilm(!(low() && stage.facts()));
   return (
     <Middle
       up={props.up}
-      // They leave the picture to a finger that looks for a place in the film.
-      class={`pointer-events-box-none flex-row items-center justify-center gap-9 ${onFilm(stage.shown() && session.scrub() === null)}`}
+      class={`pointer-events-box-none flex-row items-center justify-center gap-9 ${onFilm(thumbs(props))}`}
     >
       <View class={beside()}>
         <Button kind="shade" size="lg" icon="rewind" label={t("command.back")} onPress={commands.run.back} />
