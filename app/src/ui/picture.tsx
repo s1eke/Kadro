@@ -101,8 +101,9 @@ export function Still(props: {
             <Image
               src={path()}
               blurRadius={props.blur}
-              // Faces are mostly above the middle: where height is lost, more of it goes below.
-              class="absolute inset-0 object-cover object-[50%_30%]"
+              // Where height is lost, less of it goes above: faces are mostly there. But enough does for the black bar
+              // that a wide film has in a picture of 16:9, or its lower edge would show as a line.
+              class="absolute inset-0 object-cover object-[50%_45%]"
               fadeDuration={fade()}
               onLoad={() => {
                 const now = path();
