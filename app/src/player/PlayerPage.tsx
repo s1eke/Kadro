@@ -89,6 +89,8 @@ export function PlayerPage() {
   const title = () => session.opened()?.media.title ?? session.item()?.title ?? "";
   const picture = computed(() => fitted(session.size() ?? { width: 16, height: 9 }, windowSize(), stage.filling()));
   const room = () => ({ left: 0, top: 0, ...windowSize() });
+  /** A film with nothing to show has no shape to keep: the ground in its place takes all of the window. */
+  const blind = () => (!session.pictured() || !!session.lacking()?.picture) && !stillIn(session);
   /** How high the card over the controls is, while there is one, and the one with the facts. */
   const card = signal(0);
   const facts = signal(0);
@@ -166,7 +168,7 @@ export function PlayerPage() {
         <ContextMenu entries={commands.menu} disabled={touch} fill>
           <Surface {...parts} />
         </ContextMenu>
-        <View class="pointer-events-none absolute" style={around(picture(), windowSize())}>
+        <View class="pointer-events-none absolute" style={around(blind() ? room() : picture(), windowSize())}>
           <Picture session={session} />
         </View>
         <Grounds {...parts} />
@@ -198,6 +200,12 @@ export function PlayerPage() {
   );
 }
 
+/** What is known of its picture. */
+function stillIn(session: Session) {
+  const item = session.item();
+  return item ? stillOf({ ...item, media: session.opened()?.media ?? item.media }) : null;
+}
+
 /**
  * The picture, and until there is one what is known of it. While it flies in from a list, NSH has it over what stands
  * beside it, and what it flies out of too, then puts them back, or before that if they get another style. On Android a
@@ -206,10 +214,7 @@ export function PlayerPage() {
  */
 function Picture(props: { session: Session }) {
   const { session } = props;
-  const still = () => {
-    const item = session.item();
-    return item ? stillOf({ ...item, media: session.opened()?.media ?? item.media }) : null;
-  };
+  const still = () => stillIn(session);
   /**
    * The still is where it belongs. A film that is in before that would be seen beside it: it is put in while the still
    * grows, so it does not grow with it. Phones move the two as one.
@@ -254,6 +259,8 @@ function Picture(props: { session: Session }) {
           src={still()}
           title={session.item()?.title ?? ""}
           loading={!session.rolling() && !session.failure()}
+          // The title has its place above.
+          plain
           class="flex-1"
         />
       </View>

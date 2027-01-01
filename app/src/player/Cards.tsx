@@ -97,9 +97,10 @@ export function Waits(props: PlayerParts & { up: number; onCard: OnCard }) {
   );
 }
 
-/** Why there is nothing to see of a film that plays. */
+/** Why there is nothing to see of a film that plays. On a phone on its side it is one row: the button that plays is there. */
 export function Unseen(props: PlayerParts & { onCard: OnCard }) {
   const { session } = props;
+  const size = () => (low() ? "sm" : "md");
   return (
     <If when={unseen(session)}>
       {(format) => (
@@ -107,18 +108,26 @@ export function Unseen(props: PlayerParts & { onCard: OnCard }) {
           <View
             testID="unseen"
             accessibilityLiveRegion="polite"
-            class={`max-w-full items-center gap-3 rounded-panel px-5 pb-4 pt-3.5 ${SHADE}`}
+            class={`max-w-full items-center rounded-panel ${low() ? "flex-row gap-5 py-2 pl-4 pr-2" : "gap-3 px-5 pb-4 pt-3.5"} ${SHADE}`}
           >
-            <View class="max-w-96 items-center gap-1">
-              <Text class="text-center text-body text-white">{t("player.unseen", { format: format() })}</Text>
+            <View class={`gap-1 ${low() ? "min-w-0 max-w-[480px] shrink" : "max-w-96 items-center"}`}>
+              <Text class={`text-body text-white ${low() ? "" : "text-center"}`}>
+                {t("player.unseen", { format: format() })}
+              </Text>
               <If when={remedy(session)}>
-                {(hint) => <Text class="text-center text-label text-white/75">{hint()}</Text>}
+                {(hint) => <Text class={`text-label text-white/75 ${low() ? "" : "text-center"}`}>{hint()}</Text>}
               </If>
             </View>
             <View class="flex-row gap-2">
-              <Button kind="veil" icon="refresh-cw" text={t("action.retry")} onPress={session.retry} />
+              <Button kind="veil" size={size()} icon="refresh-cw" text={t("action.retry")} onPress={session.retry} />
               <If when={following()}>
-                <Button kind="veil" icon="skip-forward" text={t("command.next")} onPress={() => jump(at() + 1)} />
+                <Button
+                  kind="veil"
+                  size={size()}
+                  icon="skip-forward"
+                  text={t("command.next")}
+                  onPress={() => jump(at() + 1)}
+                />
               </If>
             </View>
           </View>
