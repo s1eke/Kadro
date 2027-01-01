@@ -310,14 +310,15 @@ export const knownStill = (item: Listed) => item.media?.still ?? fileOf(knownCov
 
 /** A picture cannot be shown. It may be gone: a phone short of room empties what its apps can make again. */
 export function retake(path: string) {
-  const lost = [...covers.values()].find(({ still }) => untracked(still)?.path === path);
-  if (!lost) return;
+  // Copies of one file have it in common.
+  const lost = [...covers.values()].filter(({ still }) => untracked(still)?.path === path);
+  if (lost.length === 0) return;
   // One that is there, and no good, is not taken again and again.
   const again = !retaken.has(path);
   retaken.add(path);
-  lost.still.set(again ? undefined : null);
+  for (const { still } of lost) still.set(again ? undefined : null);
   if (!again) return;
-  asked.push(lost);
+  asked.push(...lost);
   lookForNext();
 }
 

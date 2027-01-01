@@ -1,7 +1,8 @@
 //! Covers: pictures of the films in folders and on servers, for lists.
 //!
-//! Each is there once, whichever lists show it: it goes by where the film is.
-//! They can be taken again, so they are where the system may delete them.
+//! Each is there once, whichever lists show it: it goes by where the film is,
+//! and for a copy of the same file by where that one is. They can be taken
+//! again, so they are where the system may delete them.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -144,11 +145,25 @@ impl Covers {
     pub fn find(&self, place: &Place, version: Option<u64>) -> Option<Cover> {
         let mut kept = self.kept();
         let name = Name::of(place);
+        self.own(&mut kept, name, version).or_else(|| self.twin(&mut kept, name, version))
+    }
+
+    /// The cover of the same file somewhere else: a copy of it, or what another way to it leads
+    /// to. It has the same name, size and time there.
+    fn twin(&self, kept: &mut Kept, name: Name, version: Option<u64>) -> Option<Cover> {
+        let version = version?;
+        let same = |(other, kind): &(&Name, &Kind)| other.film == name.film && kind.version == version;
+        let other = *kept.covers.iter().find(same)?.0;
+        self.own(kept, other, Some(version))
+    }
+
+    /// The cover that was taken of this one.
+    fn own(&self, kept: &mut Kept, name: Name, version: Option<u64>) -> Option<Cover> {
         let kind = *kept.covers.get(&name)?;
         let mut now = kind;
         if let Some(version) = version.filter(|version| *version != kind.version) {
             if kind.version != 0 {
-                self.delete(&mut kept, name);
+                self.delete(kept, name);
                 return None;
             }
             // It was taken where nobody could tell.
@@ -161,7 +176,7 @@ impl Covers {
         // The system may have emptied the folder, or a power cut the file.
         let file = fs::File::options().read(true).append(true).open(&path);
         let Some(file) = file.ok().filter(has_picture) else {
-            self.delete(&mut kept, name);
+            self.delete(kept, name);
             return None;
         };
         let today = SystemTime::now();
@@ -173,7 +188,8 @@ impl Covers {
         cover(&path, now.length, size_in(&file))
     }
 
-    /// Keeps the cover of a film, in place of the one before.
+    /// Keeps the cover of a film, in place of the one before. If there is one of the same file
+    /// by now, that one does.
     pub fn keep(
         &self,
         place: &Place,
@@ -184,6 +200,9 @@ impl Covers {
         let mut kept = self.kept();
         let name = Name::of(place);
         self.delete(&mut kept, name);
+        if let Some(cover) = self.twin(&mut kept, name, version) {
+            return Some(cover);
+        }
         let kind = Kind {
             version: version.unwrap_or(0),
             length: length.map_or(0, |length| (length * 1000.0) as u64),
@@ -373,6 +392,29 @@ mod tests {
         assert_eq!(covers.find(&place, version(Some(2), None)), None);
         assert!(!Path::new(&known.path).exists());
         assert_eq!(covers.used(), 0);
+    }
+
+    #[test]
+    fn one_file_has_one_cover_wherever_it_is() {
+        let folder = Folder::new("twin");
+        let covers = folder.covers();
+        let [here, copy] = ["/a/film.mkv", "/b/film.mkv"].map(Place::file);
+        let now = version(Some(10), Some(20));
+        let kept = covers.keep(&here, now, Some(61.5), JPEG);
+        assert!(kept.is_some());
+        // Found for the copy, and not kept again when both were taken at the same time.
+        assert_eq!(covers.find(&copy, now), kept);
+        assert_eq!(covers.keep(&copy, now, Some(61.5), JPEG), kept);
+        assert_eq!(covers.used(), 4);
+        // Another file of that name, or nobody can tell.
+        assert_eq!(covers.find(&copy, version(Some(11), Some(20))), None);
+        assert_eq!(covers.find(&copy, None), None);
+        assert_eq!(covers.find(&Place::file("/b/other.mkv"), now), None);
+        // It goes with the film it was taken of. The copy gets one of its own then.
+        covers.only(&[Place::file("/a")], []);
+        assert_eq!(covers.find(&copy, now), None);
+        let own = covers.keep(&copy, now, None, JPEG);
+        assert_eq!(covers.find(&here, now), own);
     }
 
     #[test]
