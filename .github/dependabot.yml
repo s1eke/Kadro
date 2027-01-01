@@ -1,0 +1,36 @@
+# Once a week, a pull request for the crates and one for the actions. Holes that
+# become known do not wait for it.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      timezone: Asia/Shanghai
+    # By then others have found out what is wrong with a new version.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+    groups:
+      crates:
+        update-types: [minor, patch]
+    ignore:
+      # They go with the NSH that builds the app, which is changed by hand in
+      # .github/actions/setup and in the README.
+      - dependency-name: "nsh-*"
+
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+      timezone: Asia/Shanghai
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
