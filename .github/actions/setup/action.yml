@@ -16,6 +16,9 @@ inputs:
   cache:
     description: Whether to start from what an earlier run has built
     default: "true"
+  part:
+    description: What the job builds, if there are several of its name. Each starts from what it has built itself
+    default: ""
   version:
     description: The version to write into app/nsh.json, where every package takes it from
     default: ""
@@ -45,7 +48,8 @@ runs:
           )
         fi
         sudo apt-get update -qq
-        sudo apt-get install -y "${packages[@]}"
+        # What these recommend is a hundred packages more, and nothing here needs them.
+        sudo apt-get install -y --no-install-recommends "${packages[@]}"
 
     - name: Install Rust
       shell: bash
@@ -62,7 +66,13 @@ runs:
       with:
         # A test that fails does not make the build before it worthless.
         cache-on-failure: true
-        # There is room for 10 GB. Those of pull requests would push out the ones all others start from.
+        key: ${{ inputs.part }}
+        # NSH builds the app in a workspace of its own, which it writes first.
+        workspaces: |
+          .
+          app/.nsh/rust -> ../../target
+        # There is room for 10 GB, and those of `main` take 8.6. Those of pull requests would push out
+        # the ones all others start from.
         save-if: ${{ github.ref == 'refs/heads/main' }}
 
     - uses: native-shell/setup-nsh@1c198b17b9d7af36855917cf8c1934652c70e54c # v1.0.0

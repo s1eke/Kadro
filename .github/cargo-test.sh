@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Runs all Rust tests, for ci.yml. Some of them measure time, and the machines
-# of CI are shared. So what fails is run once more, one test after the other,
-# and a warning on the page of the run tells of it.
+# Runs the Rust tests of some crates, for ci.yml: cargo-test.sh --workspace
+# Some of them measure time, and the machines of CI are shared. So what fails is
+# run once more, one test after the other, and a warning on the page of the run
+# tells of it.
 set -uo pipefail
 log=$(mktemp)
-all=(cargo test --workspace --locked --no-fail-fast)
+all=(cargo test --locked --no-fail-fast "$@")
 "${all[@]}" 2>&1 | tee "$log" && exit
 # A line for each test that failed: "remux::tests::takes_blocks_apart". One that
 # crashes takes the others with it, and nobody says which it was. Then it is what
@@ -30,7 +31,7 @@ while read -r one; do
   fi
 done <<< "$failed"
 if [ ${#tests[@]} -gt 0 ]; then
-  # With all crates, as before, or Cargo would build most of them anew.
+  # With the same crates as before, or Cargo would build most of them anew.
   "${all[@]}" -- --exact "${tests[@]}" --test-threads 1 2>&1 | tee "$log" || status=1
   # Where no test has such a name, none fails either.
   passed=$(awk '/^test result: ok/ { all += $4 } END { print all + 0 }' "$log")

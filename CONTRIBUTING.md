@@ -86,7 +86,7 @@ cd app && nsh check && tools/test.sh
 
 GitHub Actions 每次都会：
 
-- 在 Linux、Windows 和 macOS 上跑测试，看 Android 和 iOS 的代码能不能编译（[ci.yml](.github/workflows/ci.yml)）。
+- 在 Linux、Windows 和 macOS 上跑测试，看 Android 和 iOS 的代码能不能编译（[ci.yml](.github/workflows/ci.yml)）。只改了文档的不跑。
 - 查依赖里的已知漏洞和许可，查代码和工作流里的安全问题（[security.yml](.github/workflows/security.yml)）。依赖的规则在 [deny.toml](deny.toml) 里。
 
 每天凌晨从 `main` 构建所有平台的安装包，测试全部通过才发布到 [nightly](https://github.com/s1eke/Kadro/releases/tag/nightly)（[nightly.yml](.github/workflows/nightly.yml)）。想提前拿到某个分支的安装包，在 Actions 页手动运行 Package。
