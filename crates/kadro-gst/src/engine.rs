@@ -376,6 +376,7 @@ impl Engine {
         self.lacking.take();
         (self.listener)(Event::Reopening);
         self.shut();
+        self.choice.set_open(false);
         let _ = self.playbin.set_state(gst::State::Paused);
         self.sync_state();
     }
@@ -579,6 +580,7 @@ impl Engine {
     /// The decoders are chosen, and it can seek.
     fn on_open(&self) {
         self.software.take();
+        self.choice.set_open(true);
         if !self.told.replace(true) {
             let has = |kind| {
                 let streams = self.streams.borrow();

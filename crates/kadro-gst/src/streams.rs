@@ -1,9 +1,6 @@
 //! Which streams of a film are played, and which of them cannot be.
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
-};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gst::prelude::*;
 
@@ -28,22 +25,45 @@ pub struct Sound {
 
 /// The sound to play, by its number among those of the film. Threads of the
 /// pipeline ask for it.
-#[derive(Clone)]
-pub(crate) struct Choice(Arc<AtomicUsize>);
+#[derive(Clone, Default)]
+pub(crate) struct Choice(Arc<Mutex<Chosen>>);
 
-impl Default for Choice {
-    fn default() -> Self {
-        Choice(Arc::new(AtomicUsize::new(usize::MAX)))
-    }
+#[derive(Default)]
+struct Chosen {
+    sound: Option<usize>,
+    /// The pipeline is open, and before that: what it was told.
+    open: bool,
+    told: Option<Option<usize>>,
 }
 
 impl Choice {
     pub(crate) fn set(&self, sound: usize) {
-        self.0.store(sound, Ordering::Relaxed);
+        self.lock().sound = Some(sound);
     }
 
     pub(crate) fn get(&self) -> Option<usize> {
-        Some(self.0.load(Ordering::Relaxed)).filter(|sound| *sound != usize::MAX)
+        self.lock().sound
+    }
+
+    /// What to answer the pipeline. While it opens it asks about one stream
+    /// after the other, several times over. Were another sound chosen in the
+    /// middle of that, it would hear yes for both, and GStreamer 1.24 then
+    /// waits for ever. So that one has to wait until the pipeline is open.
+    fn answer(&self) -> Option<usize> {
+        let mut chosen = self.lock();
+        let sound = chosen.sound;
+        if chosen.open { sound } else { *chosen.told.get_or_insert(sound) }
+    }
+
+    /// The pipeline is open now, or begins to open anew.
+    pub(crate) fn set_open(&self, open: bool) {
+        let mut chosen = self.lock();
+        chosen.open = open;
+        chosen.told = None;
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Chosen> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -71,7 +91,7 @@ pub(crate) fn pick(playbin: &gst::Element, choice: Option<&Choice>) {
         let collection = args.get(1)?.get::<gst::StreamCollection>().ok()?;
         let stream = args.get(2)?.get::<gst::Stream>().ok()?;
         let all: Vec<_> = collection.iter().collect();
-        Some(i32::from(is_wanted(&all, &stream, choice.as_ref())).to_value())
+        Some(i32::from(is_wanted(&all, &stream, choice.as_ref().map(Choice::answer))).to_value())
     });
 }
 
@@ -80,11 +100,11 @@ pub(crate) fn pick(playbin: &gst::Element, choice: Option<&Choice>) {
 /// Not when nothing here decodes it: GStreamer finds that out by itself, but
 /// asks once more in the meantime, and version 1.24 then waits for it for good.
 /// Where there is nothing else to play, it is the one to fail with.
-fn is_wanted(all: &[gst::Stream], stream: &gst::Stream, choice: Option<&Choice>) -> bool {
+fn is_wanted(all: &[gst::Stream], stream: &gst::Stream, sound: Option<Option<usize>>) -> bool {
     if !stream.stream_type().intersects(gst::StreamType::VIDEO | gst::StreamType::AUDIO) {
         return false;
     }
-    let best = best(all, choice);
+    let best = best(all, sound);
     if best.iter().any(can_decode) {
         best.contains(stream) && can_decode(stream)
     } else {
@@ -92,15 +112,16 @@ fn is_wanted(all: &[gst::Stream], stream: &gst::Stream, choice: Option<&Choice>)
     }
 }
 
-/// The picture and the sound of `all` that are to be played, if they can be.
-fn best(all: &[gst::Stream], choice: Option<&Choice>) -> Vec<gst::Stream> {
+/// The picture of `all` that is to be played, if it can be, and the sound with
+/// this number where one is wanted at all.
+fn best(all: &[gst::Stream], sound: Option<Option<usize>>) -> Vec<gst::Stream> {
     let first = |kind| {
         let same = || all.iter().filter(|stream| stream.stream_type().contains(kind));
         // Where nothing plays any of them, the first is the one to complain about.
         same().find(|stream| can_decode(stream)).or_else(|| same().next()).cloned()
     };
-    let sound = choice.and_then(|choice| {
-        let chosen = choice.get().and_then(|sound| in_file_order(all).into_iter().nth(sound));
+    let sound = sound.and_then(|number| {
+        let chosen = number.and_then(|number| in_file_order(all).into_iter().nth(number));
         chosen.filter(can_decode).or_else(|| first(gst::StreamType::AUDIO))
     });
     first(gst::StreamType::VIDEO).into_iter().chain(sound).collect()
@@ -156,7 +177,7 @@ pub(crate) struct Lacking(Vec<gst::Caps>);
 impl Lacking {
     /// Goes through the streams of a film for what [`pick`] had to leave out.
     pub(crate) fn look_through(&mut self, all: &[gst::Stream], choice: &Choice) {
-        for stream in best(all, Some(choice)) {
+        for stream in best(all, Some(choice.get())) {
             if let Some(format) = stream.caps()
                 && !can_decode(&stream)
             {
@@ -220,7 +241,7 @@ mod tests {
     }
 
     fn asked_for(film: &[gst::Stream], choice: Option<&Choice>) -> Vec<bool> {
-        film.iter().map(|stream| is_wanted(film, stream, choice)).collect()
+        film.iter().map(|stream| is_wanted(film, stream, choice.map(Choice::get))).collect()
     }
 
     fn lacking(film: &[gst::Stream], choice: &Choice) -> Vec<String> {
@@ -240,6 +261,25 @@ mod tests {
         choice.set(1);
         assert_eq!(asked_for(&film, Some(&choice)), [true, false, true, false]);
         assert!(lacking(&film, &choice).is_empty());
+    }
+
+    #[test]
+    fn a_sound_chosen_while_a_film_opens_waits_until_it_is_open() {
+        let film = film(&["video/x-raw", "audio/x-raw", "audio/x-raw"]);
+        let choice = Choice::default();
+        let ask = |stream: &gst::Stream| is_wanted(&film, stream, Some(choice.answer()));
+        let ask_all = || film.iter().map(ask).collect::<Vec<_>>();
+        assert!(ask(&film[1]));
+        choice.set(1);
+        assert!(!ask(&film[2]), "both at once");
+        assert_eq!(ask_all(), [true, true, false]);
+        choice.set_open(true);
+        assert_eq!(ask_all(), [true, false, true]);
+        // Opened anew, it begins with the last one.
+        choice.set_open(false);
+        assert_eq!(ask_all(), [true, false, true]);
+        choice.set(0);
+        assert_eq!(ask_all(), [true, false, true]);
     }
 
     #[test]

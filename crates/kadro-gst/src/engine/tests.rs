@@ -85,10 +85,10 @@ pub(super) fn with_speakers(count: i32, clip: &Path, rate: f64, body: impl FnOnc
 
 /// The same with a pipeline that `before` had in hand while it was still down.
 pub(super) fn with_pipeline(clip: &Path, before: impl FnOnce(&gst::Bin), body: impl FnOnce(&Rig)) {
-    run(1, clip, 1.0, before, body);
+    run(1, clip, 1.0, |engine| before(engine.playbin.downcast_ref().unwrap()), body);
 }
 
-fn run(count: i32, clip: &Path, rate: f64, before: impl FnOnce(&gst::Bin), body: impl FnOnce(&Rig)) {
+pub(super) fn run(count: i32, clip: &Path, rate: f64, before: impl FnOnce(&Engine), body: impl FnOnce(&Rig)) {
     let context = glib::MainContext::new();
     let inner = context.clone();
     context
@@ -103,7 +103,7 @@ fn run(count: i32, clip: &Path, rate: f64, before: impl FnOnce(&gst::Bin), body:
                 heard.borrow_mut().push(format!("{event:?}"));
             })
             .unwrap();
-            before(engine.playbin.downcast_ref().unwrap());
+            before(&engine);
             engine.playbin.set_state(gst::State::Paused).unwrap();
             let rig = Rig { engine, events, sound, context: inner };
             rig.until("prepared", || rig.engine.prepared.get());
@@ -198,7 +198,7 @@ impl Heard {
 }
 
 /// The frequency of a tone, from where it crosses zero upwards.
-fn pitch(sound: &[f32]) -> f64 {
+pub(super) fn pitch(sound: &[f32]) -> f64 {
     let crossings: Vec<f64> = sound
         .windows(2)
         .enumerate()

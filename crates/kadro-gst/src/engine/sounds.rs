@@ -1,10 +1,17 @@
 //! Films with several sounds: which of them is heard, and changing to another.
 
-use std::time::Duration;
+use std::{
+    sync::atomic::{AtomicUsize, Ordering},
+    time::Duration,
+};
 
 use tempfile::TempPath;
 
-use super::{missing::film, tests::with_clip, *};
+use super::{
+    missing::film,
+    tests::{pitch, run, with_clip},
+    *,
+};
 
 const PICTURE: &str = "videotestsrc num-buffers=600 ! video/x-raw,width=160,height=90,framerate=30/1 \
      ! vp8enc deadline=1 keyframe-max-dist=60";
@@ -85,6 +92,41 @@ fn of_sounds_chosen_in_a_row_the_last_is_heard() {
         let heard = rig.listen();
         assert!((heard.pitch - 880.0).abs() < 3.0, "{heard:?}");
     });
+}
+
+/// The app may choose one at any moment. While a film opens, GStreamer goes
+/// through its streams again with each part that it puts in.
+#[test]
+fn a_sound_chosen_while_the_film_opens_is_heard() {
+    let film = film_with_tones();
+    let open = |chosen_with: usize| {
+        let parts = Arc::new(AtomicUsize::new(0));
+        let choose = |engine: &Engine| {
+            let (choice, parts) = (engine.choice.clone(), parts.clone());
+            let playbin: &gst::Bin = engine.playbin.downcast_ref().unwrap();
+            playbin.connect_deep_element_added(move |_, whole, _| {
+                let asks = whole.factory().is_some_and(|factory| factory.name() == "decodebin3");
+                if asks && parts.fetch_add(1, Ordering::Relaxed) == chosen_with {
+                    choice.set(1);
+                }
+            });
+        };
+        let (mut put_in, mut heard) = (0, 0.0);
+        run(1, &film, 1.0, choose, |rig| {
+            put_in = parts.load(Ordering::Relaxed);
+            rig.engine.play();
+            rig.settle();
+            rig.run_for(Duration::from_millis(200));
+            heard = pitch(&rig.hear(Duration::from_millis(400)));
+        });
+        (put_in, heard)
+    };
+    let (parts, heard) = open(usize::MAX);
+    assert!(parts > 0 && (heard - 440.0).abs() < 5.0, "{parts} parts, {heard} Hz");
+    for part in 0..parts {
+        let (_, heard) = open(part);
+        assert!((heard - 660.0).abs() < 5.0, "chosen with part {part} of {parts}: {heard} Hz");
+    }
 }
 
 #[test]
