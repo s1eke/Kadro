@@ -8,7 +8,7 @@ import { MS } from "../ui/motion";
 import { modeBefore, onButtons, titleBar } from "../ui/window";
 import type { Session } from "./session";
 
-export type PanelName = "speed" | "subtitles" | "queue" | "more";
+export type PanelName = "speed" | "subtitles" | "queue";
 
 /** How long the controls stay after the last thing the user did. */
 const REST = 2500;
@@ -29,6 +29,8 @@ export type Stage = ReturnType<typeof createStage>;
 export function createStage(session: Session, isOnButtons: () => boolean | Promise<boolean> = onButtons) {
   const awake = signal(true);
   const panel = signal<PanelName | null>(null);
+  /** The menu of one of the controls is open. */
+  const menu = signal(false);
   const note = signal<Note | null>(null);
   /** The pointer is on the seek bar. */
   const pointing = signal(false);
@@ -44,7 +46,7 @@ export function createStage(session: Session, isOnButtons: () => boolean | Promi
 
   const shown = computed(
     () =>
-      awake() || pointing() || panel() !== null || still() || session.ended() || session.scrub() !== null ||
+      awake() || pointing() || panel() !== null || menu() || still() || session.ended() || session.scrub() !== null ||
       // Nothing is behind them, and the way back is among them.
       session.failure() !== null ||
       // Who hears the screen instead of seeing it finds nothing there without them.
@@ -134,7 +136,7 @@ export function createStage(session: Session, isOnButtons: () => boolean | Promi
   });
 
   return {
-    panel, note, pointing, turned, filling, facts, pinned, shown, wake, left, putAway, moved, tell, full, setFull,
+    panel, menu, note, pointing, turned, filling, facts, pinned, shown, wake, left, putAway, moved, tell, full, setFull,
     toggle: (name: PanelName) => panel.set(panel() === name ? null : name),
   };
 }

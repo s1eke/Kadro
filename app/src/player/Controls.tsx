@@ -293,6 +293,7 @@ function More(props: PlayerParts & { speed?: boolean }): JSX.Element {
       align="end"
       trigger={<Trigger kind="bare" {...TOOL} icon="ellipsis" label={t("action.more")} />}
       entries={() => [props.speed && props.commands.pace(), ...props.commands.more()]}
+      onOpen={props.stage.menu.set}
     />
   );
 }

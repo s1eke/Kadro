@@ -4,7 +4,7 @@ import "../../assets/fonts/MartianMono-CnRg.ttf";
 import { effect, mount, Text, View } from "nsh";
 import { touch } from "../../src/nav";
 import { createCommands } from "../../src/player/commands";
-import { LowerBand, type PlayerParts, ThumbControls } from "../../src/player/Controls";
+import { LowerBand, type PlayerParts, ThumbControls, UpperBand } from "../../src/player/Controls";
 import { Countdown } from "../../src/player/Countdown";
 import { at, fromAddress, queue } from "../../src/player/queue";
 import { createSession } from "../../src/player/session";
@@ -60,7 +60,11 @@ function Films() {
         <Text testID="controls">{stage.shown() ? "there" : "away"}</Text>
       </View>
       <ContextMenu entries={commands.menu} disabled={touch}>
-        <View testID="picture" class="h-40" />
+        <View testID="picture" class="h-40">
+          <If when={touch}>
+            <UpperBand {...parts} title="The film" />
+          </If>
+        </View>
       </ContextMenu>
       <View class="flex-1">
         <LowerBand {...parts} />

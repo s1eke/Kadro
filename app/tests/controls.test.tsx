@@ -89,9 +89,25 @@ describe("the button that plays stands in the middle of the window", () => {
   }
 });
 
-describe("a panel whose button goes", () => {
-  const controls = (app: App) => app.texts("id:controls")[0];
+/** Whether they are on the film. */
+const controls = (app: App) => app.texts("id:controls")[0];
 
+describe("the menu of more actions", () => {
+  for (const platform of ["linux", "android"] as const) {
+    test(`holds the controls it hangs on, on ${platform}`, async () => {
+      const app = await start(platform, { clock: {}, width: platform === "android" ? 411 : 1180 });
+      await app.press("label:More");
+      await app.waitFor("role:menuitem");
+      await app.clock!.runFor(10_000);
+      expect(controls(app)).toBe("there");
+      await app.keyboard.press("escape");
+      await app.clock!.runFor(3000);
+      expect(controls(app)).toBe("away");
+    });
+  }
+});
+
+describe("a panel whose button goes", () => {
   test("goes with it, and the keys it had", async () => {
     const app = await start("linux");
     const speed = () => app.texts("id:speed-open")[0];

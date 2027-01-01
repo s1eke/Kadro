@@ -185,6 +185,7 @@ export function Menu(props: {
   align?: "start" | "center" | "end";
   placement?: "top" | "bottom";
   class?: string;
+  onOpen?: (open: boolean) => void;
 }) {
   const placement = () => props.placement ?? "bottom";
   const align = () => props.align ?? "start";
@@ -200,6 +201,7 @@ export function Menu(props: {
       placement={placement()}
       align={align()}
       onPosition={onPosition}
+      onOpenChange={({ open }) => props.onOpen?.(open)}
       trigger={props.trigger}
     >
       <Entries of={props.entries()} />
