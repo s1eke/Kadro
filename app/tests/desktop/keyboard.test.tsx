@@ -40,6 +40,7 @@ async function plays(app: App, place: string) {
 describe("the keyboard", () => {
   test("goes on from where it left a page", async () => {
     const app = await connected();
+    await app.press("label:Show as a list");
     await atFolder(app);
     await keys(app, "enter");
     await app.waitFor("Lighthouse E10");
@@ -58,7 +59,6 @@ describe("the keyboard", () => {
   test("goes over films as they lie on the page", async () => {
     // Three in a row.
     const app = await connected(960);
-    await app.press("label:Show pictures");
     await atFolder(app);
     await keys(app, "enter");
     await app.waitFor("Lighthouse E10");
@@ -83,10 +83,10 @@ describe("the keyboard", () => {
     await atFolder(app);
     await keys(app, "enter");
     await app.waitFor("Lighthouse E10");
-    // Past the columns' names, and the button that plays all.
-    await keys(app, "shift+tab", "shift+tab", "shift+tab", "shift+tab", "shift+tab", "enter");
-    await app.waitFor("label:Show as a list");
-    await keys(app, "enter");
+    // Past the button that plays all.
+    await keys(app, "shift+tab", "shift+tab", "enter");
     await app.waitFor("label:Show pictures");
+    await keys(app, "enter");
+    await app.waitFor("label:Show as a list");
   }, 60_000);
 });
