@@ -1,11 +1,24 @@
 // What plays, and what comes after it: as a list, and the panel that it floats in beside the film.
-import { computed, effect, List, type ListRef, Text, untracked, View, type ViewRef, windowSize } from "nsh";
+import {
+  computed,
+  createAnimatedValue,
+  effect,
+  List,
+  type ListRef,
+  signal,
+  Text,
+  untracked,
+  View,
+  type ViewRef,
+  windowSize,
+} from "nsh";
 import { t } from "nsh/i18n";
 import { entriesOf, noteOf } from "../store/actions";
 import { roughly } from "../store/format";
 import { seenOf, stillOf } from "../store/library";
 import { Bars } from "../ui/bars";
 import { Button, RING } from "../ui/button";
+import { ASIDE, Ends } from "../ui/ends";
 import { ContextMenu, GLASS, SURFACE } from "../ui/menu";
 import { fromSide, moves, rearrange, TINT } from "../ui/motion";
 import { Movable } from "../ui/movable";
@@ -63,22 +76,30 @@ export function QueueStrip(props: { session: Session; shown: boolean }) {
     turn();
     untracked(() => list?.scrollToIndex({ index: at(), viewPosition: 0.4, animated: moves() }));
   });
+  const scrolled = createAnimatedValue(0);
+  const height = signal(0);
   return (
-    <List
-      ref={(node) => (list = node)}
-      class="flex-1"
-      contentStyle={{ paddingBottom: FOOT }}
-      fadingEdgeLength={FADED}
-      each={queue()}
-      estimatedItemSize={ROW}
-      initialScrollIndex={Math.max(0, at() - 1)}
-    >
-      {(item, index) => (
-        <Movable of="queue" index={index()} onMove={move}>
-          <Piece {...props} item={item()} index={index()} />
-        </Movable>
-      )}
-    </List>
+    <View class="min-h-0 flex-1" onLayout={({ bounds }) => height.set(bounds.size.height)}>
+      <List
+        ref={(node) => (list = node)}
+        class="flex-1"
+        contentStyle={{ paddingBottom: FOOT }}
+        scrollValue={scrolled}
+        fadingEdgeLength={ASIDE ? 0 : FADED}
+        each={queue()}
+        estimatedItemSize={ROW}
+        initialScrollIndex={Math.max(0, at() - 1)}
+      >
+        {(item, index) => (
+          <Movable of="queue" index={index()} onMove={move}>
+            <Piece {...props} item={item()} index={index()} />
+          </Movable>
+        )}
+      </List>
+      <If when={ASIDE && height() > 0}>
+        <Ends scrolled={scrolled} far={queue().length * ROW + FOOT - height()} />
+      </If>
+    </View>
   );
 }
 

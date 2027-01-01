@@ -82,3 +82,12 @@ test("the keyboard passes over a queue that is closed again", async () => {
   await app.keyboard.press("enter");
   expect(app.texts("id:pressed")).toEqual(["Below"]);
 });
+
+// How much of an end is to be seen hangs on how far it is scrolled. Tests are not told that.
+test("the ends of a queue on Linux are only shaded where there is more of it than fits", async () => {
+  const shades = (app: App) => app.count("id:above") + app.count("id:below");
+  expect(shades(await start())).toBe(0);
+  const app = await open("./parts/queue.tsx", { platform: "linux", width: 320, height: 240, locale: "en-US" });
+  await app.waitFor("id:order");
+  expect(shades(app)).toBe(2);
+});
