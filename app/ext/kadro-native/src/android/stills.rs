@@ -152,13 +152,15 @@ impl Retriever {
     }
 
     fn new(open: impl FnOnce(&mut JNIEnv, &JObject) -> Jni<()>) -> Jni<Self> {
-        with_env(|env| {
+        let made = with_env(|env| {
             let made = env.new_object("android/media/MediaMetadataRetriever", "()V", &[])?;
-            // Frees the decoder whatever happens from here on.
-            let retriever = Retriever(env.new_global_ref(&made)?);
-            open(env, &made)?;
-            Ok(retriever)
-        })
+            env.new_global_ref(&made)
+        })?;
+        // Frees the decoder whatever happens from here on. Out here, since what Java throws is
+        // taken where `with_env` ends: a call before that ends the app.
+        let retriever = Retriever(made);
+        with_env(|env| open(env, &retriever.0))?;
+        Ok(retriever)
     }
 
     /// In seconds.
