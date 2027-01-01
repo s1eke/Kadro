@@ -53,7 +53,7 @@ onLinux("a card tells a film's size, for its picture tells its length already", 
   // Who hears the page hears the length.
   await app.waitFor("label:Island，1 小时 30 分钟");
   const [shown] = app.texts("id:folder");
-  expect(shown).toMatch(/Island\s*[\d.]+ [kM]B/);
+  expect(shown).toMatch(/Island\s*[\d.]+\s[kM]B/);
   expect(shown).toContain("1:30:00");
   expect(shown).not.toContain("小时");
 });

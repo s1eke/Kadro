@@ -47,7 +47,8 @@ export function bytes(size: number | null | undefined): string {
   if (unit === 0) count = size > 0 ? Math.max(1, count) : 0;
   const digits = unit === 0 || count >= 100 ? 0 : 1;
   const format = { style: "unit", unit: units[unit], unitDisplay: "short", maximumFractionDigits: digits } as const;
-  return new Intl.NumberFormat(locale(), format).format(count);
+  // No line ends between the number and its unit.
+  return new Intl.NumberFormat(locale(), format).format(count).replace(" ", "\u00a0");
 }
 
 /** `3.2 MB/s` */

@@ -1,7 +1,7 @@
 // What is said on the film itself: that it is waited for, and that there is no picture to be had.
 import { cleanup, effect, type JSX, signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
-import { touch } from "../nav";
+import { layout, touch } from "../nav";
 import { pace, roughly } from "../store/format";
 import { Busy } from "../ui/busy";
 import { Button } from "../ui/button";
@@ -83,9 +83,18 @@ export function Waits(props: PlayerParts & { up: number; onCard: OnCard }) {
       </If>
       <If when={slow() && !session.rolling() && net()}>
         <Card onCard={props.onCard}>
-          <View class={`min-h-[46px] max-w-full flex-row items-center gap-3 rounded-panel px-4 py-2 ${SHADE}`}>
-            <Busy />
-            <Text class="min-w-0 shrink text-body text-white">{coming()}</Text>
+          {/* In a narrow window the button goes below words that would have less than half of it beside it. */}
+          <View
+            class={`min-h-[46px] max-w-full flex-row items-center justify-end gap-x-3 gap-y-2 rounded-panel px-4 py-2 ${
+              layout() === "narrow" ? "flex-wrap" : ""
+            } ${SHADE}`}
+          >
+            <View
+              class={`flex-row items-center gap-3 ${layout() === "narrow" && wait() !== null ? "min-w-52 flex-1" : "min-w-0 shrink"}`}
+            >
+              <Busy />
+              <Text class="min-w-0 shrink text-body text-white">{coming()}</Text>
+            </View>
             <If when={wait() !== null && session.resumed() !== null}>
               <Button
                 kind="veil"
