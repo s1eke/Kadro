@@ -72,58 +72,97 @@ fn is_hidden(entry: &fs::DirEntry) -> bool {
 
 /// What is in a folder, but for what is not meant to be seen.
 pub fn browse(folder: &Path) -> io::Result<Vec<Entry>> {
+    Ok(listed(folder)?.into_iter().map(|(entry, _)| entry).collect())
+}
+
+/// The same, and whether each is a link to something that is elsewhere.
+fn listed(folder: &Path) -> io::Result<Vec<(Entry, bool)>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(folder)? {
-        let entry = entry.ok().filter(|entry| !is_hidden(entry));
         // One that went away meanwhile, or has a name that is no text.
-        let Some(entry) = entry.and_then(|entry| read(&entry.path())) else {
+        let Some(entry) = entry.ok().filter(|entry| !is_hidden(entry)).and_then(|entry| told(&entry)) else {
             continue;
         };
-        if !is_litter(&entry.name) {
+        if !is_litter(&entry.0.name) {
             entries.push(entry);
         }
     }
-    entries.sort_by(|a, b| in_order((&a.name, a.folder), (&b.name, b.folder)));
+    entries.sort_by(|(a, _), (b, _)| in_order((&a.name, a.folder), (&b.name, b.folder)));
     Ok(entries)
+}
+
+/// What the list of a folder tells of something in it. Windows has all of that at hand there, while
+/// to open each file for it takes long, above all on a drive of the network. Of a link it tells of
+/// the link itself.
+fn told(entry: &fs::DirEntry) -> Option<(Entry, bool)> {
+    let data = entry.metadata().ok()?;
+    match data.is_symlink() {
+        true => Some((read(&entry.path())?, true)),
+        false => Some((entry_of(&entry.path(), &data)?, false)),
+    }
 }
 
 /// The videos among files and folders the user opened or dropped, folders
 /// looked through, each video once.
 pub fn videos_in(paths: &[PathBuf]) -> Vec<Entry> {
-    let mut videos = Vec::new();
-    let mut seen = HashSet::new();
-    for path in paths {
-        collect(path, 0, &mut videos, &mut seen);
-    }
-    videos
+    Search::default().through(paths)
 }
 
-fn collect(path: &Path, depth: usize, videos: &mut Vec<Entry>, seen: &mut HashSet<PathBuf>) {
-    // A link may lead back to a folder above it.
-    let real = path.canonicalize().unwrap_or_else(|_| path.to_owned());
-    if videos.len() >= MOST || !seen.insert(real) {
-        return;
-    }
-    let Some(entry) = read(path) else {
-        return;
-    };
-    if entry.folder {
-        if depth < DEEPEST {
-            let mut entries = browse(path).unwrap_or_default();
-            // A season's episodes before its extras.
-            entries.sort_by_key(|entry| entry.folder);
-            for entry in entries {
-                collect(Path::new(&entry.path), depth + 1, videos, seen);
+/// Where something is, whichever links lead there.
+fn real(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_owned())
+}
+
+/// A walk through folders.
+#[derive(Default)]
+struct Search {
+    videos: Vec<Entry>,
+    /// Where they and the folders are. A link may lead back to a folder above it.
+    seen: HashSet<PathBuf>,
+}
+
+impl Search {
+    /// The videos among these files and folders.
+    fn through(mut self, paths: &[PathBuf]) -> Vec<Entry> {
+        for path in paths {
+            if let Some(entry) = read(path) {
+                self.take(entry, real(path), 0);
             }
         }
-    } else if is_video(&entry.name) {
-        videos.push(entry);
+        self.videos
+    }
+
+    /// Takes in a file or folder that is at `real`.
+    fn take(&mut self, entry: Entry, real: PathBuf, depth: usize) {
+        if entry.folder {
+            self.look_into(Path::new(&entry.path), real, depth);
+        } else if is_video(&entry.name) && self.videos.len() < MOST && self.seen.insert(real) {
+            self.videos.push(entry);
+        }
+    }
+
+    fn look_into(&mut self, folder: &Path, at: PathBuf, depth: usize) {
+        if depth >= DEEPEST || self.videos.len() >= MOST || !self.seen.insert(at.clone()) {
+            return;
+        }
+        // It may be closed to the user, or on a drive that is gone. Nobody knows what is in it then.
+        let Ok(mut entries) = listed(folder) else { return };
+        // A season's episodes before its extras.
+        entries.sort_by_key(|(entry, _)| entry.folder);
+        for (entry, is_link) in entries {
+            // What is no link is where its folder is: that takes no look at the disk.
+            let at = if is_link { real(Path::new(&entry.path)) } else { at.join(&entry.name) };
+            self.take(entry, at, depth + 1);
+        }
     }
 }
 
 /// The file or folder at `path`.
 pub fn read(path: &Path) -> Option<Entry> {
-    let data = fs::metadata(path).ok()?;
+    entry_of(path, &fs::metadata(path).ok()?)
+}
+
+fn entry_of(path: &Path, data: &fs::Metadata) -> Option<Entry> {
     let modified = data.modified().ok();
     let modified = modified.and_then(|time| time.duration_since(UNIX_EPOCH).ok());
     Some(Entry {
@@ -236,5 +275,21 @@ mod tests {
         let folder = folder(&["a/1.mkv"]);
         std::os::unix::fs::symlink(folder.path(), folder.path().join("a/up")).unwrap();
         assert_eq!(names(&videos_in(&[folder.path().to_owned()])), ["1.mkv"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finds_what_links_lead_to_once() {
+        let (folder, other) = (folder(&["a.mkv"]), folder(&["b.mkv"]));
+        let link = |to: &Path, name: &str| std::os::unix::fs::symlink(to, folder.path().join(name)).unwrap();
+        link(other.path(), "other");
+        link(other.path(), "other again");
+        link(&folder.path().join("a.mkv"), "same.mkv");
+        let videos = videos_in(&[folder.path().to_owned()]);
+        assert_eq!(names(&videos), ["a.mkv", "b.mkv"]);
+        assert_eq!(videos[1].size, Some(1));
+        // Nor does it matter in which order they are found.
+        let both = [other.path().join("b.mkv"), folder.path().to_owned()];
+        assert_eq!(names(&videos_in(&both)), ["b.mkv", "a.mkv"]);
     }
 }
