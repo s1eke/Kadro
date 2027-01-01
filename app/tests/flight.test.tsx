@@ -3,7 +3,7 @@
 import { type App, expect, open, type OpenOptions, test } from "nsh/test";
 import { around, fitted } from "../src/player/picture";
 import { MS } from "../src/ui/motion";
-import { broughtTo, pointerAt } from "../src/ui/pointer";
+import { broughtTo, OPENS, pointerAt, windowOpens } from "../src/ui/pointer";
 
 /** Milliseconds: how long the picture flies. */
 const FLIGHT = 300;
@@ -102,6 +102,10 @@ test("without motion there is no picture on its way", async () => {
 
 test("a pointer that rests points at nothing that comes beneath it", async () => {
   const place = { x: 40, y: 60 };
+  // All that is known of it first is where it is.
+  expect(broughtTo({ x: 0, y: 0 })).toBe(false);
+  pointerAt({ x: 0, y: 0 });
+  expect(broughtTo({ x: 0, y: 0 })).toBe(false);
   pointerAt(place);
   // Who hears of the same move first is not known.
   expect(broughtTo(place)).toBe(true);
@@ -109,6 +113,18 @@ test("a pointer that rests points at nothing that comes beneath it", async () =>
   pointerAt(place);
   expect(broughtTo(place)).toBe(false);
   expect(broughtTo({ x: 41, y: 60 })).toBe(true);
+});
+
+test("a window that opens beneath a pointer does not move it", async () => {
+  windowOpens();
+  pointerAt({ x: 40, y: 61 });
+  expect(broughtTo({ x: 40, y: 61 })).toBe(false);
+  // The next one is heard of by others first.
+  expect(broughtTo({ x: 40, y: 62 })).toBe(false);
+  await new Promise((resolve) => setTimeout(resolve, OPENS + 20));
+  expect(broughtTo({ x: 40, y: 61 })).toBe(false);
+  pointerAt({ x: 40, y: 63 });
+  expect(broughtTo({ x: 40, y: 63 })).toBe(true);
 });
 
 type Views = ReturnType<App["layoutTree"]>;

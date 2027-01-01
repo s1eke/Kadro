@@ -18,7 +18,7 @@ import { settings } from "./src/store/settings";
 import { Questions } from "./src/ui/dialog";
 import { useFonts } from "./src/ui/fonts";
 import { led } from "./src/ui/picture";
-import { pointerAt } from "./src/ui/pointer";
+import { pointerAt, windowOpens } from "./src/ui/pointer";
 import { Failed } from "./src/ui/state";
 import { Notices, say } from "./src/ui/toast";
 import { useTouchSizes } from "./src/ui/touch";
@@ -41,6 +41,8 @@ function App() {
   useFonts();
   fitScreen();
   keepPlace();
+  // With the second frame the first one can be seen.
+  requestAnimationFrame(() => requestAnimationFrame(windowOpens));
   // The lights go out for a film.
   effect(() => {
     const scheme = playerShown() || opening() ? "dark" : settings.appearance();
