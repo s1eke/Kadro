@@ -27,8 +27,8 @@ export interface Loop {
 /** What Android says when its media service fell over. All players on the device share it, and one broken film is enough. It is back in a moment. */
 const FELL_OVER = /^media error 100\b/;
 
-/** Seconds the countdown leader runs before the next video. */
-const COUNTDOWN = 3;
+/** Seconds until the next video begins. */
+export const COUNTDOWN = 3;
 
 /** The seconds a jump may take. From a server that gives a film from its beginning only, all before the place has to come first. */
 const PATIENCE = 20;

@@ -5,6 +5,7 @@ import { effect, mount, Text, View } from "nsh";
 import { touch } from "../../src/nav";
 import { createCommands } from "../../src/player/commands";
 import { LowerBand, type PlayerParts, ThumbControls } from "../../src/player/Controls";
+import { Countdown } from "../../src/player/Countdown";
 import { at, fromAddress, queue } from "../../src/player/queue";
 import { createSession } from "../../src/player/session";
 import { createSounds } from "../../src/player/sounds";
@@ -15,7 +16,7 @@ import { Button } from "../../src/ui/button";
 import { ContextMenu, type Entry } from "../../src/ui/menu";
 
 /** With nothing in them, nothing is decoded: a run that ends while NVIDIA's decoder is at work crashes. */
-const FILMS = ["First", "Second"].map((name) => `http://127.0.0.1:18393/${name}.mp4`);
+const [FIRST, SECOND, THIRD] = ["First", "Second", "Third"].map((name) => `http://127.0.0.1:18393/${name}.mp4`) as [string, string, string];
 const LENGTH = 1440;
 /** Longer than any film: no time takes more room. */
 const LONGEST = 36_000;
@@ -26,7 +27,7 @@ void start();
 const iconOf = (entry: Entry | undefined) => (entry && entry !== "-" ? entry.icon : undefined) ?? "none";
 
 function Films() {
-  queue.set(FILMS.map(fromAddress));
+  queue.set([FIRST, SECOND].map(fromAddress));
   const session = createSession(() => true);
   const stage = createStage(session);
   const sounds = createSounds(session);
@@ -53,6 +54,7 @@ function Films() {
       <View class="gap-2 p-4">
         <Button label="It ends" onPress={session.onEnd} />
         <Button label="It is long, fast and repeats" onPress={most} />
+        <Button label="There is a third" onPress={() => queue.update((now) => [...now, fromAddress(THIRD)])} />
         <Text testID="film">{`${at() + 1}, ${session.rolling() ? "on" : "not yet"}`}</Text>
         <Text testID="icon">{iconOf(commands.menu()[0])}</Text>
       </View>
@@ -63,6 +65,9 @@ function Films() {
         <If when={touch} else={<LowerBand {...parts} />}>
           <ThumbControls {...parts} />
         </If>
+      </View>
+      <View testID="countdown" class="h-80">
+        <Countdown session={session} />
       </View>
     </View>
   );

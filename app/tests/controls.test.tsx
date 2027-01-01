@@ -1,8 +1,8 @@
 // What the player's buttons say, on films that a player of the test plays.
 import { type App, describe, expect, open, test } from "nsh/test";
 
-async function start(platform: "linux" | "android") {
-  const app = await open("./parts/controls.tsx", { platform, width: 1180, height: 760, locale: "en-US", network: "live" });
+async function start(platform: "linux" | "android", more: { clock?: {} } = {}) {
+  const app = await open("./parts/controls.tsx", { platform, width: 1180, height: 760, locale: "en-US", network: "live", ...more });
   await app.waitFor("text:1, on", { timeout: 10_000 });
   return app;
 }
@@ -87,6 +87,44 @@ describe("the button that plays stands in the middle of the window", () => {
       expect(app.texts("id:speed-open")).toEqual(["2×"]);
     });
   }
+});
+
+describe("when a film is over", () => {
+  const announced = (app: App) => app.texts("id:countdown >> text:/First|Second|Third/");
+  const film = (app: App) => app.texts("id:film")[0]![0];
+
+  /** With the clock held: only what the test lets pass goes by. */
+  async function ended() {
+    const app = await start("linux", { clock: {} });
+    await app.press("label:There is a third");
+    await app.clock!.pause();
+    await app.press("label:It ends");
+    return app;
+  }
+
+  test("the next one begins after three seconds, and no other is announced meanwhile", async () => {
+    const app = await ended();
+    const seen = new Set<string>();
+    let began = 0;
+    for (let ms = 0; ms < 3600; ms += 16) {
+      for (const title of announced(app)) seen.add(title);
+      if (!began && film(app) === "2") began = ms;
+      await app.clock!.runFor(16);
+    }
+    expect([...seen]).toEqual(["Second"]);
+    expect(began).toBeGreaterThan(2900);
+    expect(announced(app)).toEqual([]);
+  });
+
+  test("it begins at once for who asks for that, and never for who stays", async () => {
+    const [now, never] = [await ended(), await ended()];
+    await now.press("id:countdown >> role:button[Play now]");
+    expect(film(now)).toBe("2");
+    await never.press("id:countdown >> role:button[Stay here]");
+    await never.clock!.runFor(5000);
+    expect(film(never)).toBe("1");
+    expect(announced(never)).toEqual([]);
+  });
 });
 
 describe("the seek bar", () => {

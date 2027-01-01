@@ -39,6 +39,7 @@ import { Failed } from "../ui/state";
 import { clearInPlayer, say, TALL } from "../ui/toast";
 import { beforeClosing } from "../ui/window";
 import { Grounds, LowerBand, type PlayerParts, ThumbControls, UpperBand } from "./Controls";
+import { Countdown } from "./Countdown";
 import { clearOf, CueLayer, isLow, standing } from "./Cues";
 import { createCommands, inPlayer } from "./commands";
 import { bottom, kept, TOP } from "./edges";
@@ -172,6 +173,7 @@ export function PlayerPage() {
         <View class="pointer-events-none absolute" style={around(picture(), windowSize())}>
           <Picture session={session} />
         </View>
+        <Countdown session={session} />
         <Grounds {...parts} />
         <CueLayer
           cues={subtitles.shown()}
@@ -360,9 +362,6 @@ function Centre(props: PlayerParts & { onCard: OnCard }) {
           </If>
         </Card>
       </If>
-      <If when={session.countdown()}>
-        {(left) => <Countdown {...props} left={left()} onCard={props.onCard} />}
-      </If>
       <If when={session.failure()}>
         {(code) => (
           <View class="absolute inset-0 justify-center bg-background">
@@ -410,32 +409,6 @@ function Centre(props: PlayerParts & { onCard: OnCard }) {
         )}
       </If>
     </>
-  );
-}
-
-/** Three, two, one: the next film. */
-function Countdown(props: PlayerParts & { left: number; onCard: OnCard }) {
-  const { session } = props;
-  return (
-    <View class="absolute inset-0">
-      <Still src={following() && stillOf(following()!)} title={following()?.title ?? ""} class="absolute inset-0" />
-      <View class="absolute inset-0 items-center justify-center bg-black/70">
-        <View class="size-24 items-center justify-center rounded-full border-2 border-white/40">
-          <Text class="text-display font-bold text-white">{props.left}</Text>
-        </View>
-      </View>
-      <Card onCard={props.onCard}>
-        <View class="max-w-full items-center gap-3 rounded-panel bg-film-frame px-5 py-3">
-          <Text class="line-clamp-1 text-body text-foreground">
-            {t("player.upNext", { title: following()?.title ?? "" })}
-          </Text>
-          <View class="flex-row gap-2">
-            <Button kind="primary" icon="play" text={t("player.playNow")} onPress={session.play} />
-            <Button text={t("player.stay")} onPress={session.stay} />
-          </View>
-        </View>
-      </Card>
-    </View>
   );
 }
 
