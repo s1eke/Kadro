@@ -49,9 +49,14 @@ const ROW = `group h-(--control) flex-row items-center gap-2.5 rounded-control p
 export const SURFACE =
   "rounded-panel border border-border bg-popover shadow-[0_12px_32px_var(--umbra),0_2px_6px_var(--umbra)]";
 
-/** What floats over things that move lets them through where the system can blur them. Linux cannot. */
-const BLURRED = platform.os === "linux" ? "" : "backdrop-blur-xl";
-/** A large one is opaque there. */
+/**
+ * Whether the system can blur what moves under a view. Linux cannot. On Android 12 NSH 0.11.1 shows what was there first
+ * for good: a bar stayed dark after a film, over a light page.
+ */
+const BLURS = platform.os === "android" ? Number(platform.version) >= 33 : platform.os !== "linux";
+/** What floats over things that move lets them through there. */
+const BLURRED = BLURS ? "backdrop-blur-xl" : "";
+/** A large one is opaque elsewhere. */
 export const GLASS = BLURRED ? `bg-popover/80 ${BLURRED}` : "bg-popover";
 /** A small one on a film, where nothing darkens that, can be read on white all the same. On a dark one its edge shows. */
 export const SHADE = `border border-white/15 bg-shade ${BLURRED}`;
