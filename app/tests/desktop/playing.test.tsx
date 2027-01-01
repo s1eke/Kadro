@@ -261,9 +261,11 @@ describe("a film", () => {
     // They make room for the controls.
     await app.wait(3000);
     // On the disc they end 70 lines above its lower edge. The film stands in the middle of the window, as wide as that.
+    // The screen may have less room than the window asks for.
     const { x, y, width, height } = app.layout("id:painted")!;
-    const film = { height: (1180 * 9) / 16, top: (760 - (1180 * 9) / 16) / 2 };
-    expect(Math.abs(x + width / 2 - 590)).toBeLessThanOrEqual(1);
+    const room = app.layout("id:player")!;
+    const film = { height: (room.width * 9) / 16, top: (room.height - (room.width * 9) / 16) / 2 };
+    expect(Math.abs(x + width / 2 - room.width / 2)).toBeLessThanOrEqual(1);
     expect(Math.abs(y + height - film.top - (film.height * 1010) / 1080)).toBeLessThanOrEqual(1);
     // What is said meanwhile stands right above where the controls would have them.
     const said = await says(app);
