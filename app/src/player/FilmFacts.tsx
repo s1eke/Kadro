@@ -49,10 +49,10 @@ function wide() {
 export const besideFacts = () => start() + wide() + AWAY;
 
 /**
- * `under` is how much of the window is taken at its lower edge. `onHeight` takes how high the card is, and nought when it
- * goes: short words make way for it.
+ * `under` is how much of the window is taken at its lower edge, and `up` how far above the middle the button that plays
+ * is. `onHeight` takes how high the card is, and nought when it goes: short words make way for it.
  */
-export function FilmFacts(props: PlayerParts & { under: number; onHeight: (height: number) => void }) {
+export function FilmFacts(props: PlayerParts & { under: number; up: number; onHeight: (height: number) => void }) {
   const { session, stage, onHeight } = props;
   cleanup(() => queueMicrotask(() => onHeight(0)));
   const told = signal<Facts | null>(null);
@@ -148,7 +148,7 @@ export function FilmFacts(props: PlayerParts & { under: number; onHeight: (heigh
     const { width, height } = windowSize();
     const button = PLAY / 2 + AWAY;
     const over = touch && start() + wide() > width / 2 - button;
-    return Math.max(LEAST, Math.min(height - props.under - 8, over ? height / 2 - button : height) - top());
+    return Math.max(LEAST, Math.min(height - props.under - 8, over ? height / 2 - props.up - button : height) - top());
   };
   /** How high all of them are, and how much of that there is room for. */
   const all = signal(0);

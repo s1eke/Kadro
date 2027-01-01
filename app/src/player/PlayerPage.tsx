@@ -114,10 +114,10 @@ export function PlayerPage() {
   const spoken = () => (subtitles.track() ? twoLines(picture(), room(), edge()) : 0);
   /** How far up the lower edge is taken, by whatever is there. */
   const taken = () => Math.max(bottom() + kept().bottom, card() > 0 ? above() + card() : 0, spoken());
-  /** How far the round buttons go up on a phone on its side: above a card, or above the lines. */
+  /** How far the round buttons go up where there is too little room: above a card, or above the lines. */
   const up = () => {
     const below = card() > 0 ? above() + card() : spoken();
-    if (!low() || below === 0) return 0;
+    if (!touch || below === 0) return 0;
     const middle = windowSize().height / 2;
     return Math.max(0, Math.min(below + 8 + PLAY / 2 - middle, middle - PLAY / 2 - TOP - kept().top));
   };
@@ -184,6 +184,8 @@ export function PlayerPage() {
         <Backdrop session={session} arrival={arrival} />
         <Grounds {...parts} />
         <Countdown {...parts} />
+        {/* On an upright phone the lines come up to the arc: they are read on it. */}
+        <Waits {...parts} up={up()} onCard={card.set} />
         <CueLayer
           cues={subtitles.shown()}
           coming={subtitles.coming()}
@@ -192,9 +194,8 @@ export function PlayerPage() {
           covered={covered()}
         />
         <If when={stage.facts()}>
-          <FilmFacts {...parts} under={taken()} onHeight={facts.set} />
+          <FilmFacts {...parts} under={taken()} up={up()} onHeight={facts.set} />
         </If>
-        <Waits {...parts} up={up()} onCard={card.set} />
         <Unseen {...parts} onCard={card.set} />
         <If when={session.failure()}>{(code) => <Broken session={session} code={code()} />}</If>
         <If when={touch && !session.failure() && session.countdown() === null}>

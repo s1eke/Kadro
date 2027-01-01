@@ -156,9 +156,13 @@ describe("over a film", () => {
     expect(facts.y + facts.height).toBeLessThanOrEqual(412 - 88 - 2 * boxOf(app, LINE).high);
   });
 
-  test("on a small phone on its side the button that plays leaves room for two lines", async () => {
+  test("on a small phone the button that plays leaves room for two lines", async () => {
     const app = await onPhone();
     const plays = () => boxOf(app, "id:play");
+    // Upright they are at the lower edge of the picture, which is not high there.
+    await app.setViewport(320, 568);
+    const line = boxOf(app, LINE);
+    expect(plays().bottom).toBeLessThan(line.bottom - 2 * line.high - 4);
     await app.setViewport(568, 320);
     const there = plays();
     // With the controls lines begin 88 points above the edge there.
