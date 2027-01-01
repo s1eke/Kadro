@@ -8,7 +8,7 @@ import { Application, Window } from "nsh/desktop";
 import { setLocale, t } from "nsh/i18n";
 import { root } from "./src/nav";
 import { PlayerPage } from "./src/player/PlayerPage";
-import { playerShown } from "./src/player/queue";
+import { goesAway, playerShown } from "./src/player/queue";
 import { Forms } from "./src/shell/Forms";
 import { Shell } from "./src/shell/Shell";
 import { speaking } from "./src/store/language";
@@ -43,9 +43,9 @@ function App() {
   keepPlace();
   // With the second frame the first one can be seen.
   requestAnimationFrame(() => requestAnimationFrame(windowOpens));
-  // The player turns the lights out by itself, as soon as it covers the page.
+  // The player turns the lights out by itself, as soon as it covers the page. They are on again when that is seen.
   effect(() => {
-    if (playerShown()) return;
+    if (playerShown() && !goesAway()) return;
     const scheme = opening() ? "dark" : settings.appearance();
     queueMicrotask(() => setColorScheme(scheme));
   });

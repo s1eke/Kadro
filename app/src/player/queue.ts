@@ -64,6 +64,9 @@ export const taste: {
 
 export const playerShown = () => root.routes().length > 1;
 
+/** A phone takes the player away by itself, and the page below comes to light. Of a back gesture the user may still let go. */
+export const goesAway = signal(false);
+
 export interface How {
   /** Seconds. */
   from?: number;

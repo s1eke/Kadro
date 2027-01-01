@@ -102,6 +102,27 @@ test("the page does not get dark before the player covers it", async () => {
   expect(app.spanStyle("text:Library >> nth=0").color).toBe(light);
 });
 
+test("nor on a tablet, and not for good if that never tells that the player is there", async () => {
+  const where: OpenOptions = { platform: "android", width: 1180, height: 820, colorScheme: "light" };
+  const app = await open("../App.tsx", { ...where, locale: "en-US", clock: {} });
+  await app.waitFor("id:library");
+  const light = app.spanStyle("text:Library >> nth=0").color;
+  await app.keyboard.press("mod+u");
+  await app.type("label:Address", "http://127.0.0.1:18393/Long.mp4");
+  app.clock!.pause();
+  await app.submit("label:Address");
+  await app.waitFor("id:video");
+  const colour = () => app.spanStyle("text:Queue").color;
+  await app.clock!.runFor(FLIGHT);
+  expect(colour()).toBe(light);
+  await app.clock!.runFor(1000);
+  expect(colour()).not.toBe(light);
+  app.clock!.resume();
+  await app.back();
+  await app.waitFor("id:player", { state: "gone" });
+  expect(app.spanStyle("text:Library >> nth=0").color).toBe(light);
+});
+
 test("why a film does not play is told in the dark from the first moment on", async () => {
   const app = await library({ colorScheme: "light" });
   const light = app.spanStyle("text:Library >> nth=0").color;

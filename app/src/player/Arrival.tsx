@@ -34,16 +34,17 @@ export function useArrival(session: Session) {
   const flies = !touch && untracked(setsOut);
   const landed = signal(!flies);
   /**
-   * The page below is out of sight, and nothing moves any more: another look for all of the app takes a frame or two.
-   * (Phones get it at once. While the system moves the picture, another style may cost the film its surface.)
+   * The page below is out of sight, and nothing moves any more: another look for all of the app takes a frame or two,
+   * and while a phone moves the picture it may cost the film its surface.
    */
-  const covers = signal(touch);
+  const covers = signal(false);
   const there = () =>
     batch(() => {
       landed.set(true);
       covers.set(true);
     });
-  cleanup(afterwards(there, flies ? MS.come : MS.swap));
+  // Phones move the page by themselves, and tell when it is there.
+  cleanup(afterwards(there, touch ? LATEST : flies ? MS.come : MS.swap));
   /** The film's own picture is there. */
   const seen = () => landed() && session.rolling() && session.pictured() && !session.lacking()?.picture;
   /** The film whose still is in. */
@@ -55,8 +56,11 @@ export function useArrival(session: Session) {
   });
   /** What is seen now is about the next film already: the card that it grows out of, or the countdown after another. */
   const expected = () => !another;
-  return { landed, covers, seen, drawn, expected };
+  return { landed, covers, there, seen, drawn, expected };
 }
+
+/** A page of a phone that does not tell that it is there is there by now, in milliseconds. */
+const LATEST = 1000;
 
 interface Arriving {
   session: Session;

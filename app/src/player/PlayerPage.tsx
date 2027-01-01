@@ -28,7 +28,7 @@ import { KEYS } from "./keys";
 import { lines, remedy } from "./lacks";
 import { around, fitted } from "./picture";
 import { QueuePanel } from "./QueuePanel";
-import { leave, origin, playerShown, useNews } from "./queue";
+import { goesAway, leave, origin, playerShown, useNews } from "./queue";
 import { createSession, playerIsOurs, type Session } from "./session";
 import { createSounds } from "./sounds";
 import { createStage } from "./stage";
@@ -71,8 +71,9 @@ export function PlayerPage() {
   // The lights go out, but not before the page below is covered: that would be seen in the dark for a moment. What
   // stands on a film has the same colours in both looks. What says why it does not play has not, and comes at once.
   effect(() => {
-    if (arrival.covers() || session.failure()) queueMicrotask(() => setColorScheme("dark"));
+    if (!goesAway() && (arrival.covers() || session.failure())) queueMicrotask(() => setColorScheme("dark"));
   });
+  cleanup(() => queueMicrotask(() => goesAway.set(false)));
 
   // Where it goes on, and the way back to the start: once it does, and as long as it is this film.
   let takeBack: (() => void) | undefined;
@@ -158,6 +159,9 @@ export function PlayerPage() {
       popOnSwipe={false}
       // Phones take the page away by themselves, and only tell when it is gone. Elsewhere that would be a fade alone.
       popOnBack={touch && !stage.full() && stage.panel() === null}
+      onTransitionStart={({ closing }) => touch && goesAway.set(closing)}
+      onTransitionEnd={({ closing }) => touch && !closing && arrival.there()}
+      onGestureCancel={() => goesAway.set(false)}
       onBackPress={() => {
         if (stage.panel() !== null) return stage.panel.set(null);
         if (stage.full()) return stage.setFull(false);
