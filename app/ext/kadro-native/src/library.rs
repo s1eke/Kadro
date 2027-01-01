@@ -1,6 +1,6 @@
 //! The videos Kadro knows: history and playlists.
 
-use std::path::Path;
+use std::{fs, path::Path};
 
 use kadro_library::{Choices, Details};
 use kadro_stream::index::length_of;
@@ -8,7 +8,7 @@ use nsh_core::prelude::*;
 
 use crate::{
     core::{Core, core},
-    stills,
+    light, stills,
     system::joined,
     values::{Changes, Failure, Media, Place, PlaceKind},
 };
@@ -148,6 +148,12 @@ impl Library {
         .await?;
         changed(|changes| changes.history += 1);
         Ok(())
+    }
+
+    /// The light of the picture at `path`, for the page around it: the colours of its
+    /// left, middle and right third, as `#rrggbb`. `null` where it cannot be read.
+    pub async fn light(path: String) -> Option<Vec<String>> {
+        blocking(move || light::of(&fs::read(path).ok()?)).await.ok()?
     }
 
     /// All playlists, the last changed first.

@@ -19,6 +19,7 @@ mod films;
 mod glimpses;
 mod inside;
 mod library;
+mod light;
 mod player;
 #[cfg(windows)]
 mod pointer;

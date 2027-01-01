@@ -20,6 +20,7 @@ nsh-core = "0.11.1"
 percent-encoding = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 url = "2"
+zune-jpeg = "0.5.19"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gdk-x11 = { package = "gdk4-x11", version = "0.11" }
