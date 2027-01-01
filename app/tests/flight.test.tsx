@@ -1,5 +1,6 @@
 // A film's picture flies in from the list it was pressed in. To have it on top meanwhile, NSH takes views out and puts
 // them in again. On Android a film in one of them loses its surface so, and often shows nothing from then on.
+import { platform } from "os";
 import { type App, expect, open, type OpenOptions, test } from "nsh/test";
 import { around, fitted } from "../src/player/picture";
 import { MS } from "../src/ui/motion";
@@ -63,15 +64,19 @@ test("the way back pressed twice leads out of a film once", async () => {
   expect(app.count("id:playlist")).toBe(1);
 });
 
-/** The library in a window, with the one film that the tests have in the folder for videos. */
+/** `tools/test.sh` makes the folder for videos on Linux, with one film in it. Elsewhere it is the user's. */
+const ours = platform() === "linux";
+const withFilm = ours ? test : test.skip;
+
+/** The library in a window. */
 async function library(more: OpenOptions = {}) {
   const app = await open("../App.tsx", { ...WINDOW, locale: "en-US", clock: {}, ...more });
-  await app.waitFor("role:button[Play, Island]");
+  await app.waitFor(ours ? "role:button[Play, Island]" : "id:library");
   await app.clock!.runFor(1000);
   return app;
 }
 
-test("what lies on a picture waits until its film is back", async () => {
+withFilm("what lies on a picture waits until its film is back", async () => {
   const app = await library();
   const button = "role:button[Play, Island]";
   expect(app.viewStyle(button)!.effectiveOpacity).toBe(1);
@@ -87,7 +92,7 @@ test("what lies on a picture waits until its film is back", async () => {
   expect(app.viewStyle(button)!.effectiveOpacity).toBe(1);
 });
 
-test("a film that is in before its picture has grown to its place waits behind it", async () => {
+withFilm("a film that is in before its picture has grown to its place waits behind it", async () => {
   const app = await library();
   app.clock!.pause();
   await app.press("role:button[Play, Island]");
@@ -99,7 +104,7 @@ test("a film that is in before its picture has grown to its place waits behind i
   expect(app.viewStyle("id:video")!.opacity).toBe(1);
 });
 
-test("the page does not get dark before the player covers it", async () => {
+withFilm("the page does not get dark before the player covers it", async () => {
   const app = await library({ colorScheme: "light" });
   const light = app.spanStyle("text:Library >> nth=0").color;
   app.clock!.pause();
