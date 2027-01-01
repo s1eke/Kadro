@@ -4,7 +4,7 @@
 use std::{
     collections::HashSet,
     fs,
-    io::{self, Read},
+    io::{self, Read, Seek},
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -95,11 +95,11 @@ pub fn is_empty(jpeg: &[u8]) -> bool {
     // A larger picture of the same scene takes more bytes, but fewer for each pixel.
     // This tells the same scenes at 640 and at 1280 wide.
     let least = |pixels: usize| 0.88 * (pixels as f64).powf(0.75);
-    pixels(jpeg).is_some_and(|pixels| (jpeg.len() as f64) < least(pixels))
+    size_of(jpeg).is_some_and(|(width, height)| (jpeg.len() as f64) < least(width as usize * height as usize))
 }
 
-/// How many pixels a JPEG has, by its header.
-fn pixels(jpeg: &[u8]) -> Option<usize> {
+/// Width and height of a JPEG, by its header. The rest of it need not be there.
+pub fn size_of(jpeg: &[u8]) -> Option<(u32, u32)> {
     let mut rest = jpeg.strip_prefix(&[0xff, 0xd8])?;
     loop {
         let [0xff, kind, high, low, ..] = *rest else {
@@ -108,9 +108,8 @@ fn pixels(jpeg: &[u8]) -> Option<usize> {
         let part = rest.get(2..2 + usize::from(u16::from_be_bytes([high, low])))?;
         // The start of a frame, of any of the ways to code one.
         if matches!(kind, 0xc0..=0xcf) && !matches!(kind, 0xc4 | 0xc8 | 0xcc) {
-            let side =
-                |at: usize| Some(usize::from(u16::from_be_bytes([*part.get(at)?, *part.get(at + 1)?])));
-            return Some(side(3)? * side(5)?);
+            let side = |at: usize| Some(u32::from(u16::from_be_bytes([*part.get(at)?, *part.get(at + 1)?])));
+            return Some((side(5)?, side(3)?));
         }
         rest = &rest[2 + part.len()..];
     }
@@ -223,6 +222,15 @@ pub fn has_picture(mut file: &fs::File) -> bool {
     file.read_exact(&mut head).is_ok() && head == [0xff, 0xd8, 0xff]
 }
 
+/// Width and height of the picture in a file. Before they are told come tables, and
+/// maybe a profile of its colours.
+pub fn size_in(mut file: &fs::File) -> Option<(u32, u32)> {
+    let mut head = Vec::new();
+    file.rewind().ok()?;
+    file.take(16 * 1024).read_to_end(&mut head).ok()?;
+    size_of(&head)
+}
+
 /// Whether there is a picture at a path.
 pub fn is_there(path: &str) -> bool {
     fs::File::open(path).is_ok_and(|file| has_picture(&file))
@@ -263,7 +271,7 @@ mod tests {
 
     #[test]
     fn tells_black_from_a_picture() {
-        assert_eq!(pixels(&jpeg(0)), Some(640 * 360));
+        assert_eq!(size_of(&jpeg(0)), Some((640, 360)));
         // What black takes at each size, and a dark scene of a film.
         for (width, height, black, dark) in [
             (192, 108, 963, 1_900),

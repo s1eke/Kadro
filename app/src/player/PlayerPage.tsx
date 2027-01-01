@@ -15,7 +15,7 @@ import { flying } from "../ui/flight";
 import { ContextMenu } from "../ui/menu";
 import { clearInPlayer, say, TALL } from "../ui/toast";
 import { beforeClosing } from "../ui/window";
-import { type Arrival, Backdrop, filmIn, stillIn, Stills, useArrival } from "./Arrival";
+import { type Arrival, Backdrop, filmIn, sizeIn, stillIn, Stills, useArrival } from "./Arrival";
 import { Broken } from "./Broken";
 import { Unseen, Waits } from "./Cards";
 import { Grounds, LowerBand, type PlayerParts, ThumbControls, UpperBand } from "./Controls";
@@ -95,7 +95,7 @@ export function PlayerPage() {
   });
 
   const title = () => session.opened()?.media.title ?? session.item()?.title ?? "";
-  const picture = computed(() => fitted(session.size() ?? { width: 16, height: 9 }, windowSize(), stage.filling()));
+  const picture = computed(() => fitted(sizeIn(session) ?? { width: 16, height: 9 }, windowSize(), stage.filling()));
   const room = () => ({ left: 0, top: 0, ...windowSize() });
   /** How high the card over the controls is, while there is one, and the one with the facts. */
   const card = signal(0);

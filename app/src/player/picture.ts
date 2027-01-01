@@ -8,6 +8,10 @@ export interface Box {
 
 type Size = Pick<Box, "width" | "height">;
 
+/** How large something is that may not say so. */
+export const sizeOf = (of: { [side in keyof Size]: number | null } | null | undefined): Size | null =>
+  of?.width && of.height ? { width: of.width, height: of.height } : null;
+
 /** Where a picture of this size stands in `room`: whole, and as large as it goes. `filling`, it leaves no room empty. */
 export function fitted(size: Size, room: Size, filling = false): Box {
   const scales = [room.width / size.width, room.height / size.height];

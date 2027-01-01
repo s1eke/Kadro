@@ -140,11 +140,17 @@ pub struct Picture {
     /// How long the video plays, in seconds, if it was found out with it.
     #[prop(nullable)]
     pub length: Option<f64>,
+    /// How large it is, in pixels. It has the shape of the video.
+    #[prop(nullable)]
+    pub width: Option<u32>,
+    #[prop(nullable)]
+    pub height: Option<u32>,
 }
 
 impl From<Cover> for Picture {
     fn from(cover: Cover) -> Self {
-        Picture { path: cover.path, length: cover.length }
+        let (width, height) = cover.size.unzip();
+        Picture { path: cover.path, length: cover.length, width, height }
     }
 }
 

@@ -10,6 +10,7 @@ import { isLocal, samePlace, tellBegun } from "../store/library";
 import { settings } from "../store/settings";
 import { codeOf } from "../store/words";
 import { say } from "../ui/toast";
+import { sizeOf } from "./picture";
 import { at, beginning, current, following, type Item, jump, taste, turn } from "./queue";
 
 export const SLOWEST = 0.25;
@@ -777,6 +778,3 @@ export function createSession(shown: () => boolean) {
   };
 }
 
-function sizeOf(media: Item["media"]) {
-  return media?.width && media.height ? { width: media.width, height: media.height } : null;
-}

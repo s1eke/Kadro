@@ -1,9 +1,10 @@
 // What is seen of a film until the film itself is there: its still, or the ground of one that there is no picture of.
 import { batch, cleanup, computed, effect, signal, untracked, View } from "nsh";
 import { touch } from "../nav";
-import { keyOf, knownStill, samePlace, stillOf } from "../store/library";
+import { keyOf, knownCover, knownStill, samePlace, stillOf } from "../store/library";
 import { afterwards, CLEARS, MS } from "../ui/motion";
 import { Still } from "../ui/picture";
+import { sizeOf } from "./picture";
 import { at, current, type Item, queue, setsOut } from "./queue";
 import type { Session } from "./session";
 
@@ -14,6 +15,12 @@ export const filmIn = (session: Session) => session.item() ?? current();
 export function stillIn(session: Session) {
   const item = filmIn(session);
   return item ? stillOf({ ...item, media: session.opened()?.media ?? item.media }) : null;
+}
+
+/** How large its picture is. Of a film that was never open only the cover tells, which has the same shape. */
+export function sizeIn(session: Session) {
+  const item = filmIn(session);
+  return session.size() ?? sizeOf(item?.media) ?? (stillIn(session) ? sizeOf(item && knownCover(item)) : null);
 }
 
 export type Arrival = ReturnType<typeof useArrival>;

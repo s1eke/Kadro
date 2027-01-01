@@ -212,8 +212,8 @@ interface Listed {
 
 interface Cover {
   of: Listed;
-  /** Its path. `undefined` while it is looked for, `null` when there is none. */
-  still: Signal<string | null | undefined>;
+  /** `undefined` while it is looked for, `null` when there is none. */
+  still: Signal<Picture | null | undefined>;
 }
 
 const covers = new Map<string, Cover>();
@@ -251,7 +251,7 @@ async function look(cover: Cover) {
   }
   if (!found && !take) later.add(cover);
   if (found?.length) tellLength(place, found.length);
-  cover.still.set(found?.path ?? null);
+  cover.still.set(found);
 }
 
 function lookForNext() {
@@ -290,23 +290,28 @@ export function stillOf(item: Listed): string | null | undefined {
   if (!started()?.stills || !hasCover(item.place)) return null;
   const key = keyFor(item);
   const before = covers.get(key);
-  if (before) return before.still();
-  const cover: Cover = { of: item, still: signal<string | null | undefined>(undefined) };
+  if (before) return fileOf(before.still());
+  const cover: Cover = { of: item, still: signal<Picture | null | undefined>(undefined) };
   covers.set(key, cover);
   asked.push(cover);
   // Whoever scrolls through a thousand files wants the last screenful.
   const passed = asked.length > 80 ? asked.shift() : undefined;
   if (passed) covers.delete(keyOf(passed.of.place));
   queueMicrotask(lookForNext);
-  return cover.still();
+  return fileOf(cover.still());
 }
 
-/** The same as far as it is known: nothing is opened for it. */
-export const knownStill = (item: Listed) => item.media?.still ?? covers.get(keyOf(item.place))?.still();
+const fileOf = (still: Picture | null | undefined) => still && still.path;
+
+/** The cover of a video as far as it is known: nothing is opened for it. */
+export const knownCover = (item: Listed) => covers.get(keyOf(item.place))?.still();
+
+/** The same for its picture, which is where it was left if it was played. */
+export const knownStill = (item: Listed) => item.media?.still ?? fileOf(knownCover(item));
 
 /** A picture cannot be shown. It may be gone: a phone short of room empties what its apps can make again. */
 export function retake(path: string) {
-  const lost = [...covers.values()].find(({ still }) => untracked(still) === path);
+  const lost = [...covers.values()].find(({ still }) => untracked(still)?.path === path);
   if (!lost) return;
   // One that is there, and no good, is not taken again and again.
   const again = !retaken.has(path);

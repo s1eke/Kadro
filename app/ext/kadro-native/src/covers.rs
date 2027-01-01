@@ -13,7 +13,7 @@ use std::{
 };
 
 use crate::{
-    stills::{has_picture, write_to_stay},
+    stills::{has_picture, size_in, size_of, write_to_stay},
     values::{Place, PlaceKind},
 };
 
@@ -64,6 +64,8 @@ pub struct Cover {
     pub path: String,
     /// In seconds.
     pub length: Option<f64>,
+    /// Width and height of the picture. Nothing is cut off it: that is the film's shape.
+    pub size: Option<(u32, u32)>,
 }
 
 /// The state a file is in: another size or time is another film.
@@ -168,7 +170,7 @@ impl Covers {
             now.used = today;
         }
         kept.covers.insert(name, now);
-        cover(&path, now.length)
+        cover(&path, now.length, size_in(&file))
     }
 
     /// Keeps the cover of a film, in place of the one before.
@@ -193,7 +195,7 @@ impl Covers {
         kept.covers.insert(name, kind);
         kept.bytes += kind.bytes;
         self.make_room(&mut kept, MOST);
-        cover(&path, kind.length)
+        cover(&path, kind.length, size_of(jpeg))
     }
 
     /// These are the films in a folder: covers of others there are of no use.
@@ -259,8 +261,9 @@ impl Covers {
     }
 }
 
-fn cover(path: &Path, length: u64) -> Option<Cover> {
-    Some(Cover { path: path.to_str()?.to_owned(), length: (length > 0).then_some(length as f64 / 1000.0) })
+fn cover(path: &Path, length: u64, size: Option<(u32, u32)>) -> Option<Cover> {
+    let length = (length > 0).then_some(length as f64 / 1000.0);
+    Some(Cover { path: path.to_str()?.to_owned(), length, size })
 }
 
 fn read(folder: &Path) -> Kept {
@@ -342,6 +345,16 @@ mod tests {
                 assert_eq!(covers.find(&other, None), None);
             }
         }
+    }
+
+    #[test]
+    fn tells_how_large_the_picture_is() {
+        let folder = Folder::new("size");
+        let covers = folder.covers();
+        let place = film("/a.mkv");
+        let kept = covers.keep(&place, None, None, include_bytes!("light/thirds.jpg")).unwrap();
+        assert_eq!(kept.size, Some((48, 32)));
+        assert_eq!(covers.find(&place, None), Some(kept));
     }
 
     #[test]
