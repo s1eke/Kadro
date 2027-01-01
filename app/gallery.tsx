@@ -2,7 +2,7 @@
 // release has: `nsh run gallery.tsx --target linux`.
 import "./assets/fonts/MartianMono-CnMd.ttf";
 import "./assets/fonts/MartianMono-CnRg.ttf";
-import { colorScheme, createAnimatedValue, type JSX, mount, Scroll, setColorScheme, signal, Text, View } from "nsh";
+import { colorScheme, createAnimatedValue, type JSX, mount, safeArea, Scroll, setColorScheme, signal, Text, View } from "nsh";
 import { NavPage, NavStack, TitleBar } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
@@ -69,6 +69,7 @@ function Gallery() {
   return (
     <NavPage headerVisible={false} class="flex-1 bg-background">
       <Light />
+      <View style={{ height: safeArea().top }} />
       <TitleBar class="h-13">
         <View class={`h-full min-w-0 flex-1 flex-row items-center ${INSET}`}>
           <Text class="flex-1 text-title font-bold tracking-tight">Components</Text>
