@@ -3,7 +3,7 @@ import { setLocale } from "nsh/i18n";
 import { afterEach, describe, expect, test } from "nsh/test";
 import { titleOf } from "../src/player/queue";
 import { isAddress, nameAt, plainAddress, serverAt, splitLogin, tidyAddress } from "../src/store/address";
-import { bytes, clock, labelOf, pace, roughly, span, speed, timecode, together } from "../src/store/format";
+import { bytes, clock, day, labelOf, pace, roughly, span, speed, timecode, together } from "../src/store/format";
 import { markOf } from "../src/store/library";
 import { folderName, pathsOf } from "../src/store/open";
 import { codeOf, ofGuest, ofServer } from "../src/store/words";
@@ -191,4 +191,18 @@ describe("lengths and labels", () => {
     expect([52, 1380, 4320].map(span)).toEqual(["52 秒", "23 分钟", "1 小时 12 分钟"]);
     expect(labelOf("Sintel", "14 分钟")).toBe("Sintel，14 分钟");
   });
+});
+
+describe("a day that heads a part begins with a capital", () => {
+  afterEach(() => setLocale(null));
+  for (const tag of ["en", "de", "fr", "es", "pt", "ru"]) {
+    test(tag, () => {
+      setLocale(tag);
+      // Today, yesterday, and five by their names.
+      for (let ago = 0; ago < 7; ago++) {
+        const name = day(Date.now() - ago * 86_400_000);
+        expect(name.charAt(0)).toBe(name.charAt(0).toUpperCase());
+      }
+    });
+  }
 });

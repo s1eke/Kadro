@@ -74,13 +74,17 @@ function midnight(moment: number): number {
   return new Date(moment).setHours(0, 0, 0, 0);
 }
 
-/** `今天`, `昨天`, `星期三`, `3月4日`, `2024年3月4日`. */
+/** A day as the head of a part: `今天`, `昨天`, `星期三`, `3月4日`, `2024年3月4日`. */
 export function day(moment: number): string {
   const days = Math.round((midnight(Date.now()) - midnight(moment)) / DAY);
   if (days <= 0) return t("day.today");
   if (days === 1) return t("day.yesterday");
   const date = new Date(moment);
-  if (days < 7) return date.toLocaleDateString(locale(), { weekday: "long" });
+  if (days < 7) {
+    // Russian, French, Spanish and Portuguese write it small, but not where a line begins with it.
+    const name = date.toLocaleDateString(locale(), { weekday: "long" });
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  }
   const year = date.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
   return date.toLocaleDateString(locale(), { year, month: "long", day: "numeric" });
 }
