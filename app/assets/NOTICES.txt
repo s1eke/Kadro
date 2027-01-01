@@ -1911,7 +1911,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-dirs 6.0.0 (MIT OR Apache-2.0)
+dirs 7.0.0 (MIT OR Apache-2.0)
 dirs-sys 0.5.0 (MIT OR Apache-2.0)
 
 Copyright (c) 2018-2019 dirs-rs contributors
