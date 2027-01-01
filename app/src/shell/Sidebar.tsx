@@ -19,12 +19,14 @@ import { FADED } from "../ui/page";
 import { Seat } from "../ui/seat";
 import { Mark } from "./Mark";
 
+/** The page that the way the user is on began with. */
+const at = () => nav.routes()[0]!;
+
 /** The way through the app at a window's side: with names, or icons alone. The light of the page shines through it. */
 export function Sidebar() {
   const rail = () => layout() === "rail";
   // A phone on its side has no height to spare for the mark.
   const low = () => touch && windowSize().height < 480;
-  const at = () => nav.routes()[0]!;
   const inFolder = (place: Place) => {
     const route = at();
     return route.name === "folder" && samePlace(route.place, place);
@@ -98,6 +100,7 @@ export function Sidebar() {
         <Way to={{ name: "history" }} icon="history" text={t("nav.history")} current={at().name === "history"} />
 
         <Group
+          to={{ name: "files" }}
           title={t("nav.device")}
           add={t("open.folder")}
           onAdd={touch ? undefined : () => void addFolder()}
@@ -128,6 +131,7 @@ export function Sidebar() {
         </Group>
 
         <Group
+          to={{ name: "files" }}
           title={t("nav.cloud")}
           add={t("server.add")}
           onAdd={() => serverAsk.set({})}
@@ -162,6 +166,7 @@ export function Sidebar() {
         </Group>
 
         <Group
+          to={{ name: "playlists" }}
           title={t("nav.playlists")}
           add={t("playlist.newMenu")}
           onAdd={() => void startPlaylist()}
@@ -189,6 +194,8 @@ export function Sidebar() {
 }
 
 function Group(props: {
+  /** The page that shows all of it with more room. Its title leads there. */
+  to: Route;
   title: string;
   add: string;
   onAdd?: () => void;
@@ -206,8 +213,20 @@ function Group(props: {
       }
     >
       <View class="pt-3">
-        <View class="h-(--control-sm) flex-row items-center pl-3">
-          <Text class="line-clamp-1 flex-1 text-label font-medium text-muted-foreground">{props.title}</Text>
+        <View class={`flex-row items-center ${touch ? "h-(--control)" : "h-(--control-sm)"}`}>
+          <View
+            role="link"
+            accessibilityLabel={props.title}
+            accessibilityState={{ selected: at().name === props.to.name }}
+            class={`group h-full flex-1 justify-center rounded-control pl-3 ${RING}`}
+            onPress={() => open(props.to)}
+          >
+            <Text
+              class={`line-clamp-1 text-label font-medium text-muted-foreground group-hover:text-foreground group-selected:text-foreground ${TINT}`}
+            >
+              {props.title}
+            </Text>
+          </View>
           <If when={props.onAdd}>
             <Button kind="quiet" size="sm" icon="plus" label={props.add} onPress={() => props.onAdd?.()} />
           </If>

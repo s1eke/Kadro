@@ -212,6 +212,19 @@ describe("a playlist", () => {
   });
 });
 
+test("the titles in the sidebar lead to all that stands under them, by keyboard too", async () => {
+  const app = await start();
+  const open = (title: string) => app.accessibility(`role:link[${title}]`)?.selected;
+  // Past the button that opens films, the library and the history.
+  for (let n = 0; n < 4; n++) await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:files");
+  expect([open("This device"), open("Network"), open("Playlists")]).toEqual([true, true, false]);
+  await app.press("role:link[Playlists]");
+  await app.waitFor("id:playlists");
+  expect([open("This device"), open("Network"), open("Playlists")]).toEqual([false, false, true]);
+});
+
 describe("an address", () => {
   test("is named by what it ends with", async () => {
     const app = await start();

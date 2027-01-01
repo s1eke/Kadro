@@ -7,7 +7,7 @@ import { createNavStack } from "nsh/base";
 export type Route =
   | { name: "library" }
   | { name: "history" }
-  /** Phones: the places videos come from. */
+  /** The places videos come from. */
   | { name: "files" }
   /** Android: every video on the device. */
   | { name: "device" }

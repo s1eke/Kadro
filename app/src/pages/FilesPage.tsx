@@ -20,7 +20,7 @@ import { DEVICE, Videos } from "./FolderPage";
 
 const android = platform.os === "android";
 
-/** Where videos come from, on a screen without room for a list at its side. */
+/** Where videos come from: what the sidebar lists too, where there is one, and what can be added to it. */
 export function FilesPage() {
   const table = useTable();
   const here = (): Place[] => [
