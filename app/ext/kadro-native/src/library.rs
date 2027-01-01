@@ -1,6 +1,6 @@
 //! The videos Kadro knows: history and playlists.
 
-use std::{fs, path::Path};
+use std::fs;
 
 use kadro_library::{Choices, Details};
 use kadro_stream::index::length_of;
@@ -8,7 +8,7 @@ use nsh_core::prelude::*;
 
 use crate::{
     core::{Core, core},
-    light, stills,
+    light,
     system::joined,
     values::{Changes, Failure, Media, Place, PlaceKind},
 };
@@ -213,8 +213,7 @@ impl Library {
                 let file = (video.place.kind == PlaceKind::File).then(|| video.place.path.clone());
                 let media = known(core, video)?;
                 if media.duration.is_none()
-                    && let Some(length) =
-                        file.and_then(|file| length_of(stills::file_at(Path::new(&file)).ok()?))
+                    && let Some(length) = file.and_then(|file| length_of(fs::File::open(file).ok()?))
                 {
                     core.library.save_duration(media.id, length)?;
                 }

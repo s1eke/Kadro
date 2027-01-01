@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -13,7 +14,6 @@ use percent_encoding::percent_decode_str;
 
 use crate::{
     core::{Core, Spot, core, is_share, spot},
-    stills,
     system::joined,
     values::{Entry, Failure, Media, Place, PlaceKind},
 };
@@ -128,7 +128,7 @@ impl Browser {
         if place.kind != PlaceKind::File {
             return None;
         }
-        blocking(move || length_of(stills::file_at(Path::new(&place.path)).ok()?)).await.ok()?
+        blocking(move || length_of(fs::File::open(&place.path).ok()?)).await.ok()?
     }
 
     /// The folders this system has for videos.
@@ -166,7 +166,7 @@ impl Browser {
     /// is nothing to ask for.
     pub fn all_files() -> Option<bool> {
         #[cfg(target_os = "android")]
-        return crate::android::all_files();
+        return Some(crate::android::all_files());
         #[cfg(not(target_os = "android"))]
         None
     }

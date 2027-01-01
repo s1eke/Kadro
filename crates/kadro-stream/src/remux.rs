@@ -2,9 +2,8 @@
 //! has no decoder for, as one it plays.
 //!
 //! To get to a moment of a transport stream, Android's player reads everything
-//! up to there: over the network that never ends. It gives H.265 in one up, and
-//! on Android 11 a large one brings down the service all players share. What it
-//! does well is Matroska with an index. So that is what it gets: a [`Reader`]
+//! up to there: over the network that never ends. It gives H.265 in one up. What
+//! it does well is Matroska with an index. So that is what it gets: a [`Reader`]
 //! gives the bytes of a file that does not exist, and makes them when they are
 //! read.
 //!
@@ -106,8 +105,6 @@ pub struct Can {
     pub samples: bool,
     /// It has a decoder for sounds of this format, by the name people have for it.
     pub decodes: fn(&str) -> bool,
-    /// It finds VP9 in an MP4.
-    pub vp9_in_mp4: bool,
     /// It plays a film as it is, if only it has an index. What is shown before the moment it
     /// is sent to, it passes over.
     pub as_it_is: bool,
@@ -118,8 +115,7 @@ pub struct Can {
 
 impl Can {
     /// For who takes pictures, and does not listen.
-    pub const SEE: Can =
-        Can { samples: false, decodes: |_| false, vp9_in_mp4: true, as_it_is: false, packets: false };
+    pub const SEE: Can = Can { samples: false, decodes: |_| false, as_it_is: false, packets: false };
     /// For who gets it with an index in [front](front::Front), if it has none.
     pub const PLAY: Can = Can { as_it_is: true, ..Can::SEE };
     /// For who takes its [packets](packets::Packets).

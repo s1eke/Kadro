@@ -24,7 +24,7 @@ use nsh::{
 };
 use tokio::{runtime::Runtime, select, sync::SetOnce};
 
-use super::{class, facts, native, parse, resolver, text, version};
+use super::{class, facts, native, parse, resolver, text};
 use crate::core::{Core, core};
 
 /// The provider's name in the manifest.
@@ -107,10 +107,9 @@ impl Stopper {
 /// What the system's player can do. Out of a Matroska it takes samples: those of the
 /// sounds it cannot decode. They do not matter to who only `looks`.
 fn can(looks: bool) -> Can {
-    let vp9_in_mp4 = version() >= 31;
     match looks {
-        true => Can { vp9_in_mp4, ..Can::SEE },
-        false => Can { samples: true, decodes: facts::hears, vp9_in_mp4, ..Can::SEE },
+        true => Can::SEE,
+        false => Can { samples: true, decodes: facts::hears, ..Can::SEE },
     }
 }
 

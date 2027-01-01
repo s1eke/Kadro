@@ -104,15 +104,11 @@ cargo test --release -p kadro-native -- --ignored --nocapture smooth
 | 平台 | 播放和解码 | 做到哪里 |
 | --- | --- | --- |
 | Linux（GTK 4.14、GStreamer 1.24 以上） | GStreamer，由 `crates/kadro-gst` 接到 GTK。NVIDIA、Intel 和 AMD 显卡硬解；HDR 影片转换到普通屏幕 | 在 Ubuntu 26.04 上用 NVIDIA 显卡运行，在 Ubuntu 24.04 上通过全部测试。没有在 Intel 和 AMD 显卡上试过 |
-| Android 10 以上 | 系统的 `MediaPlayer`，硬解由它决定。它不会解的声音由 `crates/kadro-sound` 解 | 在 Android 10、11 和 16 的模拟器上运行，没有在真机上试过 |
+| Android 12 以上 | 系统的 `MediaPlayer`，硬解由它决定。它不会解的声音由 `crates/kadro-sound` 解 | 在 Android 12 和 16 的模拟器上运行，没有在真机上试过 |
 | iOS 15、macOS 14 以上 | 系统的 `AVPlayer`，硬解由它决定 | 没有构建过。Rust 部分通过了这两个系统的编译检查，界面只跑过不开窗口的测试 |
 | Windows 10 1809 以上 | 系统的 Media Foundation，影片由 `crates/kadro-mf` 交给它，硬解由它决定。它不会解的声音由 `crates/kadro-sound` 解 | 在 Windows 11 的虚拟机里运行。虚拟机没有显卡，所以没有见过它硬解 |
 
 NSH 的 `Video` 不提供音轨和取画面的接口，Linux、Android 和 Windows 上由 Kadro 自己补上。封面、进度条预览、保存画面和切换音轨因此在 iOS 和 macOS 上还没有。
-
-Android 10 上不能按文件夹浏览设备：那里还没有「所有文件访问权限」，NSH 又不让应用在清单里声明 `requestLegacyExternalStorage`。影片从「本机视频」、系统的文件选择器和网络上打开。
-
-设备上影片旁边的字幕文件在那里也不会自动加载，因为系统不让应用看见它。在字幕面板里点「选择文件…」，打开的就是影片所在的文件夹。
 
 ## 格式
 

@@ -639,6 +639,7 @@ async fn leaves_what_can_be_played() {
         (Recipe { changes: true, ..Recipe::default() }, CAN, "one that changes"),
         (Recipe { picture: b"dvh1", ..Recipe::default() }, CAN, "Dolby Vision"),
         (Recipe { picture: b"apcn", ..Recipe::default() }, CAN, "ProRes"),
+        (Recipe { picture: b"vp09", sounds: PLAIN, ..Recipe::default() }, CAN, "VP9"),
     ] {
         assert!(Remux::open(recipe.make().place(), can).await.unwrap().is_none(), "{what}");
     }
@@ -648,14 +649,12 @@ async fn leaves_what_can_be_played() {
     assert!(film.decodes(0) && film.decodes(1));
 }
 
-/// Older ones find VP9 in WebM, and not in an MP4. Then it is the same for who takes pictures.
+/// Whoever does that on Android ends all that is played there. So it is the same for who
+/// takes pictures.
 #[tokio::test]
-async fn shows_a_picture_that_the_player_does_not_find() {
-    let recipe = Recipe { picture: b"vp09", sounds: &[Sound::Plain, LONG], ..Recipe::default() };
-    let made = recipe.make();
-    let old = Can { vp9_in_mp4: false, ..Can::SEE };
-    assert!(Remux::open(made.place(), Can::SEE).await.unwrap().is_none());
-    for (can, along) in [(old, [true, false]), (Can { samples: true, ..old }, [true, true])] {
+async fn nobody_reads_alac_out_of_an_mp4() {
+    let made = Recipe { sounds: &[Sound::Plain, ALAC], ..Recipe::default() }.make();
+    for (can, along) in [(Can::SEE, [true, false]), (CAN, [true, true])] {
         let film = Remux::open(made.place(), can).await.unwrap().map(Arc::new).unwrap();
         assert!(film.is_for_looks() && film.sounds().map(|(_, comes)| comes).eq(along));
         let mut player = player(&film, Role::Glimpse);
@@ -666,16 +665,6 @@ async fn shows_a_picture_that_the_player_does_not_find() {
     }
     // What a player of MP4 finds is taken out of that.
     assert!(!Recipe::default().make().open().await.is_for_looks());
-}
-
-/// Whoever does that on Android ends all that is played there.
-#[tokio::test]
-async fn nobody_reads_alac_out_of_an_mp4() {
-    let made = Recipe { sounds: &[Sound::Plain, ALAC], ..Recipe::default() }.make();
-    for (can, along) in [(Can::SEE, [true, false]), (CAN, [true, true])] {
-        let film = Remux::open(made.place(), can).await.unwrap().unwrap();
-        assert!(film.is_for_looks() && film.sounds().map(|(_, comes)| comes).eq(along));
-    }
 }
 
 /// Windows does not see ALAC in an MP4. So all of the film comes in packets, with what it knows.

@@ -47,7 +47,7 @@
     }
   ],
   "android": {
-    "minSdk": 29,
+    "minSdk": 31,
     "launchScreen": { "background": { "light": "#f5f5f7", "dark": "#0b0b0e" } },
     "usesCleartextTraffic": true,
     "permissions": [

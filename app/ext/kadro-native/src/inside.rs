@@ -4,6 +4,7 @@
 use std::{
     cmp::Reverse,
     collections::{HashMap, hash_map::Entry},
+    fs,
     path::{Path, PathBuf},
     sync::Mutex,
     time::Duration,
@@ -189,7 +190,7 @@ pub async fn around(video: u32, id: &str, time: f64) -> Result<Around, Failure> 
             }
         };
         let reading = reader.reading.as_mut().ok_or_else(unknown)?;
-        let said = reading.around_in_file(time, stills::file_at(path)?)?;
+        let said = reading.around_in_file(time, fs::File::open(path)?)?;
         Ok(reader.tell(&said))
     });
     joined(read.await)

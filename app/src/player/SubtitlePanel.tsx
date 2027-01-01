@@ -17,7 +17,7 @@ const FORMATS = ["srt", "ass", "ssa", "vtt", "smi", "sami", "sub", "lrc"];
 
 /** What the user picks on a phone, with its name. */
 async function pickOnPhone(session: Session) {
-  // NSH's picker shows no storage of the device on Android 10, and starts elsewhere than at the film.
+  // NSH's picker starts elsewhere than at the film.
   if (platform.os === "android") return Subtitles.chooseBeside(session.opened()?.media.place ?? null);
   const [picked] = await Picker.pickFiles({ maxSize: 24 * 1024 * 1024 });
   return picked && { name: picked.name, data: await picked.file?.bytes() };

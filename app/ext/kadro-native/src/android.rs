@@ -160,21 +160,11 @@ fn string_of(env: &mut JNIEnv, value: &JObject) -> Jni<Option<String>> {
 
 type Row = Vec<Option<String>>;
 
-/// Reads `columns` of the rows at an address, those where `filter`'s
-/// condition holds for its value. A column that is not there is `None`.
-fn query(
-    address: &str,
-    columns: &[&str],
-    filter: Option<(&str, &str)>,
-    order: Option<&str>,
-) -> Jni<Vec<Row>> {
+/// Reads `columns` of the rows at an address. A column that is not there is `None`.
+fn query(address: &str, columns: &[&str], order: Option<&str>) -> Jni<Vec<Row>> {
     with_env(|env| {
         let address = parse(env, address)?;
-        let wanted = strings(env, columns)?;
-        let (condition, values) = match filter {
-            Some((condition, value)) => (env.new_string(condition)?.into(), strings(env, &[value])?.into()),
-            None => (JObject::null(), JObject::null()),
-        };
+        let (wanted, nothing) = (strings(env, columns)?, JObject::null());
         let order = match order {
             Some(order) => env.new_string(order)?.into(),
             None => JObject::null(),
@@ -183,7 +173,7 @@ fn query(
         let what = "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;\
                     [Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;";
         let given =
-            [(&address).into(), (&wanted).into(), (&condition).into(), (&values).into(), (&order).into()];
+            [(&address).into(), (&wanted).into(), (&nothing).into(), (&nothing).into(), (&order).into()];
         let cursor = env.call_method(&resolver, "query", what, &given)?.l()?;
         if cursor.is_null() {
             return Ok(Vec::new());
@@ -225,23 +215,19 @@ fn rows(env: &mut JNIEnv, cursor: &JObject, columns: &[&str]) -> Jni<Vec<Row>> {
 }
 
 /// The first column of the first row at an address.
-fn value(address: &str, column: &str, filter: Option<(&str, &str)>) -> Option<String> {
-    query(address, &[column], filter, None).ok()?.into_iter().next()?.into_iter().next()?
+fn value(address: &str, column: &str) -> Option<String> {
+    query(address, &[column], None).ok()?.into_iter().next()?.into_iter().next()?
 }
 
 // What the user allows
 
-/// Whether Kadro may read every file. `None` on Android 10, which has no such
-/// permission.
-pub fn all_files() -> Option<bool> {
-    if version() < 30 {
-        return None;
-    }
+/// Whether Kadro may read every file.
+pub fn all_files() -> bool {
     let asked = with_env(|env| {
         let class = "android/os/Environment";
         env.call_static_method(class, "isExternalStorageManager", "()Z", &[])?.z()
     });
-    Some(asked.unwrap_or(false))
+    asked.unwrap_or(false)
 }
 
 /// Leads the user to where they allow that. Tells whether they did.
@@ -258,7 +244,7 @@ pub async fn ask_all_files() -> Result<bool, Failure> {
     })?;
     // It comes back without an answer, whatever the user did there.
     started.await.map_err(|error| Failure::new("unavailable", error))?;
-    Ok(all_files() == Some(true))
+    Ok(all_files())
 }
 
 /// How much of the device's videos the user lets Kadro see.
@@ -271,7 +257,7 @@ enum Sight {
 }
 
 async fn sight(asking: Asking) -> Result<Sight, Failure> {
-    if all_files() == Some(true) {
+    if all_files() {
         return Ok(Sight::All);
     }
     let names: &[&str] = match version() {
@@ -387,8 +373,7 @@ pub async fn ask_to_read(path: &Path) -> Result<(), Failure> {
     let refused = async || {
         let path = path.to_owned();
         let refused = blocking(move || {
-            let kind = File::open(&path).err().map(|error| error.kind());
-            kind == Some(io::ErrorKind::PermissionDenied) && address_of(&path).is_none()
+            File::open(&path).is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
         });
         refused.await.unwrap_or(false)
     };
@@ -401,7 +386,7 @@ pub async fn ask_to_read(path: &Path) -> Result<(), Failure> {
 
 fn all_videos() -> Jni<Vec<Entry>> {
     let columns = ["_data", "_id", "_display_name", "_size", "date_modified", "duration"];
-    let rows = query(VIDEOS, &columns, None, None)?;
+    let rows = query(VIDEOS, &columns, None)?;
     let entries = rows.into_iter().filter_map(|row| {
         let [path, id, name, size, modified, duration] = row.try_into().ok()?;
         let number = |text: Option<String>| text?.parse::<f64>().ok();
@@ -424,16 +409,9 @@ fn all_videos() -> Jni<Vec<Entry>> {
     Ok(entries)
 }
 
-/// The address of a video that may not be read by its path: on Android 10
-/// that is every one.
-pub fn address_of(path: &Path) -> Option<String> {
-    let id = value(VIDEOS, "_id", Some(("_data = ?", path.to_str()?)))?;
-    Some(format!("{VIDEOS}/{id}"))
-}
-
 /// The folders of the device, for an app that may read every file.
 pub fn folders() -> Vec<UsualFolder> {
-    if all_files() != Some(true) {
+    if !all_files() {
         return Vec::new();
     }
     let Some(storage) = storage() else {
@@ -521,8 +499,6 @@ fn chooser<'a>(env: &mut JNIEnv<'a>) -> Jni<JObject<'a>> {
         let value = env.new_string(value)?;
         env.call_method(&intent, call, what, &[(&value).into()])?;
     }
-    // Android 10 leaves out the device's own storage unless it is asked for.
-    put(env, &intent, "android.provider.extra.SHOW_ADVANCED", "Z", true.into())?;
     env.call_method(&intent, "addFlags", "(I)Landroid/content/Intent;", &[(READ | FOR_GOOD).into()])?;
     Ok(intent)
 }
@@ -582,7 +558,7 @@ pub async fn choose_beside(
         return Ok(None);
     };
     let read = blocking(move || {
-        let name = value(&address, "_display_name", None).or_else(|| name_in(&address));
+        let name = value(&address, "_display_name").or_else(|| name_in(&address));
         let unreadable = || Failure::new("unreadable", "nobody lets Kadro read it");
         let (name, file) = name.zip(films::open_file(&address)).ok_or_else(unreadable)?;
         let mut data = Vec::new();
@@ -679,7 +655,7 @@ fn entry_of(address: String) -> Option<Entry> {
     if let Some(file) = path_of(&address).and_then(|path| kadro_files::read(&path)) {
         return Some(entry_of_file(file));
     }
-    let row = query(&address, &["_display_name", "_size"], None, None).ok()?;
+    let row = query(&address, &["_display_name", "_size"], None).ok()?;
     let mut row = row.into_iter().next().unwrap_or_default().into_iter().flatten();
     let name = row.next().or_else(|| name_in(&address))?;
     let size = row.next().and_then(|size| size.parse().ok());
@@ -712,18 +688,16 @@ fn path_of(address: &str) -> Option<PathBuf> {
     let path: PathBuf = match (url.host_str()?, id.split_once(':')) {
         (documents::OWNER, _) => documents::path_of(&id, &storage()?)?,
         ("com.android.providers.media.documents", Some((_, id))) => {
-            value(&format!("{VIDEOS}/{id}"), "_data", None)?.into()
+            value(&format!("{VIDEOS}/{id}"), "_data")?.into()
         }
         ("com.android.providers.downloads.documents", Some(("raw", path))) => path.into(),
         ("com.android.providers.downloads.documents", Some((_, id))) => {
-            value(&format!("{VIDEOS}/{id}"), "_data", None)?.into()
+            value(&format!("{VIDEOS}/{id}"), "_data")?.into()
         }
-        ("media", _) => value(address, "_data", None)?.into(),
+        ("media", _) => value(address, "_data")?.into(),
         _ => return None,
     };
-    // On Android 10 no path opens a video. One the system lists is played all the same.
-    let readable = File::open(&path).is_ok() || address_of(&path).is_some();
-    readable.then_some(path)
+    File::open(&path).is_ok().then_some(path)
 }
 
 // Pictures

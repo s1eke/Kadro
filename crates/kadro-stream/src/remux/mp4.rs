@@ -69,7 +69,7 @@ impl Film {
         let traks = || boxes(moov).filter(|(kind, _)| kind == b"trak").map(|(_, trak)| trak);
         let shown = traks().find(|trak| handler(trak) == Some(b"vide")).filter(|trak| is_upright(trak))?;
         let (code, entry) = entry(shown)?;
-        let shows = can.packets || (&code != b"vp09" || can.vp9_in_mp4) && !traks().any(has_alac);
+        let shows = can.packets || !traks().any(has_alac);
         let sounds = traks().filter_map(|trak| sound(trak, scale, can));
         let (sounds, voices): (Vec<_>, Vec<_>) = sounds.unzip();
         let lost = voices.iter().any(|voice| voice.lost && voice.way != Way::Not);

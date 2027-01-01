@@ -228,27 +228,9 @@ pub fn is_there(path: &str) -> bool {
     fs::File::open(path).is_ok_and(|file| has_picture(&file))
 }
 
-/// The file at a path, to read out of it.
-pub fn file_at(path: &Path) -> io::Result<fs::File> {
-    let file = fs::File::open(path);
-    // On Android 10 no path opens a video, but its address in the system's list does.
-    #[cfg(target_os = "android")]
-    let file = file.or_else(|error| {
-        let address = crate::android::address_of(path);
-        address.and_then(|address| crate::android::films::open_file(&address)).ok_or(error)
-    });
-    file
-}
-
 /// The address players open a file by.
 pub fn address_of(path: &Path) -> Result<String, Failure> {
-    if let Err(error) = fs::File::open(path) {
-        #[cfg(target_os = "android")]
-        if let Some(address) = crate::android::address_of(path) {
-            return Ok(address);
-        }
-        return Err(error.into());
-    }
+    fs::File::open(path)?;
     // Of an address, Windows' player reads English letters alone. `Video` makes
     // one of the path in which the others stand as they are.
     let address = if cfg!(windows) {
