@@ -23,7 +23,8 @@ export function Panel(props: {
     <If
       when={roomy()}
       else={
-        <>
+        // In one view: on Android the sheet takes a place beside the button, closed too.
+        <View>
           <View accessible role="button" accessibilityLabel={props.title} onPress={() => props.onChange(!props.open)}>
             {props.trigger}
           </View>
@@ -42,7 +43,7 @@ export function Panel(props: {
             {/* A phone on its side is low: what can scroll in there gives way. */}
             <View class="min-h-0 shrink">{props.children}</View>
           </Sheet>
-        </>
+        </View>
       }
     >
       <Popover
