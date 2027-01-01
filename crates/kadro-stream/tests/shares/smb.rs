@@ -119,7 +119,10 @@ async fn tells_who_is_no_server_for_shares() {
         // Hangs up on everybody, as one does that knows only the first version.
         while listener.accept().await.is_ok() {}
     });
-    assert_eq!(smb(port, "/films").list("/films/").await, Err(Error::Dialect));
+    // Whether it does before or after it was greeted is up to chance.
+    for _ in 0..50 {
+        assert_eq!(smb(port, "/films").list("/films/").await, Err(Error::Dialect));
+    }
     let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let gone = smb(nobody, "/films").list("/films/").await;
     assert!(matches!(gone, Err(Error::Unreachable(_))), "{gone:?}");

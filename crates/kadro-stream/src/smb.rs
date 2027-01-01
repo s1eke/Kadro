@@ -204,9 +204,14 @@ impl Server {
                 }
                 Err(error) => match (of(&error), &error) {
                     (Error::Unauthorized | Error::Forbidden, _) => {}
-                    // It was reached, and hung up at the greeting, or answered
-                    // in another language.
-                    (_, smb2::Error::Disconnected | smb2::Error::InvalidData { .. }) => {
+                    // It was reached, and hung up before the greeting or at it,
+                    // or answered in another language.
+                    (
+                        _,
+                        smb2::Error::SendFailed { .. }
+                        | smb2::Error::Disconnected
+                        | smb2::Error::InvalidData { .. },
+                    ) => {
                         log::debug!("no SMB 2 there: {error}");
                         return Err(Error::Dialect);
                     }
