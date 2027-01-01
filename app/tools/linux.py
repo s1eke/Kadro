@@ -35,6 +35,8 @@ OUT = APP / ".nsh" / "out"
 NOTICES = APP / "assets" / "NOTICES.txt"
 SETTINGS = json.loads((APP / "nsh.json").read_text())
 ID, VERSION = SETTINGS["id"], SETTINGS["version"]
+# What comes before a release, as 0.2.0-nightly.1 does, has to sort before it: Debian writes that with a tilde.
+DEBIAN_VERSION = VERSION.replace("-", "~", 1)
 
 # Without them films do not play: `playbin3`; Matroska, MP4, HTTP and the sound;
 # MPEG streams, H.264 and H.265, the graphics cards; pictures in GTK; the
@@ -148,7 +150,7 @@ def debian(stage: Path) -> Path:
     arch = output("dpkg", "--print-architecture").strip()
     fields = {
         "Package": "kadro",
-        "Version": VERSION,
+        "Version": DEBIAN_VERSION,
         "Architecture": arch,
         "Maintainer": "Kadro contributors",
         "Installed-Size": str(size // 1024),
@@ -162,7 +164,7 @@ def debian(stage: Path) -> Path:
     control = "".join(f"{name}: {value}\n" for name, value in fields.items())
     put(stage / "DEBIAN" / "control", control.encode())
     put(stage / "DEBIAN" / "md5sums", "".join(sums).encode())
-    package = OUT / f"kadro_{VERSION}_{arch}.deb"
+    package = OUT / f"kadro_{DEBIAN_VERSION}_{arch}.deb"
     # Debian 11 reads xz only.
     subprocess.run(["dpkg-deb", "--root-owner-group", "-Zxz", "--build", stage, package], check=True)
     return package
