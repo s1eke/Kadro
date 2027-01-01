@@ -1,0 +1,51 @@
+name: 报告问题
+description: 放不了、卡住、画面或声音不对，或者别的不该这样的地方
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 出了什么问题
+      description: 做了什么，看到什么，本来应该怎样。有截图或录屏更好。
+      placeholder: |
+        1. 打开……
+        2. 拖到……
+        3. 画面停住，声音还在继续
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: 系统
+      options: [Windows, Linux, Android, macOS, iOS]
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 系统版本和设备
+      description: 画面有问题的，也写上显卡型号。
+      placeholder: Windows 11 24H2，Intel Iris Xe
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Kadro 的版本
+      description: 在 设置 → 关于 里。
+      placeholder: 0.1.0-nightly.20270102
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: 影片在哪里
+      options: [本机, SMB, NFS, WebDAV, 网页直链, 和影片无关]
+    validations:
+      required: true
+  - type: textarea
+    id: film
+    attributes:
+      label: 影片的格式
+      description: 播放时按 I 打开「影片信息」，把里面的内容抄过来。能给出影片本身或一小段更好。
+      placeholder: MKV，H.265 10 bit，E-AC-3 5.1，PGS 字幕

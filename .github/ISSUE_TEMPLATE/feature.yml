@@ -1,0 +1,26 @@
+name: 提建议
+description: 想要的功能，或者现有功能可以怎样更好用
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: 什么时候会用到
+      description: 说说你想做的事，和现在卡在哪里。
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 希望它怎么做
+      description: 别的播放器有做得好的，写上是哪一个。
+  - type: checkboxes
+    id: systems
+    attributes:
+      label: 在哪些系统上
+      options:
+        - label: Windows
+        - label: Linux
+        - label: Android
+        - label: macOS
+        - label: iOS
