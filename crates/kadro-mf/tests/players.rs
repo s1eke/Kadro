@@ -144,8 +144,9 @@ fn films_that_list_their_speakers_play() {
     }
 }
 
-/// NSH asks a paused player for pictures when it hears that it got there. It takes the first
-/// one, and gives up after a while: here after a single time.
+/// NSH asks a paused player for pictures from the jump on, and shows each that comes. The first
+/// one after it got there is the last. With one from the way, NSH looks just once more when it
+/// hears that it got there.
 #[test]
 fn a_paused_film_shows_where_it_goes() {
     engine::begin();
@@ -156,13 +157,20 @@ fn a_paused_film_shows_where_it_goes() {
     wait_for(&player, &heard, |event| event == MF_MEDIA_ENGINE_EVENT_CANPLAY);
     for place in [1.25, 1.35, 0.55, 1.75, 1.75] {
         unsafe { player.SetCurrentTime(place).unwrap() };
-        let shown = loop {
-            let event = heard.recv_timeout(Duration::from_secs(5)).expect("the picture stays");
-            let picture = (event == MF_MEDIA_ENGINE_EVENT_SEEKED).then(|| engine::turn(&player));
-            if let Some(shown) = picture.flatten() {
-                break shown;
+        let end = Instant::now() + Duration::from_secs(5);
+        let (mut shown, mut on_the_way) = (None, false);
+        loop {
+            assert!(Instant::now() < end, "the picture stays");
+            let said = heard.try_iter().any(|event| event == MF_MEDIA_ENGINE_EVENT_SEEKED);
+            let picture = engine::turn(&player);
+            shown = picture.or(shown);
+            let there = !unsafe { player.IsSeeking() }.as_bool();
+            if there && (picture.is_some() || said && on_the_way) {
+                break;
             }
-        };
+            on_the_way |= picture.is_some();
+        }
+        let shown = shown.unwrap();
         assert!((shown - place).abs() < 0.11, "it shows {shown} at {place}");
     }
     unsafe { player.Shutdown().unwrap() };
