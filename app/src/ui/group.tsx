@@ -27,6 +27,7 @@ export const ROW_ON_CARD = "border-t border-line px-4 first:border-t-0";
 export function CardLine(props: Parameters<typeof Line>[0]) {
   return (
     <Line
+      wraps
       {...props}
       class={`${ROW_ON_CARD} min-h-[calc(var(--row)+4px)] py-2.5 ${
         props.onPress ? `hover:bg-hover active:bg-press ${TINT}` : ""

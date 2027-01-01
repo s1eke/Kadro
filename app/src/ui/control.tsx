@@ -102,17 +102,21 @@ export function Line(props: {
   note?: string;
   children?: JSX.Element;
   stacked?: boolean;
+  /** Where the control would leave too little room for the words, it goes below them. */
+  wraps?: boolean;
   class?: string;
   /** Pressing the words does what the control does. */
   onPress?: () => void;
 }) {
   return (
     <View
-      class={`min-h-(--row) gap-x-6 gap-y-2 py-2 ${props.stacked ? "" : "flex-row items-center"} ${props.class ?? ""}`}
+      class={`min-h-(--row) gap-x-6 gap-y-2 py-2 ${props.stacked ? "" : "flex-row items-center"} ${
+        props.wraps ? "flex-wrap justify-end" : ""
+      } ${props.class ?? ""}`}
       focusable={props.onPress ? false : undefined}
       onPress={props.onPress && (() => props.onPress!())}
     >
-      <View class={props.stacked ? "" : "min-w-0 flex-1"}>
+      <View class={props.stacked ? "" : `flex-1 ${!props.wraps ? "min-w-0" : props.note ? "min-w-40" : "min-w-28"}`}>
         <Text class="text-body text-foreground">{props.title}</Text>
         <If when={props.note}>
           <Text class="text-label text-muted-foreground">{props.note}</Text>
