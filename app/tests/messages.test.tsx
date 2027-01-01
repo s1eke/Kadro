@@ -156,6 +156,18 @@ describe("over a film", () => {
     expect(facts.y + facts.height).toBeLessThanOrEqual(412 - 88 - 2 * boxOf(app, LINE).high);
   });
 
+  test("on a small phone on its side a message leaves the button that plays free", async () => {
+    const app = await onPhone();
+    await app.keyboard.press("i");
+    await app.press("label:Copy");
+    await app.waitFor("role:status");
+    await app.keyboard.press("i");
+    await app.setViewport(568, 320);
+    // The button has made way for two lines, so the message goes up over the row of the title.
+    await app.waitUntil(() => boxOf(app, "role:status").bottom <= boxOf(app, "id:play").top);
+    expect(boxOf(app, "role:status").top).toBeGreaterThan(0);
+  });
+
   test("on a small phone the button that plays leaves room for two lines", async () => {
     const app = await onPhone();
     const plays = () => boxOf(app, "id:play");

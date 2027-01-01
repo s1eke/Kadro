@@ -124,8 +124,13 @@ export function PlayerPage() {
   };
   /** Messages stand over the controls, there or not, and over the subtitles as they are with them. */
   const clear = (from: number, ms: number) => {
-    // There the button that plays would be under them: they stand beneath the title, and beside the facts.
-    if (low()) return { down: TOP + kept().top + 8, left: facts() > 0 ? besideFacts() : 0 };
+    // There the button that plays would be under them: they stand beneath the title, and beside the facts. Where that
+    // button has gone up itself, they go as far over the row of the title as it takes.
+    if (low()) {
+      const button = windowSize().height / 2 - up() - PLAY / 2;
+      const down = Math.max(kept().top + 4, Math.min(TOP + kept().top + 8, button - 4 - TALL));
+      return { down, left: facts() > 0 ? besideFacts() : 0 };
+    }
     const under = kept().bottom;
     // Without a card it is the time that is pointed at on the seek bar.
     const least = Math.max(from, bottom() + (card() > 0 ? 24 + card() + 8 : touch ? 16 : 40));
