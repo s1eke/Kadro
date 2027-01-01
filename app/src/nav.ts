@@ -1,7 +1,7 @@
 // Where the user is. Two stacks: the shell with the player on top of it, and
 // the pages inside the shell.
 import type { Crumb, Place } from "kadro-native";
-import { computed, effect, inputModality, platform, untracked, type ViewRef, windowSize } from "nsh";
+import { computed, effect, inputModality, platform, safeArea, untracked, type ViewRef, windowSize } from "nsh";
 import { createNavStack } from "nsh/base";
 
 export type Route =
@@ -32,6 +32,12 @@ export const layout = computed<"narrow" | "rail" | "wide">(() => {
 
 /** Phones and tablets: larger targets, sheets, the system's headers. */
 export const touch = !platform.desktop;
+
+/** How far from the window's left side its pages begin: behind the sidebar, or behind its icons. */
+export const sideWidth = () => {
+  const now = layout();
+  return now === "narrow" ? 0 : safeArea().left + (now === "wide" ? (touch ? 264 : 224) : touch ? 72 : 64);
+};
 
 /** Room for things next to what they belong to: a menu at its button, the queue beside the picture. On phones they come up from the lower edge. */
 export const roomy = () => !touch || layout() === "wide";

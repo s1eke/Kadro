@@ -30,7 +30,7 @@ import { useTable } from "./src/ui/table";
 import { Notices, say } from "./src/ui/toast";
 import { useTouchSizes } from "./src/ui/touch";
 
-const KINDS: ButtonKind[] = ["primary", "secondary", "ghost", "danger"];
+const KINDS: ButtonKind[] = ["primary", "secondary", "ghost", "quiet", "danger"];
 const SIZES: ButtonSize[] = ["lg", "md", "sm"];
 
 /** What a card can be. Before these come those of the library on this device, with their pictures. */

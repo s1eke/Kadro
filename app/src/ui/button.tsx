@@ -9,7 +9,9 @@ import { FADE, PRESS, PRESS_ROUND } from "./motion";
  * `white`, `veil` and `bare` stand on a picture, whatever the theme: the one thing to do there, the rest, and what has
  * no ground until it is pointed at. `shade` does too, where nothing darkens the picture beneath it.
  */
-export type ButtonKind = "primary" | "secondary" | "ghost" | "danger" | "white" | "veil" | "bare" | "shade";
+export type ButtonKind =
+  | "primary" | "secondary" | "ghost" | "quiet" | "danger"
+  | "white" | "veil" | "bare" | "shade";
 /** `xl` is the one that plays, over a film. */
 export type ButtonSize = "sm" | "md" | "lg" | "xl";
 
@@ -18,6 +20,8 @@ const KINDS: Record<ButtonKind, string> = {
   secondary:
     "bg-secondary text-secondary-foreground hover:bg-secondary-hover active:bg-secondary-press aria-expanded:bg-secondary-press",
   ghost: "text-foreground hover:bg-hover active:bg-press aria-expanded:bg-press",
+  /** A ghost beside a title that is no louder than it. */
+  quiet: "text-muted-foreground hover:bg-hover hover:text-foreground active:bg-press",
   danger: "bg-danger-tint text-destructive hover:bg-danger-press active:bg-danger-press",
   white: "bg-white text-black hover:bg-white/90 active:bg-white/80",
   veil: "bg-white/20 text-white hover:bg-white/30 active:bg-white/40 aria-expanded:bg-white/40",
