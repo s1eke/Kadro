@@ -49,6 +49,13 @@ const ROW = `group h-(--control) flex-row items-center gap-2.5 rounded-control p
 export const SURFACE =
   "rounded-panel border border-border bg-popover shadow-[0_12px_32px_var(--umbra),0_2px_6px_var(--umbra)]";
 
+/** What floats over things that move lets them through where the system can blur them. Linux cannot. */
+const BLURRED = platform.os === "linux" ? "" : "backdrop-blur-xl";
+/** A large one is opaque there. */
+export const GLASS = BLURRED ? `bg-popover/80 ${BLURRED}` : "bg-popover";
+/** A small one on a film, where nothing darkens that, can be read on white all the same. */
+export const SHADE = `bg-shade ${BLURRED}`;
+
 /** What stands in for them on phones. On a tablet it is no wider than a hand. */
 export const SHEET = "mx-auto w-full max-w-[560px] rounded-t-panel bg-popover";
 

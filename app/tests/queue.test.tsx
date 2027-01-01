@@ -1,0 +1,50 @@
+// The queue beside a film: in another order, or with fewer in it, the same film plays on.
+import { type App, describe, expect, open, test } from "nsh/test";
+
+async function start() {
+  const app = await open("./parts/queue.tsx", { platform: "linux", width: 320, height: 600, locale: "en-US" });
+  await app.waitFor("id:order");
+  return app;
+}
+
+const now = (app: App) => [...app.texts("id:order"), ...app.texts("id:plays")];
+
+async function choose(app: App, title: string, entry: string) {
+  await app.rightClick(`role:button[${title}]`);
+  await app.press(`role:menuitem[${entry}]`);
+  await app.waitFor("role:menuitem", { state: "gone" });
+}
+
+describe("a row of the queue", () => {
+  test("can be pulled to another place", async () => {
+    const app = await start();
+    expect(now(app)).toEqual(["First Second Third Fourth", "Second, 2"]);
+    // Dropped in the middle of a row, it goes behind that one.
+    await app.drag("role:button[First]", "role:button[Third]");
+    expect(now(app)).toEqual(["Second Third First Fourth", "Second, 1"]);
+    // So does the one that plays.
+    await app.drag("role:button[Second]", "role:button[First]");
+    expect(now(app)).toEqual(["Third First Second Fourth", "Second, 3"]);
+  });
+
+  test("can be moved without pulling", async () => {
+    const app = await start();
+    await choose(app, "Third", "Move up");
+    expect(now(app)).toEqual(["First Third Second Fourth", "Second, 3"]);
+    await choose(app, "Second", "Move down");
+    expect(now(app)).toEqual(["First Third Fourth Second", "Second, 4"]);
+    // The last has nowhere to go but up.
+    await app.rightClick("role:button[Second]");
+    await app.waitFor("role:menuitem[Move up]");
+    expect(app.shows("role:menuitem[Move down]")).toBe(false);
+  });
+
+  test("can be taken out, except for the one that plays", async () => {
+    const app = await start();
+    await choose(app, "First", "Remove from the queue");
+    expect(now(app)).toEqual(["Second Third Fourth", "Second, 1"]);
+    await app.rightClick("role:button[Second]");
+    await app.waitFor("role:menuitem[Move down]");
+    expect(app.shows("role:menuitem[Remove from the queue]")).toBe(false);
+  });
+});

@@ -1,7 +1,8 @@
-import { platform, safeArea, Text, View } from "nsh";
+import { safeArea, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import { openTab, tab, type Tab } from "../nav";
 import { Icon, type IconName } from "../ui/icon";
+import { GLASS } from "../ui/menu";
 import { TINT } from "../ui/motion";
 import { BAR, underBar } from "../ui/page";
 import { Seat } from "../ui/seat";
@@ -12,9 +13,6 @@ const TABS: { tab: Tab; icon: IconName; text: TranslationKey }[] = [
   { tab: "playlists", icon: "list-video", text: "nav.playlists" },
   { tab: "settings", icon: "settings", text: "nav.settings" },
 ];
-
-/** What passes beneath it is seen through it, where the system can blur that. */
-const GROUND = platform.os === "linux" ? "bg-popover" : "bg-popover/80 backdrop-blur-xl";
 
 /** The way through the app on a narrow screen: a bar that floats over the page, which fades towards the lower edge. */
 export function Tabs() {
@@ -30,7 +28,7 @@ export function Tabs() {
       >
         <View
           role="tablist"
-          class={`w-full max-w-[440px] flex-row rounded-full border border-border p-[5px] shadow-[0_10px_30px_var(--umbra)] ${GROUND}`}
+          class={`w-full max-w-[440px] flex-row rounded-full border border-border p-[5px] shadow-[0_10px_30px_var(--umbra)] ${GLASS}`}
           style={{ height: BAR.height }}
         >
           <Each of={TABS}>

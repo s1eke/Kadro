@@ -1,6 +1,6 @@
 // The controls, on the picture itself: the way back and the title along the top, the seek bar and the buttons along the
 // bottom. They come and go together.
-import { type JSX, safeArea, Text, View, windowSize } from "nsh";
+import { type JSX, Text, View, windowSize } from "nsh";
 import { TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import { roomy, touch } from "../nav";
@@ -13,6 +13,7 @@ import { Menu } from "../ui/menu";
 import { onFilm } from "../ui/motion";
 import { Panel } from "../ui/panel";
 import type { Commands } from "./commands";
+import { kept, TOP } from "./edges";
 import { edge, fitting } from "./fits";
 import { type Command, keyFor } from "./keys";
 import { QueueStrip } from "./QueuePanel";
@@ -32,13 +33,6 @@ export interface PlayerParts {
   sounds: SoundState;
   subtitles: SubtitleState;
 }
-
-/** How much of the picture's edges they take, without what the system keeps for itself. */
-export const TOP = 52;
-export const BOTTOM = touch ? 104 : 100;
-
-/** What they have from the system. A window has no such edges. */
-const kept = () => (touch ? safeArea() : { top: 0, bottom: 0, left: 0, right: 0 });
 
 /** From the sides, which a phone on its side has cut-outs and round corners at. The same at both. */
 const edges = () => ({
@@ -243,7 +237,7 @@ export function LowerBand(props: PlayerParts) {
               trigger={<Trigger kind="bare" {...TOOL} icon="list-video" label={t("command.queue")} />}
             >
               <View class="-mx-4 h-[420px] shrink">
-                <QueueStrip />
+                <QueueStrip session={session} shown={stage.panel() === "queue"} />
               </View>
             </Panel>
           </If>

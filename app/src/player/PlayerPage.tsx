@@ -27,7 +27,6 @@ import { readAddress, serverAt } from "../store/address";
 import { keyOf, serverOf, started, stillOf } from "../store/library";
 import { type Dropped, filesOf, playDropped } from "../store/open";
 import { whereOf } from "../store/places";
-import { countOf } from "../store/playlists";
 import { settings } from "../store/settings";
 import { ofGuest, ofServer } from "../store/words";
 import { Busy } from "../ui/busy";
@@ -39,13 +38,14 @@ import { Still } from "../ui/picture";
 import { Failed } from "../ui/state";
 import { clearInPlayer, say, TALL } from "../ui/toast";
 import { beforeClosing } from "../ui/window";
-import { BOTTOM, Grounds, LowerBand, type PlayerParts, ThumbControls, TOP, UpperBand } from "./Controls";
+import { Grounds, LowerBand, type PlayerParts, ThumbControls, UpperBand } from "./Controls";
 import { clearOf, CueLayer, isLow, standing } from "./Cues";
 import { createCommands, inPlayer } from "./commands";
+import { bottom, kept, TOP } from "./edges";
 import { FilmFacts } from "./FilmFacts";
 import { KEYS } from "./keys";
 import { around, fitted } from "./picture";
-import { QueueStrip } from "./QueuePanel";
+import { QueuePanel } from "./QueuePanel";
 import { at, following, jump, leave, origin, playerShown, queue } from "./queue";
 import { createSession, playerIsOurs, type Session } from "./session";
 import { createSounds } from "./sounds";
@@ -109,20 +109,19 @@ export function PlayerPage() {
   /** How high the card over the controls is, while there is one. */
   const card = signal(0);
   /** How far up the lower edge is covered while the controls are there, or that card over them. */
-  const edge = () => (card() > 0 ? above() + card() : BOTTOM + (touch ? safeArea().bottom : 0)) + 12;
+  const edge = () => (card() > 0 ? above() + card() : bottom() + kept().bottom) + 12;
   /** What of the edges is covered now. */
   const covered = () => {
-    const { top, bottom } = touch ? safeArea() : { top: 0, bottom: 0 };
     const shown = stage.shown();
-    return { above: shown ? TOP + top + 8 : 0, below: shown || card() > 0 ? edge() : bottom };
+    return { above: shown ? TOP + kept().top + 8 : 0, below: shown || card() > 0 ? edge() : kept().bottom };
   };
   /** Messages stand over the controls, there or not, and over the subtitles as they are with them. */
   const clear = (from: number, ms: number) => {
-    const { bottom } = safeArea();
+    const under = kept().bottom;
     // Without a card it is the time that is pointed at on the seek bar.
-    const least = Math.max(from, BOTTOM + (card() > 0 ? 24 + card() + 8 : touch ? 16 : 40));
+    const least = Math.max(from, bottom() + (card() > 0 ? 24 + card() + 8 : touch ? 16 : 40));
     const lines = subtitles.ahead(ms / 1000, isLow).flatMap((cues) => standing(cues, picture(), room(), edge()));
-    return Math.max(least, Math.min(clearOf(lines, bottom + least, TALL), windowSize().height - TALL) - bottom);
+    return Math.max(least, Math.min(clearOf(lines, under + least, TALL), windowSize().height - TALL) - under);
   };
   queueMicrotask(() => clearInPlayer.set(clear));
   cleanup(() => queueMicrotask(() => clearInPlayer() === clear && clearInPlayer.set(null)));
@@ -191,7 +190,7 @@ export function PlayerPage() {
         </If>
         <Said {...parts} />
         <If when={roomy()}>
-          <Drawer {...parts} />
+          <QueuePanel {...parts} />
         </If>
         <UpperBand {...parts} title={title()} />
         <LowerBand {...parts} />
@@ -201,7 +200,7 @@ export function PlayerPage() {
 }
 
 /** Where a card over the controls stands. */
-const above = () => BOTTOM + safeArea().bottom + 24;
+const above = () => bottom() + safeArea().bottom + 24;
 
 /** What tells its height: subtitles and notices stand above it. */
 type OnCard = (height: number) => void;
@@ -488,36 +487,6 @@ function Said(props: PlayerParts) {
           {last()?.text ?? ""}
         </Text>
       </View>
-    </View>
-  );
-}
-
-/** The queue, at the side of the picture. */
-function Drawer(props: PlayerParts) {
-  const { stage } = props;
-  const open = () => stage.panel() === "queue";
-  // Made when it is first asked for, and kept from then on.
-  const made = computed<boolean>((before) => before || open());
-  return (
-    <View
-      class={`absolute right-0 w-80 max-w-full border-l border-line bg-background transition duration-150 ease-settle ${
-        open() ? "" : "pointer-events-none translate-x-1 opacity-0"
-      }`}
-      style={{
-        top: TOP + (touch ? safeArea().top : 0),
-        bottom: BOTTOM + (touch ? safeArea().bottom : 0),
-        paddingRight: touch ? safeArea().right : 0,
-      }}
-      accessibilityElementsHidden={!open()}
-    >
-      <View class="h-11 flex-row items-center gap-2 pl-4 pr-1.5">
-        <Text class="text-heading font-semibold text-foreground">{t("command.queue")}</Text>
-        <Text class="flex-1 text-label text-muted-foreground">{countOf(queue().length)}</Text>
-        <Button kind="ghost" icon="x" label={t("action.close")} onPress={() => stage.panel.set(null)} />
-      </View>
-      <If when={made()}>
-        <QueueStrip />
-      </If>
     </View>
   );
 }

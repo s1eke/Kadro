@@ -10,6 +10,7 @@ import { layout, nav } from "./src/nav";
 import { fromMedia } from "./src/player/queue";
 import { cardOf } from "./src/store/actions";
 import { start, unfinished } from "./src/store/library";
+import { Bars } from "./src/ui/bars";
 import { Button, type ButtonKind, type ButtonSize, Trigger } from "./src/ui/button";
 import { Busy } from "./src/ui/busy";
 import { Choice, Line, Slider, Switch } from "./src/ui/control";
@@ -233,10 +234,17 @@ function Gallery() {
             />
           </View>
         </Block>
-        <Block title="Icon, Busy">
+        <Block title="Icon, Busy, Bars">
           <View class="flex-row items-center gap-4">
             <Icon name="cloud" /> <Icon name="film" class="tint-mark" /> <Icon name="cloud" class="tint-cloud" />
             <Busy />
+            <Each of={[true, false]}>
+              {(dance) => (
+                <View class="h-9 w-16 items-center justify-center rounded-thumb bg-black/50">
+                  <Bars dance={dance()} />
+                </View>
+              )}
+            </Each>
           </View>
         </Block>
         <Block title="Empty, Failed, Waiting">

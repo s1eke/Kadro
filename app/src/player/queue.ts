@@ -133,7 +133,24 @@ export function jump(index: number, how: How = {}) {
 export function playNext(items: readonly Item[]) {
   if (!playerShown()) return play(items);
   const after = at() + 1;
-  queue.update((now) => [...now.slice(0, after), ...items, ...now.slice(after)]);
+  // What is listed once more is a thing of its own there.
+  queue.update((now) => [...now.slice(0, after), ...items.map((item) => ({ ...item })), ...now.slice(after)]);
+}
+
+/** Puts the video that is at `from` at another place in the queue. What plays goes on. */
+export function move(from: number, to: number) {
+  const now = queue();
+  const place = Math.max(0, Math.min(now.length - 1, to));
+  if (!now[from] || from === place) return;
+  const next = [...now];
+  next.splice(place, 0, ...next.splice(from, 1));
+  const playing = at();
+  batch(() => {
+    queue.set(next);
+    if (playing === from) at.set(place);
+    else if (from < playing && playing <= place) at.set(playing - 1);
+    else if (place <= playing && playing < from) at.set(playing + 1);
+  });
 }
 
 /** Takes a video out of the queue, but not the one that plays. */

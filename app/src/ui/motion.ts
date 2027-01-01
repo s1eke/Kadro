@@ -101,6 +101,21 @@ export const rise = () =>
 export const appear = () =>
   createMotion({ enter: { keyframes: { opacity: [0, 1] }, duration: MS.press, easing: SETTLE } }).style;
 
+/** A panel springs in from the side of the window that it stands at, and is gone sooner than it came. */
+export const fromSide = (shown: boolean) =>
+  `transition ${still} ${
+    shown
+      ? `ease-spring-[${SEAT.stiffness},${SEAT.damping}]`
+      : `pointer-events-none translate-x-8 opacity-0 duration-${MS.go} ease-leave`
+  }`;
+
+/** The bars on what plays: how high each is in turn, in how many milliseconds, and how high while nothing is heard. */
+export const DANCE = [
+  { steps: [0.45, 1, 0.5, 0.8, 0.45], ms: 1150, rest: 0.45 },
+  { steps: [1, 0.4, 0.85, 0.3, 1], ms: 1400, rest: 0.85 },
+  { steps: [0.6, 0.9, 0.35, 1, 0.6], ms: 1000, rest: 0.6 },
+] as const;
+
 /** Whether something is there: for as long as it is `wanted`, and then until it is out of sight. */
 export function useStay(wanted: () => boolean) {
   const there = signal(untracked(wanted));
@@ -121,6 +136,14 @@ export function fromBelow(leaving: () => boolean) {
   });
   return motion.style;
 }
+
+/** Of a list one row goes, or takes another place: the others slide to where they are then. To be called with the change. */
+export const rearrange = () =>
+  LayoutAnimation.configureNext({
+    duration: MS.swap,
+    update: { type: "bezier", bezier: SETTLE },
+    delete: { type: "easeOut", property: "opacity", duration: MS.go },
+  });
 
 /** What is in a sheet makes way for something else, and the sheet takes the height of that. To be called with the change. */
 export function exchange() {
