@@ -57,3 +57,18 @@ onLinux("a card tells a film's size, for its picture tells its length already", 
   expect(shown).toContain("1:30:00");
   expect(shown).not.toContain("小时");
 });
+
+onLinux("folders alone are cards too, unless a list is wanted", async () => {
+  const app = await start({ locale: "en-US" });
+  await app.press("Downloads");
+  await app.waitFor("Videos >> nth=1");
+  // A list has the names of its columns above it.
+  expect(app.shows("Length")).toBe(false);
+  await app.type("label:Filter", "nowhere");
+  await app.waitUntil(() => !app.texts("id:folder")[0]!.includes("Videos"));
+  // What the cards are sorted by can be changed meanwhile.
+  await app.waitFor("label:Sort");
+  await app.press("label:Clear");
+  await app.press("label:Show as a list");
+  await app.waitFor("Length");
+});

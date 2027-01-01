@@ -162,7 +162,9 @@ export function Videos(props: { name: string; entries: Entry[]; way?: Crumb[]; o
     return [...found.filter((entry) => entry.folder), ...found.filter((entry) => !entry.folder)];
   });
   const videos = computed(() => shown().filter((entry) => !entry.folder));
-  const grid = () => settings.browseAs() === "grid" && videos().length > 0;
+  /** The user wants cards. Folders alone are plates then, and that there is nothing is said as it is in a list. */
+  const cards = () => settings.browseAs() === "grid";
+  const grid = () => cards() && shown().length > 0;
 
   const enter = ({ place, name }: Entry) =>
     nav.push({ name: "folder", place, title: name, way: props.way && [...props.way, { name, place }] });
@@ -216,7 +218,7 @@ export function Videos(props: { name: string; entries: Entry[]; way?: Crumb[]; o
           <If when={layout() !== "narrow"}>
             <View class="grow" />
           </If>
-          <If when={grid() || layout() !== "wide"}>
+          <If when={cards() || layout() !== "wide"}>
             <Menu
               align="end"
               trigger={<Trigger kind="ghost" icon="arrow-up-down" label={t("sort.label")} />}
@@ -237,9 +239,9 @@ export function Videos(props: { name: string; entries: Entry[]; way?: Crumb[]; o
           </If>
           <Button
             kind="ghost"
-            icon={settings.browseAs() === "grid" ? "list" : "layout-grid"}
-            label={settings.browseAs() === "grid" ? t("folder.asList") : t("folder.asGrid")}
-            onPress={() => change("browseAs", settings.browseAs() === "grid" ? "list" : "grid")}
+            icon={cards() ? "list" : "layout-grid"}
+            label={cards() ? t("folder.asList") : t("folder.asGrid")}
+            onPress={() => change("browseAs", cards() ? "list" : "grid")}
           />
           <Button
             leads
