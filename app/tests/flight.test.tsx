@@ -192,6 +192,18 @@ test("a window that opens beneath a pointer does not move it", async () => {
   expect(broughtTo({ x: 40, y: 63 })).toBe(true);
 });
 
+// The second falls on what the first has opened. The system counts clicks by their place, and tests by what is clicked.
+test("of two clicks on a card, a plate or a row the first one counts", async () => {
+  const app = await open("./parts/twice.tsx", { platform: "linux", width: 600, height: 500 });
+  for (const name of ["Card", "Plate", "Row"]) {
+    await app.press(`role:button[${name}]`);
+    await app.press(`role:button[${name}]`);
+  }
+  expect(app.texts("id:asked")).toEqual(["1 1 1"]);
+  await app.press("role:button[Plate]");
+  expect(app.texts("id:asked")).toEqual(["1 2 1"]);
+});
+
 type Views = ReturnType<App["layoutTree"]>;
 
 /** Which one the film is among the views beside it, as the system has them, and so on for all that it is in. */

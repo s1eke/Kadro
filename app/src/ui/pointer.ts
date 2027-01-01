@@ -1,6 +1,6 @@
 // Whether the user brought the pointer to where it is. What comes to lie beneath one that rests, as a page comes back or
 // is scrolled, or as the window opens, is not what they point at.
-import type { Point } from "nsh";
+import type { Point, PressEvent } from "nsh";
 
 /** How long after a move others may hear of it, in milliseconds. */
 const JUST = 50;
@@ -28,3 +28,6 @@ export function broughtTo({ x, y }: Point) {
   if (!last || now < open) return false;
   return x !== last.x || y !== last.y || (now - moved < JUST && moved > open);
 }
+
+/** Whether a press is the second of a double click. It falls on what lies there since the first: that was not meant. */
+export const isSecond = ({ clickCount }: PressEvent) => clickCount > 1;

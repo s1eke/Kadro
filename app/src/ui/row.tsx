@@ -6,6 +6,7 @@ import { Icon, type IconName } from "./icon";
 import { ContextMenu, type Entry } from "./menu";
 import { TINT } from "./motion";
 import { bare, Seen, Shade, Still } from "./picture";
+import { isSecond } from "./pointer";
 
 /** How far a row's wash reaches past the page's content line. */
 export const ROW_INSET = "px-[calc(var(--page)-10px)] max-sm:px-1.5";
@@ -45,7 +46,8 @@ export function Row(props: {
         accessibilityLabel={props.label ?? labelOf(props.title, props.note)}
         accessibilityState={{ selected: props.current }}
         onFocus={() => keyboardOn(row)}
-        onPress={() => {
+        onPress={(event) => {
+          if (isSecond(event)) return;
           keyboardOn(row);
           props.onPress?.();
         }}

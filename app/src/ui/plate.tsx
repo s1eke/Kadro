@@ -5,6 +5,7 @@ import { labelOf } from "../store/format";
 import { Icon, type IconName } from "./icon";
 import { ContextMenu, type Entry } from "./menu";
 import { PRESS, TINT } from "./motion";
+import { isSecond } from "./pointer";
 import { Viewfinder } from "./viewfinder";
 
 export interface PlateProps {
@@ -30,7 +31,8 @@ export function Plate(props: PlateProps) {
         accessibilityLabel={labelOf(props.title, props.note)}
         class={`group min-h-14 flex-row items-center gap-3 rounded-frame border border-line bg-card px-3.5 py-[5px] outline-none ${PRESS}`}
         onFocus={() => keyboardOn(plate)}
-        onPress={() => {
+        onPress={(event) => {
+          if (isSecond(event)) return;
           keyboardOn(plate);
           props.onPress?.();
         }}

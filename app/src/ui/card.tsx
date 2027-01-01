@@ -5,7 +5,7 @@ import { labelOf, together } from "../store/format";
 import { Icon } from "./icon";
 import { GROUP_PRESS, MS } from "./motion";
 import { bare, Seen, Shade, Still } from "./picture";
-import { broughtTo } from "./pointer";
+import { broughtTo, isSecond } from "./pointer";
 import { Stack, STACKED } from "./stack";
 import { Viewfinder } from "./viewfinder";
 
@@ -81,7 +81,8 @@ function Pressed(props: { card: CardProps; width: number; children: JSX.Element 
       onMouseEnter={begin}
       onMouseMove={begin}
       onMouseLeave={end}
-      onPress={() => {
+      onPress={(event) => {
+        if (isSecond(event)) return;
         keyboardOn(view);
         card.onPress?.();
       }}
