@@ -17,6 +17,7 @@ import { playlists, useCovers } from "../store/library";
 import { addFolder, openFiles, playDropped } from "../store/open";
 import { addDropped } from "../store/playlists";
 import { Icon } from "../ui/icon";
+import { Light } from "../ui/light";
 import { SURFACE } from "../ui/menu";
 import { useMenuBar } from "./menuBar";
 import { Sidebar } from "./Sidebar";
@@ -87,6 +88,8 @@ export function Shell() {
           void (to ? addDropped(to, given) : playDropped(given));
         }}
       >
+        {/* Behind the sidebar, and behind what a phone keeps for itself at its edges. A page has its own. */}
+        <Light />
         <View class="flex-1 flex-row">
           <If when={layout() !== "narrow"}>
             <Sidebar />

@@ -1,18 +1,20 @@
-import { type JSX, platform, Text, View } from "nsh";
+import { type JSX, platform, safeArea, Text, View } from "nsh";
 import { NavPage, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
-import { layout, nav, touch, useCovered } from "../nav";
+import { layout, nav, sideWidth, touch, useCovered } from "../nav";
 import { Button } from "./button";
+import { Light } from "./light";
 
 /** What scrolls out of sight, under the title of a page or in a dialog, fades over so many points. */
 export const FADED = 14;
 
 /** Android's header keeps clear of a cut-out at the window's side, also when the sidebar is what lies there. */
-const own = () => platform.os === "android" && layout() !== "narrow";
+const aside = () => platform.os === "android" && layout() !== "narrow";
 
 /**
- * A page of the shell. On desktops its title stands in the window's title
- * bar; phones show the system's header, with the system's way back.
+ * A page of the shell, with its title and the light that its picture throws behind all of it. On desktops the title
+ * stands in the window's title bar. On phones the first page of a tab has a large one, and those further in have the
+ * system's header, with the system's way back.
  */
 export function Page(props: {
   title: string;
@@ -25,8 +27,10 @@ export function Page(props: {
 }) {
   const deep = nav.routes().length > 1;
   const covered = useCovered();
+  const own = () => !touch || !deep || aside();
+  const large = () => touch && !deep && layout() === "narrow";
   const Bar = () => (
-    <View class="h-full min-w-0 flex-1 flex-row items-center gap-2 px-(--page) max-sm:px-4">
+    <View class={`h-full min-w-0 flex-1 flex-row items-center gap-2 ${INSET}`}>
       <If when={deep}>
         <Button
           kind="ghost"
@@ -38,7 +42,7 @@ export function Page(props: {
         />
       </If>
       <View class="min-w-0 flex-1">
-        <If when={props.way} else={<Title>{props.title}</Title>}>
+        <If when={props.way} else={<Title large={large()}>{props.title}</Title>}>
           {(way) => way()()}
         </If>
       </View>
@@ -53,16 +57,14 @@ export function Page(props: {
       headerVisible={!own()}
       headerClass="bg-background text-foreground tint-foreground"
       headerRight={props.actions && <View class="flex-row items-center gap-1">{props.actions()}</View>}
-      header={
-        <TitleBar class="h-13 bg-background">
-          <Bar />
-        </TitleBar>
-      }
     >
+      <Light left={sideWidth()} top={safeArea().top} />
       <If when={own()}>
-        <View class="h-14">
-          <Bar />
-        </View>
+        <If when={touch} else={<TitleBar class="h-13"><Bar /></TitleBar>}>
+          <View class={large() ? "h-16" : "h-14"}>
+            <Bar />
+          </View>
+        </If>
       </If>
       {/* NSH hides covered pages from Android's screen readers, but only until the player over all of them closes. */}
       <View class="min-h-0 flex-1" accessibilityElementsHidden={covered()}>
@@ -72,9 +74,13 @@ export function Page(props: {
   );
 }
 
-function Title(props: { children: string }) {
+function Title(props: { large: boolean; children: string }) {
   return (
-    <Text role="header" accessibilityLevel={1} class="line-clamp-1 text-title font-bold tracking-tight text-foreground">
+    <Text
+      role="header"
+      accessibilityLevel={1}
+      class={`line-clamp-1 font-bold tracking-tight text-foreground ${props.large ? "text-display" : "text-title"}`}
+    >
       {props.children}
     </Text>
   );
