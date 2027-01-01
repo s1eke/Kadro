@@ -16,7 +16,7 @@ Kadro 会打开来路不明的影片和字幕，也会连接别人的服务器�
 
 ## 核对下载的文件
 
-每个安装包都带有 GitHub 签发的来源证明，说明它是由这个仓库的哪个提交构建的：
+每个安装包都带有 GitHub 签发的来源证明，说明它是由这个仓库的哪个提交构建的。核对要 2.49 以上的 [`gh`](https://cli.github.com)，Debian 和 Ubuntu 自带的可能更旧：
 
 ```sh
 gh attestation verify Kadro-linux-x86_64.deb --repo s1eke/Kadro
