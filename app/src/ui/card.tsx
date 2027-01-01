@@ -3,7 +3,7 @@ import { keyboardOn } from "../nav";
 import { labelOf } from "../store/format";
 import { Icon } from "./icon";
 import { GROUP_PRESS, MS } from "./motion";
-import { Seen, Shade, Still } from "./picture";
+import { bare, Seen, Shade, Still } from "./picture";
 import { broughtTo } from "./pointer";
 import { Viewfinder } from "./viewfinder";
 
@@ -105,7 +105,9 @@ export function Card(props: CardProps) {
             group={props.group}
             class="flex-1 rounded-frame"
           />
-          <View class="pointer-events-none absolute inset-0 overflow-hidden rounded-frame">
+          <View
+            class={`pointer-events-none absolute inset-0 overflow-hidden rounded-frame ${bare(props.shared, props.group)}`}
+          >
             <If when={begun()}>
               {(part) => (
                 <>
@@ -179,7 +181,9 @@ export function LargeCard(props: CardProps) {
             group={props.group}
             class="flex-1 rounded-hero"
           />
-          <View class="pointer-events-none absolute inset-0 overflow-hidden rounded-hero">
+          <View
+            class={`pointer-events-none absolute inset-0 overflow-hidden rounded-hero ${bare(props.shared, props.group)}`}
+          >
             <Shade of="title" />
             <View class="absolute inset-x-5 bottom-5 flex-row items-end gap-4">
               <View class="min-w-0 flex-1 gap-2.5">

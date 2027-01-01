@@ -56,6 +56,22 @@ async function library() {
   return app;
 }
 
+test("what lies on a picture waits until its film is back", async () => {
+  const app = await library();
+  const button = "role:button[Play, Island]";
+  expect(app.viewStyle(button)!.effectiveOpacity).toBe(1);
+  await app.press(button);
+  await app.waitFor("id:video");
+  await app.clock!.runFor(1000);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:homing");
+  expect(app.viewStyle(button)!.effectiveOpacity).toBe(0);
+  await app.clock!.runFor(MS.come / 2);
+  expect(app.viewStyle(button)!.effectiveOpacity).toBe(0);
+  await app.clock!.runFor(MS.come / 2 + MS.between + 50);
+  expect(app.viewStyle(button)!.effectiveOpacity).toBe(1);
+});
+
 test("a film that is in before its picture has grown to its place waits behind it", async () => {
   const app = await library();
   app.clock!.pause();

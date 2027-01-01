@@ -5,7 +5,7 @@ import { windowState } from "nsh/desktop";
 import { root } from "../nav";
 import { nameAt } from "../store/address";
 import { keyOf, placeAt, samePlace } from "../store/library";
-import { goHome, hasPlace, HOME } from "../ui/flight";
+import { goHome, hasPlace, HOME, isComing } from "../ui/flight";
 
 /** A video wherever it is listed. */
 export interface Item {
@@ -73,6 +73,12 @@ export interface How {
 
 /** Out of which group of pictures the film flew into the player, and into which it goes back (their `sharedScope`). */
 export const origin = signal<string | undefined>(undefined);
+
+/** Whether that film is in the player, where it flew out of this group of pictures, or still on its way back to it. */
+export const isAway = (film: string | undefined, group: string | undefined) =>
+  !!film &&
+  (isComing(film, group) ||
+    (playerShown() && origin() === group && !!current() && keyOf(current()!.place) === film));
 
 /** Whether the film sets out for the player from a picture on the page below. */
 export const setsOut = () => !!current() && hasPlace(keyOf(current()!.place), origin());

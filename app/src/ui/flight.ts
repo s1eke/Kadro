@@ -1,8 +1,14 @@
 // The way of a picture out of the player, back to where its film is on the page below (DESIGN.md, 动). In a list it would
 // be cut off on its way: the shell shows it once more, over all of the page and in the very same place.
 import { effect, signal, type ViewRef, windowSize } from "nsh";
-import { sideWidth } from "../nav";
+import { sideWidth, touch } from "../nav";
 import { moves, MS } from "./motion";
+
+/**
+ * The name of what flies, as props. Phones move it by themselves when the user goes back, and would show the whole film
+ * with its black edges until it is there: so they blend it into the picture that it goes to.
+ */
+export const flying = (film: string | undefined) => (touch ? { sharedBounds: film } : { sharedElement: film });
 
 /** How a picture looks where it is: what `Still` takes. */
 export interface Look {
@@ -48,6 +54,8 @@ export const hasPlace = (film: string | undefined, group: string | undefined) =>
 /** The picture on its way back. */
 export interface Homing {
   film: string;
+  /** The group of pictures that it goes to. */
+  group: string | undefined;
   look: () => Look;
   box: { left: number; top: number; width: number; height: number };
   /** It is there, and makes way for the one on the page. */
@@ -57,6 +65,12 @@ export interface Homing {
 export const homing = signal<Homing | null>(null);
 /** The group that it alone is in. */
 export const HOME = "home";
+
+/** Whether that film is on its way back to this group of pictures. Until it is there, its place is empty. */
+export function isComing(film: string | undefined, group: string | undefined) {
+  const way = homing();
+  return !!way && !way.landed && way.film === film && way.group === group;
+}
 
 /** Puts the picture of a film where it is to land. False if it is nowhere to be seen on the page below. */
 export async function goHome(film: string, group: string | undefined): Promise<boolean> {
@@ -68,7 +82,7 @@ export async function goHome(film: string, group: string | undefined): Promise<b
   const [x, y] = [left + width / 2, top + height / 2];
   // Scrolled out of sight, or nearly so, it is nowhere to fly to.
   if (x < sideWidth() || x > windowSize().width || y < BAR || y > windowSize().height) return false;
-  const way: Homing = { film, look: place.look, box: { left, top, width, height }, landed: false };
+  const way: Homing = { film, group, look: place.look, box: { left, top, width, height }, landed: false };
   homing.set(way);
   setTimeout(() => {
     if (homing() !== way) return;

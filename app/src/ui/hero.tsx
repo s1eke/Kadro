@@ -5,10 +5,10 @@ import { touch } from "../nav";
 import { labelOf } from "../store/format";
 import { Button } from "./button";
 import { type CardProps, Note } from "./card";
-import { usePlace } from "./flight";
+import { flying, isComing, usePlace } from "./flight";
 import { ContextMenu, type Entry } from "./menu";
 import { come, MS, SCENE_COMES, useTurns } from "./motion";
-import { Seen, Still } from "./picture";
+import { bare, Seen, Still, useHeld } from "./picture";
 import type { Table } from "./table";
 
 export interface HeroFilm
@@ -38,6 +38,7 @@ function useFilm(now: () => HeroFilm, key: string) {
 /** The picture of one film. But for the first, it comes over the one before as soon as it is in. */
 function Scene(props: { film: HeroFilm; key_: string; first: boolean }) {
   const film = useFilm(() => props.film, props.key_);
+  const src = useHeld(() => film().still, () => film().shared, () => film().group);
   const first = untracked(() => props.first);
   const motion = createMotion(first ? undefined : { initial: SCENE_COMES.from });
   let on = first;
@@ -47,13 +48,13 @@ function Scene(props: { film: HeroFilm; key_: string; first: boolean }) {
     motion.play(SCENE_COMES.motion);
   };
   // There may be none to wait for.
-  effect(() => void (film().still || show()));
+  effect(() => void (src() || show()));
   return (
     <View class="absolute inset-0" style={motion.style}>
       <Still
         plain
         leads={first}
-        src={film().still}
+        src={src()}
         title={film().title}
         loading={film().loading}
         onSettled={first ? undefined : show}
@@ -129,8 +130,8 @@ export function Hero(props: {
         <View
           ref={place}
           sharedScope={props.film.group}
-          sharedElement={props.film.shared}
-          class="absolute inset-0 overflow-hidden rounded-hero"
+          {...flying(props.film.shared)}
+          class={`absolute inset-0 overflow-hidden rounded-hero ${isComing(props.film.shared, props.film.group) ? "opacity-0" : ""}`}
         >
           <Each of={scenes()} key={({ turn }) => turn}>
             {(scene) => <Scene film={props.film} key_={scene().it} first={scene().turn === 0} />}
@@ -138,13 +139,16 @@ export function Hero(props: {
         </View>
         {/* The picture is for the mouse. The keyboard and screen readers have the button. */}
         <View
-          class="absolute inset-0"
+          class={`absolute inset-0 ${bare(props.film.shared, props.film.group)}`}
           style={{ backgroundImage: shadeOf(small()) }}
           focusable={false}
           accessibilityElementsHidden
           onPress={() => props.onPlay()}
         />
-        <View class={`pointer-events-box-none absolute ${small() || low() ? "inset-x-6 bottom-6" : "inset-x-10 bottom-10"}`}>
+        {/* As large as the picture: while it fades, Android cuts off what sticks out of it. */}
+        <View
+          class={`pointer-events-box-none absolute inset-0 justify-end ${small() || low() ? "p-6" : "p-10"} ${bare(props.film.shared, props.film.group)}`}
+        >
           <View class={`pointer-events-none ${small() ? "w-[66%]" : "w-[56%]"}`}>
             <Each of={words()} key={({ turn }) => turn}>
               {(one, index) => (

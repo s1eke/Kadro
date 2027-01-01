@@ -9,6 +9,7 @@ import { keyOf, started, stillOf } from "../store/library";
 import { type Dropped, filesOf, playDropped } from "../store/open";
 import { whereOf } from "../store/places";
 import { settings } from "../store/settings";
+import { flying } from "../ui/flight";
 import { ContextMenu } from "../ui/menu";
 import { MS } from "../ui/motion";
 import { Still } from "../ui/picture";
@@ -65,10 +66,10 @@ export function PlayerPage() {
   useMediaKeys(session);
 
   // Where it goes on, and the way back to the start: once it does, and as long as it is this film.
+  let takeBack: (() => void) | undefined;
   effect(() => {
     const from = session.resumed();
     if (from === null || !session.rolling()) return;
-    let takeBack: (() => void) | undefined;
     queueMicrotask(() => {
       takeBack = say(t("player.resumed", { time: clock(from, session.duration()) }), {
         action: { text: t("action.restart"), run: commands.run.restart },
@@ -148,6 +149,7 @@ export function PlayerPage() {
         if (stage.panel() !== null) return stage.panel.set(null);
         if (stage.full()) return stage.setFull(false);
         session.keep();
+        takeBack?.();
         if (!touch) void leave();
       }}
     >
@@ -222,7 +224,7 @@ function Picture(props: { session: Session }) {
   /** The film's own picture is there. */
   const seen = () => landed() && session.rolling() && session.pictured() && !session.lacking()?.picture;
   return (
-    <View sharedElement={session.item() ? keyOf(session.item()!.place) : undefined} class="flex-1 bg-black">
+    <View {...flying(session.item() ? keyOf(session.item()!.place) : undefined)} class="flex-1 bg-black">
       <Each of={session.opened() ? [session.opened()!] : []} key={(opened) => opened.src}>
         {(opened) => (
           <Video

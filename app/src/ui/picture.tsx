@@ -10,18 +10,31 @@ import {
   untracked,
   View,
 } from "nsh";
+import { isAway } from "../player/queue";
 import { markOf, retake } from "../store/library";
 import { oklch } from "./colour";
-import { usePlace } from "./flight";
-import { CLOSER, moves, MS } from "./motion";
+import { flying, isComing, usePlace } from "./flight";
+import { CLOSER, FADE, moves, MS } from "./motion";
 
 /** Since Kadro was started a page had its large picture, or turned out to have none. */
 export const led = signal(false);
 
+/** Where a picture is kept. Null: there is none. */
+type Path = string | null | undefined;
+
+/**
+ * A film in the player comes back to the picture that it left. That waits as it was: what has changed about it, and what
+ * lies on it (`bare`), comes when the film is there.
+ */
+export const useHeld = (src: () => Path, film: () => string | undefined, group: () => string | undefined) =>
+  computed<Path>((before: Path) => (before !== undefined && isAway(film(), group()) ? before : src()));
+
+/** For what lies on a picture that flies, as classes. */
+export const bare = (film: string | undefined, group?: string) => `${FADE} ${isAway(film, group) ? "opacity-0" : ""}`;
+
 /** A picture out of a video. `class` says how large it is and how round its corners are. */
 export function Still(props: {
-  /** The path of the picture. */
-  src: string | null | undefined;
+  src: Path;
   /** What the video is called, for what stands there without a picture. */
   title: string;
   /** The picture is being fetched. */
@@ -36,7 +49,7 @@ export function Still(props: {
   plain?: boolean;
   /** The picture is in, or cannot be read. Who wants to know has it appear: it does not fade in by itself. */
   onSettled?: () => void;
-  /** How it moves to its place from the one it came from. */
+  /** It is the one that moves, all of it: how it does so. */
   flies?: LayoutAnimationAnimation;
   /** It is the large one of a page: it is there with the page, and fades in only if that takes longer. */
   leads?: boolean;
@@ -45,12 +58,13 @@ export function Still(props: {
   /** The picture that is in, and the one that cannot be read. */
   const there = signal<string | null>(null);
   const lost = signal<string | null>(null);
-  const none = () => !props.src || lost() === props.src;
+  const src = useHeld(() => props.src, () => props.shared, () => props.group);
+  const none = () => !src() || lost() === src();
   const empty = () => none() || !there();
   /** The one that was in stays beneath the next until that is in too: alone it would be dark until then. */
-  const pictures = computed(() => (none() ? [] : [...new Set([there() ?? props.src!, props.src!])]));
+  const pictures = computed(() => (none() ? [] : [...new Set([there() ?? src()!, src()!])]));
   /** Until a picture has come in, what stood there for it stays. Where nothing did, nothing comes for that moment. */
-  const standsIn = computed<boolean>((before) => none() || (before === true && there() !== props.src));
+  const standsIn = computed<boolean>((before) => none() || (before === true && there() !== src()));
   const leads = untracked(() => props.leads);
   const waited = signal(!leads);
   const soon = leads ? setTimeout(() => waited.set(true), MS.press) : undefined;
@@ -65,36 +79,36 @@ export function Still(props: {
   const place = usePlace(
     () => props.shared,
     () => props.group,
-    () => ({ src: props.src, title: props.title, plain: props.plain, class: props.class }),
+    () => ({ src: src(), title: props.title, plain: props.plain, class: props.class }),
   );
   return (
     // No ground under a picture: it would show as a line along the round corners.
     <View
       ref={place}
       sharedScope={props.group}
-      sharedElement={props.shared}
+      {...(props.flies ? { sharedElement: props.shared } : flying(props.shared))}
       sharedTransition={props.flies}
-      class={`overflow-hidden ${empty() ? "bg-frame" : ""} ${props.class ?? ""}`}
+      class={`overflow-hidden ${empty() ? "bg-frame" : ""} ${isComing(props.shared, props.group) ? "opacity-0" : ""} ${props.class ?? ""}`}
     >
       <View class={`absolute inset-0 ${props.lively ? CLOSER : ""}`}>
         <If when={standsIn()}>
           <StandIn title={props.title} loading={props.loading} plain={props.plain} />
         </If>
-        <Each of={pictures()} key={(src) => src}>
-          {(src) => (
+        <Each of={pictures()} key={(path) => path}>
+          {(path) => (
             <Image
-              src={src()}
+              src={path()}
               // Faces are mostly above the middle: where height is lost, more of it goes below.
               class="absolute inset-0 object-cover object-[50%_30%]"
               fadeDuration={fade()}
               onLoad={() => {
-                const path = src();
-                timer = setTimeout(() => there.set(path), fade());
+                const now = path();
+                timer = setTimeout(() => there.set(now), fade());
                 settled();
               }}
               onError={() => {
-                lost.set(src());
-                retake(src());
+                lost.set(path());
+                retake(path());
                 settled();
               }}
             />

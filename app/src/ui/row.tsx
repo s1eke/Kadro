@@ -5,7 +5,7 @@ import { RING } from "./button";
 import { Icon, type IconName } from "./icon";
 import { ContextMenu, type Entry } from "./menu";
 import { TINT } from "./motion";
-import { Seen, Shade, Still } from "./picture";
+import { bare, Seen, Shade, Still } from "./picture";
 
 /** How far a row's wash reaches past the page's content line. */
 export const ROW_INSET = "px-[calc(var(--page)-10px)] max-sm:px-1.5";
@@ -86,7 +86,7 @@ export function Thumb(props: {
       />
       <If when={props.seen}>
         {(part) => (
-          <View class="pointer-events-none absolute inset-0 overflow-hidden rounded-thumb">
+          <View class={`pointer-events-none absolute inset-0 overflow-hidden rounded-thumb ${bare(props.shared)}`}>
             <Shade of="smallBar" />
             <Seen part={part()} class="absolute inset-x-1.5 bottom-1 h-[3px]" />
           </View>
