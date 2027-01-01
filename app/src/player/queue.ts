@@ -106,6 +106,8 @@ const NOWHERE = "nowhere";
 
 /** Out of the player. The film's picture goes back to where it is on the page below; if it is not there, all just fades. */
 export async function leave() {
+  // Its button can be pressed again while the player fades. The picture is on its way by then.
+  if (!playerShown() || origin() === HOME) return;
   const film = current();
   // Out of full screen the page below is laid out anew: nobody can tell yet where anything will be.
   const flies = !!film && windowState()?.mode !== "fullScreen" && (await goHome(keyOf(film.place), origin()));

@@ -48,6 +48,21 @@ test("on its way back it is over all of the page, where the film is in the list"
   expect(app.count("id:homing")).toBe(0);
 });
 
+test("the way back pressed twice leads out of a film once", async () => {
+  const app = await pressed(WINDOW);
+  await app.waitFor("id:video");
+  await app.clock!.runFor(1000);
+  // The second time before the next frame, or the player would be gone: here it does not fade.
+  app.clock!.pause();
+  await app.press("label:Back");
+  await app.press("label:Back");
+  app.clock!.resume();
+  await app.waitFor("id:player", { state: "gone" });
+  await app.clock!.runFor(MS.come + MS.between + MS.go + 50);
+  expect(app.count("id:homing")).toBe(0);
+  expect(app.count("id:playlist")).toBe(1);
+});
+
 /** The library in a window, with the one film that the tests have in the folder for videos. */
 async function library(more: OpenOptions = {}) {
   const app = await open("../App.tsx", { ...WINDOW, locale: "en-US", clock: {}, ...more });
