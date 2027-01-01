@@ -7,6 +7,8 @@ import { Busy } from "../ui/busy";
 import { Button } from "../ui/button";
 import { Comes } from "../ui/comes";
 import { SHADE } from "../ui/menu";
+import { onFilm } from "../ui/motion";
+import { reach } from "../ui/toast";
 import type { PlayerParts } from "./Controls";
 import { above, low } from "./edges";
 import { lines, remedy, unseen } from "./lacks";
@@ -35,11 +37,12 @@ function Card(props: { onCard: OnCard; children: JSX.Element }) {
 const MOMENT = 350;
 /** Phones have the button that plays there: the arc turns around that. */
 const DISC = touch ? { ground: "size-24", arc: "size-[86px]" } : { ground: "size-16", arc: "size-9" };
+/** Where its words are: on a phone on its side above it. */
 const aside = () => (!touch ? "top-1/2 mt-11" : low() ? "bottom-1/2 mb-15" : "top-1/2 mt-15");
 
 /** What holds the film up. `up` is how far above the middle that turns. */
 export function Waits(props: PlayerParts & { up: number; onCard: OnCard }) {
-  const { session, commands } = props;
+  const { session, stage, commands } = props;
   const slow = signal(false);
   effect(() => {
     const waiting = session.waiting();
@@ -52,6 +55,8 @@ export function Waits(props: PlayerParts & { up: number; onCard: OnCard }) {
     const seconds = net()?.wait ?? 0;
     return seconds > 3 ? seconds : null;
   };
+  /** Messages and the facts come as far as where the words are then, and these wait until they are gone. */
+  const taken = () => low() && (reach() > 0 || stage.facts());
   const coming = () =>
     lines(
       net()?.trouble ? t("player.mending") : t("player.coming", { speed: pace(net()?.speed ?? 0) }),
@@ -66,7 +71,7 @@ export function Waits(props: PlayerParts & { up: number; onCard: OnCard }) {
               <Busy class={DISC.arc} line={3} />
             </View>
             <If when={net()}>
-              <View class={`absolute inset-x-0 items-center px-6 ${aside()}`}>
+              <View class={`absolute inset-x-0 items-center px-6 ${aside()} ${onFilm(!taken())}`}>
                 <View class={`max-w-full rounded-panel px-3.5 py-1.5 ${SHADE}`}>
                   <Text class="text-center text-label text-white">{coming()}</Text>
                 </View>
