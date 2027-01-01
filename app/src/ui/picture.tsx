@@ -43,7 +43,8 @@ export function Still(props: {
           {(src) => (
             <Image
               src={src()}
-              class="absolute inset-0 object-cover"
+              // Faces are mostly above the middle: where height is lost, more of it goes below.
+              class="absolute inset-0 object-cover object-[50%_30%]"
               fadeDuration={fade()}
               onLoad={() => {
                 const path = src();

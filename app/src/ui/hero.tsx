@@ -1,6 +1,7 @@
 // The film that was left last, large, with the way back into it (DESIGN.md, 横幅).
 import { computed, createMotion, effect, signal, Text, untracked, View, windowSize } from "nsh";
 import { t } from "nsh/i18n";
+import { touch } from "../nav";
 import { labelOf } from "../store/format";
 import { Button } from "./button";
 import type { CardProps } from "./card";
@@ -58,7 +59,7 @@ function Scene(props: { film: HeroFilm; key_: string; first: boolean }) {
 }
 
 /** What is said about one film. But for the first, it rises line by line, once the words before it are gone. */
-function Words(props: { film: HeroFilm; key_: string; head: string; first: boolean; last: boolean }) {
+function Words(props: { film: HeroFilm; key_: string; head: string; low: boolean; first: boolean; last: boolean }) {
   const film = useFilm(() => props.film, props.key_);
   const [title, rest] = untracked(() => (props.first ? [] : [come(3), come(4)]));
   return (
@@ -70,7 +71,9 @@ function Words(props: { film: HeroFilm; key_: string; head: string; first: boole
         <Text role="header" accessibilityLevel={2} class="text-label font-medium text-white/80">
           {props.head}
         </Text>
-        <Text class="line-clamp-2 text-display font-bold tracking-tight text-white">{film().title}</Text>
+        <Text class={`text-display font-bold tracking-tight text-white ${props.low ? "line-clamp-1" : "line-clamp-2"}`}>
+          {film().title}
+        </Text>
       </View>
       <View class="h-(--text-label--line-height) flex-row items-center gap-3" style={rest}>
         <If when={film().seen}>{(part) => <Seen part={part()} class="w-2/5" />}</If>
@@ -93,13 +96,15 @@ export function Hero(props: {
   // A picture may take a moment to come in: until then the one before stays.
   const scenes = useTurns(key, 2 * MS.scene, () => true);
   const words = useTurns(key, MS.scene);
-  const width = signal(0);
-  const small = () => width() < 700;
+  const size = signal({ width: 0, height: 0 });
+  const small = () => size().width < 700;
+  /** On a phone on its side there is no room for a second line of the name. */
+  const low = () => touch && size().height < 260;
   return (
     <View
       class="overflow-hidden rounded-hero shadow-[0_12px_28px_var(--umbra)]"
       style={{ minHeight: LEAST, maxHeight: Math.max(LEAST, Math.min(MOST, windowSize().height / 2)) }}
-      onLayout={({ bounds }) => width.set(bounds.size.width)}
+      onLayout={({ bounds }) => size.set(bounds.size)}
     >
       {/* It gives the height. A limit of its own height would take its width down with it. */}
       <View style={{ aspectRatio: 1 / PART }} />
@@ -116,7 +121,7 @@ export function Hero(props: {
         accessibilityElementsHidden
         onPress={() => props.onPlay()}
       />
-      <View class={`pointer-events-box-none absolute ${small() ? "inset-x-6 bottom-6" : "inset-x-10 bottom-10"}`}>
+      <View class={`pointer-events-box-none absolute ${small() || low() ? "inset-x-6 bottom-6" : "inset-x-10 bottom-10"}`}>
         <View class="pointer-events-none w-[56%]">
           <Each of={words()} key={({ turn }) => turn}>
             {(one, index) => (
@@ -124,6 +129,7 @@ export function Hero(props: {
                 film={props.film}
                 key_={one().it}
                 head={props.head}
+                low={low()}
                 first={one().turn === 0}
                 last={index() === words().length - 1}
               />
