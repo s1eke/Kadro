@@ -16,6 +16,8 @@ export interface Shot extends CardProps {
 
 /** What lies there, and how one of it looks. That is asked for what is in view only: pictures cost. */
 interface Shots<T> {
+  /** Of the list. It comes up once under it, and is just there from then on. */
+  name: string;
   each: readonly T[];
   keyOf: (item: T) => string;
   shotOf: (item: T, index: number) => Shot;
@@ -99,7 +101,7 @@ export function Strip<T>(
   const grid = computed(() => (large ? largeOf(width(), props.each.length) : gridOf(width())));
   const height = () => (large ? largeHeight : pictureHeight)(grid().width);
   const at = () => Math.max(0, props.each.findIndex((item) => props.keyOf(item) === props.chosen));
-  const coming = useComing();
+  const coming = useComing(untracked(() => props.name));
   const film = untracked(() => props.table)(() => props.each.length);
   let scroll: ScrollRef | undefined;
 
@@ -203,6 +205,8 @@ export function Strip<T>(
 export function Grid<T>(
   props: Shots<T> & {
     table: Table;
+    /** How many cards of another list come up before these. */
+    after?: number;
     /** It lies in a page that scrolls. */
     inPage?: boolean;
     header?: JSX.Element;
@@ -220,7 +224,7 @@ export function Grid<T>(
     }
     return rows;
   };
-  const coming = useComing();
+  const coming = untracked(() => useComing(props.name, props.after));
   let list: ListRef | undefined;
   const film = untracked(() => props.table)(() => props.each.length, {
     across: () => grid().columns,

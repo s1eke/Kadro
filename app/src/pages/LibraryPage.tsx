@@ -52,6 +52,7 @@ export function LibraryPage() {
               <View class="pb-8">
                 <Heading>{t("library.begun")}</Heading>
                 <Strip
+                  name="library/row"
                   table={table}
                   chosen={chosen()}
                   onRest={(item) => chosen.set(keyOf(item.place))}
@@ -67,6 +68,8 @@ export function LibraryPage() {
             <If when={fresh().length > 0}>
               <Heading>{t("library.fresh")}</Heading>
               <Grid
+                name="library/grid"
+                after={Math.min(4, begun().length)}
                 table={table}
                 inPage
                 each={fresh()}

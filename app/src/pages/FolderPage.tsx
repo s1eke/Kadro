@@ -50,7 +50,7 @@ export function FolderPage(props: { place: Place; title: string; way?: Crumb[] }
       actions={isTop(props.place) ? undefined : () => <Pin place={props.place} name={title()} />}
     >
       <If when={listing()} else={<NotYet error={listing.error()} place={props.place} retry={() => listing.refetch()} />}>
-        {(found) => <Videos entries={found().entries} way={found().way} />}
+        {(found) => <Videos name={keyOf(props.place)} entries={found().entries} way={found().way} />}
       </If>
     </Page>
   );
@@ -148,7 +148,7 @@ const FOLDERS = orderOf("sortBy", "sortDown");
 export const DEVICE = orderOf("deviceSortBy", "deviceSortDown");
 
 /** What a folder holds: as rows, or as cards. */
-export function Videos(props: { entries: Entry[]; way?: Crumb[]; order?: Order }) {
+export function Videos(props: { name: string; entries: Entry[]; way?: Crumb[]; order?: Order }) {
   const order = untracked(() => props.order) ?? FOLDERS;
   const search = signal("");
   const shown = computed(() => {
@@ -285,6 +285,7 @@ export function Videos(props: { entries: Entry[]; way?: Crumb[]; order?: Order }
         }
       >
         <Grid
+          name={props.name}
           table={table}
           header={
             <If when={shown().some((entry) => entry.folder)}>

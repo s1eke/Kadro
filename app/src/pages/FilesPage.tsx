@@ -129,7 +129,7 @@ export function DevicePage() {
           </Middle>
         }
       >
-        {(seen) => <Videos entries={seen().entries} order={DEVICE} />}
+        {(seen) => <Videos name="device" entries={seen().entries} order={DEVICE} />}
       </If>
     </Page>
   );

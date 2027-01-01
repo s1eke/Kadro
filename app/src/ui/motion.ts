@@ -117,13 +117,21 @@ export function exchange() {
 /** What passes others on its way there is seen once it is nearly in its place. */
 export const ARRIVES = { keyframes: { opacity: [0, 0, 1] }, duration: MS.swap };
 
-/** For a list: what is there when it comes rises, one after another. What is scrolled to later is just there. */
-export function useComing() {
+/** The lists that came since Kadro was started. */
+const came = new Set<string>();
+
+/**
+ * For a list: what is there when it comes rises, one after another, behind the `after` that come before it on its page.
+ * What is scrolled to later is just there. So is all of it for who comes back to it: a list comes once under its name.
+ */
+export function useComing(name: string, after = 0) {
+  const again = came.has(name);
+  came.add(name);
   let first: number | undefined;
   return (index: number) => {
     const now = performance.now();
     first ??= now;
-    return now - first < MS.come ? come(index) : undefined;
+    return again || now - first > MS.come ? undefined : come(after + index);
   };
 }
 

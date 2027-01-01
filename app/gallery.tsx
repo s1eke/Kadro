@@ -58,6 +58,7 @@ function Gallery() {
   const chosen = signal<string | null>(null);
   const film = () => begun().find(({ title }) => title === chosen()) ?? begun()[0]!;
   const row = () => ({
+    name: "row",
     table,
     chosen: chosen(),
     onRest: (card: CardProps) => chosen.set(card.title),
@@ -96,7 +97,7 @@ function Gallery() {
           </View>
         </Block>
         <Block title="Grid" wide>
-          <Grid inPage table={table} each={begun()} keyOf={(card) => card.title} shotOf={(card) => card} />
+          <Grid name="grid" inPage table={table} each={begun()} keyOf={(card) => card.title} shotOf={(card) => card} />
         </Block>
         <Block title="Button">
           <Each of={SIZES}>
