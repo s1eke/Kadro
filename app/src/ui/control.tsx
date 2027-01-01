@@ -36,11 +36,13 @@ export function Slider(props: {
   /** On a film: white, and without its thumb until it is pointed at. */
   quiet?: boolean;
   class?: string;
+  testID?: string;
   onChange: (value: number) => void;
   onEnd?: (value: number) => void;
 }) {
   return (
     <BaseSlider
+      testID={props.testID}
       value={props.value}
       min={props.min}
       max={props.max}

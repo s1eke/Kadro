@@ -50,10 +50,10 @@ describe("the button that plays and pauses says what it does", () => {
 
 describe("the button that plays stands in the middle of the window", () => {
   const NAMES = [
-    "Mute", "Volume", "Previous video", "Skip back", "Skip ahead", "Next video", "Stop looping", "Subtitles", "Queue", "More",
-    "Full screen",
+    "Mute", "Previous video", "Skip back", "Skip ahead", "Next video", "Stop looping", "Subtitles", "Queue", "More", "Full screen",
   ];
-  const ROW = ["id:play", "id:speed-open", "id:time", ...NAMES.map((name) => `label:${name}`)];
+  // The volume's name is on its thumb, which is not to be seen before the pointer is there.
+  const ROW = ["id:play", "id:speed-open", "id:time", "id:volume", ...NAMES.map((name) => `label:${name}`)];
 
   for (const most of [false, true]) {
     test(`whatever there is at its sides${most ? ", and that is as much as there can be" : ""}`, async () => {

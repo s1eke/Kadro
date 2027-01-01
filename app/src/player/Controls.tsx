@@ -312,6 +312,7 @@ function Volume(props: { commands: Commands; slider: boolean }) {
       />
       <If when={props.slider}>
         <Slider
+          testID="volume"
           quiet
           class="ml-1 w-20"
           label={t("player.volumeLabel")}
