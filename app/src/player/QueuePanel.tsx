@@ -42,6 +42,8 @@ export function QueuePanel(props: PlayerParts) {
         height: Math.min(room(), HEAD + queue().length * ROW + FOOT + EDGES),
       }}
       accessibilityElementsHidden={!open()}
+      // Closed, its rows are still there: the Tab key is not to stop at what nobody sees.
+      accessibilityState={{ disabled: !open() }}
     >
       <View class="flex-row items-center gap-2 pl-4 pr-2.5" style={{ height: HEAD }}>
         <Text class="flex-1 text-heading font-semibold text-foreground">{t("command.queue")}</Text>

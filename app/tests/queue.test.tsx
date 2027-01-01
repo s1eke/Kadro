@@ -69,3 +69,16 @@ describe("a row of the queue", () => {
     expect(now(app)).toEqual(["First Second Third Fourth", "Second, 2"]);
   });
 });
+
+test("the keyboard passes over a queue that is closed again", async () => {
+  const app = await open("./parts/beside.tsx", { platform: "linux", width: 1180, height: 760, locale: "en-US" });
+  for (const open of [true, false]) {
+    await app.press("label:Above");
+    await app.waitUntil(() => (app.viewStyle("text:Queue")!.effectiveOpacity === 1) === open);
+  }
+  // To the button above it, and from there straight to the one below.
+  await app.keyboard.press("tab");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(app.texts("id:pressed")).toEqual(["Below"]);
+});
