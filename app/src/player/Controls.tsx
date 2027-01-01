@@ -217,6 +217,7 @@ export function LowerBand(props: PlayerParts) {
           onChange={(open) => stage.panel.set(open ? "subtitles" : null)}
           title={tracks()}
           placement="top"
+          align="end"
           trigger={
             <Trigger
               testID="subtitles-open"

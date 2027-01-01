@@ -2,6 +2,8 @@
 import { type Bounds, Scroll, type ScrollRef, Text, View } from "nsh";
 import { RING } from "../ui/button";
 import { Icon } from "../ui/icon";
+import { TINT } from "../ui/motion";
+import { FADED } from "../ui/page";
 
 export interface TrackRow {
   key: string | number;
@@ -30,6 +32,7 @@ export function TrackList(props: { label: string; rows: readonly TrackRow[] }) {
     <Scroll
       ref={(node) => (list = node)}
       class="max-h-52 min-h-20 shrink grow-0"
+      fadingEdgeLength={FADED}
       onLayout={({ bounds }) => {
         room = bounds.size.height;
         bring();
@@ -62,7 +65,7 @@ function Row(props: { row: TrackRow; onPlace: (bounds: Bounds) => void }) {
       accessibilityLabel={props.row.text}
       accessibilityState={{ checked: props.row.on }}
       disabled={props.row.disabled}
-      class={`min-h-(--control) flex-row items-center gap-2 rounded-control px-2 py-1 hover:bg-hover active:bg-press disabled:opacity-45 ${RING}`}
+      class={`min-h-(--control) flex-row items-center gap-2 rounded-control px-2 py-1 hover:bg-hover active:bg-press disabled:opacity-45 ${TINT} ${RING}`}
       onPress={() => props.row.run()}
     >
       <View class="w-4">
