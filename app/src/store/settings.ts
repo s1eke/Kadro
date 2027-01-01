@@ -30,8 +30,10 @@ export interface Settings {
   resume: boolean;
   /** Whether the next in the queue follows. */
   playNext: boolean;
-  /** Whether each video remembers its speed. */
+  /** Whether speeds are remembered: each video's own, and the last one for those that have none. */
   keepSpeed: boolean;
+  /** The speed the user set last, of whichever video. */
+  speed: number;
   /** Whether the graphics card decodes, where that is up to Kadro (`Started.hardware`). */
   hardware: boolean;
   /** Seconds of the arrow keys, the buttons beside play and a double tap. */
@@ -69,6 +71,7 @@ const DEFAULTS: Settings = {
   resume: true,
   playNext: true,
   keepSpeed: true,
+  speed: 1,
   hardware: true,
   skip: platform.desktop ? 5 : 10,
   heldSpeed: 2,

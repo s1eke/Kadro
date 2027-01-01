@@ -237,8 +237,8 @@ settings:
   hardwareNote: "The graphics card decodes videos, which saves power. Turn it off if a picture looks wrong."
   heldSpeed: Speed while holding
   heldSpeedNote: Press the picture and hold. Let go to return to the usual speed.
-  keepSpeed: Remember each video’s speed
-  keepSpeedNote: "When off, every video begins at 1×."
+  keepSpeed: Remember the speed
+  keepSpeedNote: "Videos you sped up or slowed down keep their speed, the rest begin at the one you set last. When off, every video begins at 1×."
   keys: Shortcuts
   language: Language
   left: Where you left off

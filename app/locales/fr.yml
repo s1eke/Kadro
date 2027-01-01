@@ -237,8 +237,8 @@ settings:
   hardwareNote: "La carte graphique décode les vidéos, ce qui économise l’énergie. Désactivez-le si une image est mauvaise."
   heldSpeed: Vitesse en maintenant appuyé
   heldSpeedNote: Maintenez le doigt ou la souris sur l’image. Relâchez pour revenir à la vitesse normale.
-  keepSpeed: Retenir la vitesse de chaque vidéo
-  keepSpeedNote: "Désactivé, chaque vidéo commence à 1×."
+  keepSpeed: Retenir la vitesse
+  keepSpeedNote: "Les vidéos dont vous avez changé la vitesse la gardent, les autres commencent à la dernière choisie. Désactivé, chaque vidéo commence à 1×."
   keys: Raccourcis
   language: Langue
   left: Où vous vous êtes arrêté

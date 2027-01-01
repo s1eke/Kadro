@@ -237,8 +237,8 @@ settings:
   hardwareNote: A placa de vídeo decodifica os vídeos e economiza energia. Desative se a imagem ficar errada.
   heldSpeed: Velocidade ao segurar
   heldSpeedNote: "Segure a imagem. Ao soltar, a velocidade volta ao normal."
-  keepSpeed: Lembrar a velocidade de cada vídeo
-  keepSpeedNote: "Desativado, todo vídeo começa em 1×."
+  keepSpeed: Lembrar a velocidade
+  keepSpeedNote: "Os vídeos cuja velocidade você mudou a mantêm, e os outros começam na última escolhida. Desativado, todo vídeo começa em 1×."
   keys: Atalhos
   language: Idioma
   left: Onde você parou

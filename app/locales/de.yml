@@ -237,8 +237,8 @@ settings:
   hardwareNote: "Die Grafikkarte decodiert Videos und spart so Strom. Schalte sie aus, wenn ein Bild falsch aussieht."
   heldSpeed: Tempo beim Gedrückthalten
   heldSpeedNote: Halte das Bild gedrückt. Beim Loslassen gilt wieder das normale Tempo.
-  keepSpeed: Tempo je Video merken
-  keepSpeedNote: Ausgeschaltet beginnt jedes Video mit 1×.
+  keepSpeed: Tempo merken
+  keepSpeedNote: "Videos, deren Tempo du geändert hast, behalten es. Alle anderen beginnen mit dem zuletzt gewählten. Ausgeschaltet beginnt jedes Video mit 1×."
   keys: Tastenkürzel
   language: Sprache
   left: Wo du aufgehört hast

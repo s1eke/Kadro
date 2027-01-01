@@ -237,8 +237,8 @@ settings:
   hardwareNote: La tarjeta gráfica decodifica los vídeos y ahorra energía. Desactívala si una imagen se ve mal.
   heldSpeed: Velocidad al mantener pulsado
   heldSpeedNote: Mantén pulsada la imagen. Al soltar vuelve la velocidad normal.
-  keepSpeed: Recordar la velocidad de cada vídeo
-  keepSpeedNote: "Si se desactiva, todos los vídeos empiezan a 1×."
+  keepSpeed: Recordar la velocidad
+  keepSpeedNote: "Los vídeos cuya velocidad cambiaste la conservan, y los demás empiezan a la última que elegiste. Si se desactiva, todos los vídeos empiezan a 1×."
   keys: Atajos
   language: Idioma
   left: Donde lo dejaste

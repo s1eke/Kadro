@@ -237,8 +237,8 @@ settings:
   hardwareNote: 用顯示卡解碼影片，更省電。畫面不對的時候可以關掉。
   heldSpeed: 長按時的速度
   heldSpeedNote: 按住畫面不放，放開就恢復。
-  keepSpeed: 記住每部影片的速度
-  keepSpeedNote: 關閉後，每部都從 1× 開始。
+  keepSpeed: 記住播放速度
+  keepSpeedNote: 調過速度的影片保持原來的速度，其餘的沿用上次設定的。關閉後，每部都從 1× 開始。
   keys: 快速鍵
   language: 語言
   left: 停下時的畫面

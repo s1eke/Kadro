@@ -1,13 +1,13 @@
 // One video playing: where it stands, and what can be done to it. NSH's
 // `Video` plays it; the page shows what is told here.
-import { type Held, type Lacks, Library, type Opened, Player, type Progress, System } from "kadro-native";
+import { type Held, type Lacks, Library, type Media, type Opened, Player, type Progress, System } from "kadro-native";
 import { batch, cleanup, computed, effect, lifecycle, network, platform, signal, untracked, type VideoRef } from "nsh";
 import { t } from "nsh/i18n";
 import { touch } from "../nav";
 import { known } from "../store/actions";
 import { roughly } from "../store/format";
 import { isLocal, samePlace, tellBegun } from "../store/library";
-import { settings } from "../store/settings";
+import { change, settings } from "../store/settings";
 import { codeOf } from "../store/words";
 import { say } from "../ui/toast";
 import { sizeOf } from "./picture";
@@ -41,6 +41,10 @@ const USUAL_FRAMES = 24;
 const LOOKED = [3, 6];
 const LOOKS = 10;
 
+/** How fast a video begins: as the one before it in the queue was made to play, or as it was played last, or as any was. */
+const usualSpeed = (media: Media | null | undefined) =>
+  settings.keepSpeed() ? (taste.speed ?? media?.rate ?? settings.speed()) : 1;
+
 export type Session = ReturnType<typeof createSession>;
 
 /** Plays what `turn` calls for, until `shown` says that the page goes. */
@@ -58,6 +62,8 @@ export function createSession(shown: () => boolean) {
   const duration = signal(0);
   const size = signal<{ width: number; height: number } | null>(null);
   const rate = signal(1);
+  /** The speed to remember of this video. None, as long as it only ever played at the usual one and nobody asked for that. */
+  let own: number | null = null;
   /** A finger holds the picture, for another speed as long. */
   const held = signal(false);
   /** The code of why it does not play. */
@@ -200,7 +206,7 @@ export function createSession(shown: () => boolean) {
       delay.set(next.media?.subtitleDelay ?? 0);
       sound.set(next.media?.sound ?? null);
       tuning.set(false);
-      rate.set(settings.keepSpeed() ? (next.media?.rate ?? 1) : 1);
+      rate.set(usualSpeed(next.media));
       duration.set(next.media?.duration ?? next.duration ?? 0);
       size.set(sizeOf(next.media));
       tell(start);
@@ -224,7 +230,8 @@ export function createSession(shown: () => boolean) {
       coming = null;
       start = place;
       // Another speed is a jump as well.
-      const usual = settings.keepSpeed() && ready.jumps ? (media.rate ?? 1) : 1;
+      const usual = ready.jumps ? usualSpeed(media) : 1;
+      own = ready.jumps && settings.keepSpeed() && usual !== (media.rate ?? 1) ? usual : media.rate;
       const waits = awaits(ready, start, usual, media.duration ?? duration());
       const late = isTied(ready, start);
       if (playerIsOurs && !late) Player.setRate(ready.src, usual);
@@ -246,6 +253,7 @@ export function createSession(shown: () => boolean) {
         due.set(waits && start > 0 ? start : null);
         opened.set(ready);
       });
+      if (own !== media.rate) choose();
       void Player.frameRate(ready.id).then((rate) => {
         if (rate && opened() === ready) frames = rate;
       });
@@ -525,8 +533,7 @@ export function createSession(shown: () => boolean) {
       timer = undefined;
       const now_ = opened();
       if (!now_) return;
-      const speed = settings.keepSpeed() ? (rate() === 1 ? null : rate()) : now_.media.rate;
-      const choices = { rate: speed, subtitle: subtitle(), subtitleDelay: delay(), sound: sound() };
+      const choices = { rate: own, subtitle: subtitle(), subtitleDelay: delay(), sound: sound() };
       void Library.saveChoices(now_.media.id, choices).catch(() => {});
     };
     return Object.assign(
@@ -633,6 +640,10 @@ export function createSession(shown: () => boolean) {
       told = { time: where, at: performance.now() };
       rate.set(next);
     });
+    if (settings.keepSpeed()) {
+      own = taste.speed = next;
+      change("speed", next);
+    }
     choose();
     return true;
   }

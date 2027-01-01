@@ -237,8 +237,8 @@ settings:
   hardwareNote: 그래픽 카드로 동영상을 디코딩해 전력을 아낍니다. 화면이 이상하면 끄세요.
   heldSpeed: 길게 누를 때의 속도
   heldSpeedNote: "화면을 누르고 있는 동안만 적용되고, 놓으면 원래대로 돌아갑니다."
-  keepSpeed: 동영상마다 속도 기억
-  keepSpeedNote: 끄면 모든 동영상이 1×로 시작합니다.
+  keepSpeed: 재생 속도 기억
+  keepSpeedNote: "속도를 바꾼 동영상은 그 속도를 유지하고, 나머지는 마지막으로 정한 속도로 시작합니다. 끄면 모든 동영상이 1×로 시작합니다."
   keys: 단축키
   language: 언어
   left: 멈춘 장면

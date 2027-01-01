@@ -237,8 +237,8 @@ settings:
   hardwareNote: 動画のデコードにグラフィックカードを使い、電力を抑えます。映像がおかしいときはオフにしてください。
   heldSpeed: 長押し中の速度
   heldSpeedNote: 映像を押している間だけ速くなり、離すと元に戻ります。
-  keepSpeed: 動画ごとに速度を記憶
-  keepSpeedNote: オフにすると、どの動画も 1× から始まります。
+  keepSpeed: 再生速度を記憶
+  keepSpeedNote: 速度を変えた動画はその速度のまま、ほかの動画は最後に選んだ速度で始まります。オフにすると、どの動画も 1× から始まります。
   keys: ショートカット
   language: 言語
   left: 中断した場面

@@ -93,6 +93,67 @@ test("the speed follows its keys, and stays within its bounds", async () => {
   await app.waitUntil(() => shown() === "0.25×");
 });
 
+describe("a speed that was set", () => {
+  const shown = (app: App) => app.texts("id:speed-open")[0];
+  async function plays(app: App, name: string) {
+    await app.dropFiles("id:library", [film(name)]);
+    await app.waitFor("id:speed-open");
+  }
+  async function leaves(app: App) {
+    await app.keyboard.press("escape");
+    await app.waitFor("id:player", { state: "gone" });
+  }
+
+  test("is that of the films after it, but for those that had another", async () => {
+    const app = await start();
+    await plays(app, "Lighthouse");
+    for (let n = 0; n < 5; n++) await app.keyboard.press("c");
+    await app.waitUntil(() => shown(app) === "1.5×");
+    // The next of the queue, and one that is opened by itself.
+    await app.keyboard.press("pagedown");
+    await app.waitFor("2/4");
+    await app.waitUntil(() => shown(app) === "1.5×");
+    await leaves(app);
+    await plays(app, "Harbour (2019).mp4");
+    await app.waitUntil(() => shown(app) === "1.5×");
+    for (let n = 0; n < 5; n++) await app.keyboard.press("c");
+    await app.waitUntil(() => shown(app) === "2×");
+    await leaves(app);
+    await plays(app, "Lighthouse/Lighthouse E02.mkv");
+    await app.waitUntil(() => shown(app) === "1.5×");
+    await leaves(app);
+    await plays(app, "Lighthouse/Lighthouse E03.mkv");
+    await app.waitUntil(() => shown(app) === "2×");
+    // The usual one is one as well, when it is asked for. In a queue it goes for those that had another, too.
+    await app.keyboard.press("z");
+    await app.waitUntil(() => shown(app) === "1×");
+    await app.waitFor("3/4");
+    await app.keyboard.press("pageup");
+    await app.waitFor("2/4");
+    await app.waitUntil(() => shown(app) === "1×");
+    await leaves(app);
+    await plays(app, "Harbour (2019).mp4");
+    await app.waitUntil(() => shown(app) === "2×");
+  });
+
+  test("goes for its film alone where none is to be remembered", async () => {
+    const app = await start();
+    await app.press("Settings");
+    await app.press("role:switch[Remember the speed]");
+    await app.press("Library");
+    await app.waitFor("id:library");
+    await plays(app, "Lighthouse");
+    await app.keyboard.press("c");
+    await app.waitUntil(() => shown(app) === "1.1×");
+    await app.keyboard.press("pagedown");
+    await app.waitFor("2/4");
+    await app.waitUntil(() => shown(app) === "1×");
+    await app.keyboard.press("pageup");
+    await app.waitFor("1/4");
+    expect(shown(app)).toBe("1×");
+  });
+});
+
 describe("a playlist", () => {
   /** With all four in it, on its page. */
   async function filled() {

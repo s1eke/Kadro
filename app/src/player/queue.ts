@@ -55,8 +55,9 @@ export const beginning = signal<number | null>(null);
 export const current = computed(() => queue()[at()] ?? null);
 export const following = computed(() => queue()[at() + 1] ?? null);
 
-/** What the user chose of a video's sounds and subtitles. The others of the queue are played like it. */
+/** How fast the user had a video play, and what they chose of its sounds and subtitles. The others of the queue are played like it. */
 export const taste: {
+  speed?: number;
   sound?: SoundTrack;
   /** `null`: none. */
   subtitle?: SubtitleFile | null;
@@ -89,6 +90,7 @@ export const setsOut = () => !!current() && hasPlace(keyOf(current()!.place), or
 /** Plays `items`, from the one at `index` on. */
 export function play(items: readonly Item[], index = 0, how: How = {}) {
   if (!items[index]) return;
+  taste.speed = undefined;
   taste.sound = undefined;
   taste.subtitle = undefined;
   batch(() => {
