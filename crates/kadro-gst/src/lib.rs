@@ -33,6 +33,7 @@ mod engine;
 mod facts;
 mod graphics;
 mod media_file;
+mod pipeline;
 mod rests;
 mod speakers;
 mod still;
@@ -183,6 +184,7 @@ fn leave() {
     for stream in open.iter().filter_map(glib::WeakRef::upgrade) {
         stream.leave();
     }
+    pipeline::leave();
 }
 
 /// Plays `source` at `rate` (clamped to [`MIN_RATE`]..=[`MAX_RATE`]), now and

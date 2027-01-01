@@ -16,6 +16,7 @@ use crate::{
     decoders::{self, Software},
     ends,
     facts::{self, Facts},
+    pipeline::Pipeline,
     rests::{self, Rests},
     speakers,
     streams::{self, Choice, Lacking, Sound},
@@ -67,7 +68,7 @@ struct Seek {
 
 pub(crate) struct Engine {
     this: Weak<Engine>,
-    playbin: gst::Element,
+    playbin: Pipeline,
     /// The stream comes over a network.
     remote: bool,
     listener: Box<dyn Fn(Event)>,
@@ -172,7 +173,7 @@ impl Engine {
 
         let engine = Rc::new_cyclic(|this| Engine {
             this: this.clone(),
-            playbin,
+            playbin: Pipeline::new(playbin),
             remote: uri.starts_with("http"),
             listener: Box::new(listener),
             playing: Cell::new(false),
@@ -606,13 +607,6 @@ impl Engine {
     fn seekable(&self) -> bool {
         let mut query = gst::query::Seeking::new(gst::Format::Time);
         self.playbin.query(&mut query) && query.result().0
-    }
-}
-
-impl Drop for Engine {
-    fn drop(&mut self) {
-        self.watch.take();
-        let _ = self.playbin.set_state(gst::State::Null);
     }
 }
 
