@@ -1,8 +1,8 @@
 // What is read and heard of a film: its subtitles, and where it has several sounds, those too.
-import { type JSX, signal, View } from "nsh";
+import { signal, View } from "nsh";
 import { t } from "nsh/i18n";
+import { Comes } from "../ui/comes";
 import { Choice } from "../ui/control";
-import { appear } from "../ui/motion";
 import type { PlayerParts } from "./Controls";
 import { SubtitlePanel } from "./SubtitlePanel";
 import { TrackList, type TrackRow } from "./TrackList";
@@ -44,27 +44,18 @@ export function TracksPanel(props: PlayerParts) {
         when={several() && kind() === "sounds"}
         else={
           <View class="min-h-0 shrink" onLayout={({ bounds }) => height.set(bounds.size.height)}>
-            <Half>
+            <Comes class="min-h-0 shrink">
               <SubtitlePanel session={session} subtitles={subtitles} />
-            </Half>
+            </Comes>
           </View>
         }
       >
         <View class="min-h-0 shrink" style={{ minHeight: height() }}>
-          <Half>
+          <Comes class="min-h-0 shrink">
             <TrackList label={t("player.sounds")} rows={rows()} />
-          </Half>
+          </Comes>
         </View>
       </If>
-    </View>
-  );
-}
-
-/** One comes softly where the other was. */
-function Half(props: { children: JSX.Element }) {
-  return (
-    <View class="min-h-0 shrink" style={appear()}>
-      {props.children}
     </View>
   );
 }

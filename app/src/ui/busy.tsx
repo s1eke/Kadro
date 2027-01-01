@@ -1,7 +1,7 @@
 import { Canvas, token, View } from "nsh";
 
-/** An arc that turns: something is under way. `class` may give another size. */
-export function Busy(props: { class?: string }) {
+/** An arc that turns: something is under way. `class` may give another size, and `line` how thick it is. */
+export function Busy(props: { class?: string; line?: number }) {
   return (
     <View
       accessibilityElementsHidden
@@ -11,7 +11,7 @@ export function Busy(props: { class?: string }) {
         class="absolute inset-0"
         draw={(cx, { width }) => {
           const middle = width / 2;
-          const line = Math.max(1.75, width / 13);
+          const line = props.line ?? Math.max(1.75, width / 13);
           const ring = (from: number, to: number) => {
             cx.beginPath();
             cx.arc(middle, middle, middle - line / 2, from, to);

@@ -130,11 +130,11 @@ function Fingers(props: PlayerParts) {
       const percent = Math.round(level * 100);
       if (drag.way === "volume") {
         System.setVolume(level);
-        stage.tell(t("player.volume", { percent }), level > 0 ? "volume-2" : "volume-x");
+        stage.tell(t("player.volume", { percent }), level > 0 ? "volume-2" : "volume-x", level);
       } else {
         light = level;
         System.setLight(level);
-        stage.tell(t("player.light", { percent }), "sun");
+        stage.tell(t("player.light", { percent }), "sun", level);
       }
     }
   }

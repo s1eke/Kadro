@@ -53,8 +53,8 @@ export const SURFACE =
 const BLURRED = platform.os === "linux" ? "" : "backdrop-blur-xl";
 /** A large one is opaque there. */
 export const GLASS = BLURRED ? `bg-popover/80 ${BLURRED}` : "bg-popover";
-/** A small one on a film, where nothing darkens that, can be read on white all the same. */
-export const SHADE = `bg-shade ${BLURRED}`;
+/** A small one on a film, where nothing darkens that, can be read on white all the same. On a dark one its edge shows. */
+export const SHADE = `border border-white/15 bg-shade ${BLURRED}`;
 
 /** What stands in for them on phones. On a tablet it is no wider than a hand. */
 export const SHEET = "mx-auto w-full max-w-[560px] rounded-t-panel bg-popover";

@@ -41,8 +41,10 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
   function setVolume(volume: number) {
     change("volume", volume);
     if (settings.muted() && volume > 0) change("muted", false);
-    tell(t("player.volume", { percent: Math.round(volume * 100) }), volume > 0 ? "volume-2" : "volume-x");
+    sayVolume(volume);
   }
+  const sayVolume = (volume: number) =>
+    tell(t("player.volume", { percent: Math.round(volume * 100) }), volume > 0 ? "volume-2" : "volume-x", volume);
   const step = (by: number) => () => {
     const frame = session.step(by);
     if (frame !== null) tell(`${timecode(session.time())}:${String(frame).padStart(2, "0")}`);
@@ -84,7 +86,7 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
     mute: () => {
       change("muted", !settings.muted());
       if (settings.muted()) tell(t("command.mute"), "volume-x");
-      else tell(t("player.volume", { percent: Math.round(settings.volume() * 100) }), "volume-2");
+      else sayVolume(settings.volume());
     },
     sound: () => {
       const next = sounds.following();

@@ -1,17 +1,16 @@
-// What the film is and how it is played: a card on the picture, which stays
-// there while it plays.
+// What the film is and how it is played: a card on the picture, which stays there while it plays.
 import { type Facts, Player } from "kadro-native";
-import { Clipboard, computed, effect, locale, safeArea, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, computed, effect, locale, signal, Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
-import { touch } from "../nav";
 import { plainAddress } from "../store/address";
 import { bytes, clock, pace, speed } from "../store/format";
 import { addressOf } from "../store/library";
 import { Button } from "../ui/button";
+import { SHADE } from "../ui/menu";
 import { onFilm } from "../ui/motion";
 import { say } from "../ui/toast";
 import type { PlayerParts } from "./Controls";
-import { TOP } from "./edges";
+import { kept, TOP } from "./edges";
 import { keyFor } from "./keys";
 import { FASTEST } from "./session";
 import { channelsName } from "./tracks";
@@ -29,8 +28,13 @@ const count = (number: number, digits = 0) => number.toLocaleString(locale(), { 
 const joined = (...parts: (string | false | null | undefined)[]) =>
   parts.flatMap((part) => (part ? [part.replaceAll(" ", "\u00a0")] : [])).join(" · ");
 
-export function FilmFacts(props: PlayerParts) {
-  const { session, stage } = props;
+/** How wide the card is, where there is room. */
+export const FACTS = 360;
+
+/** `onHeight` takes how high it is, and nought when it goes: short words make way for it. */
+export function FilmFacts(props: PlayerParts & { onHeight: (height: number) => void }) {
+  const { session, stage, onHeight } = props;
+  cleanup(() => queueMicrotask(() => onHeight(0)));
   const told = signal<Facts | null>(null);
   effect(() => {
     const opened = session.opened();
@@ -122,21 +126,21 @@ export function FilmFacts(props: PlayerParts) {
     <View
       testID="facts"
       class="pointer-events-box-none absolute"
-      style={{
-        top: TOP + (touch ? safeArea().top : 0) + 16,
-        left: 16 + (touch ? safeArea().left : 0),
-        right: 16 + (touch ? safeArea().right : 0),
-      }}
+      style={{ top: TOP + kept().top + 16, left: 16 + kept().left, right: 16 + kept().right }}
     >
-      <View class="pointer-events-box-none w-[360px] max-w-full gap-1.5 rounded-panel bg-band px-4 pb-3.5 pt-2">
+      <View
+        class={`pointer-events-box-none max-w-full gap-1.5 rounded-panel px-4 pb-3.5 pt-2 ${SHADE}`}
+        style={{ width: FACTS }}
+        onLayout={({ bounds }) => onHeight(bounds.size.height)}
+      >
         <View class="pointer-events-box-none h-(--control) flex-row items-center gap-1">
-          <Text role="header" class="pointer-events-none flex-1 text-label font-semibold text-foreground">
+          <Text role="header" class="pointer-events-none flex-1 text-body font-semibold text-white">
             {t("command.facts")}
           </Text>
           <View class={`-mr-2 flex-row gap-1 ${onFilm(stage.shown())}`}>
-            <Button kind="ghost" size="sm" icon="copy" label={t("action.copy")} onPress={copy} />
+            <Button kind="bare" size="sm" icon="copy" label={t("action.copy")} onPress={copy} />
             <Button
-              kind="ghost"
+              kind="bare"
               size="sm"
               icon="x"
               label={t("action.close")}
@@ -148,13 +152,13 @@ export function FilmFacts(props: PlayerParts) {
         <Each of={facts()} key={(fact) => fact.name}>
           {(fact) => (
             <View class="pointer-events-none flex-row gap-3">
-              <Text class="line-clamp-1 w-20 text-label text-muted-foreground">{t(fact().name)}</Text>
+              <Text class="line-clamp-1 w-20 text-label text-white/75">{t(fact().name)}</Text>
               <View class="min-w-0 flex-1">
-                <Text class={`text-foreground ${fact().own ? "line-clamp-2 text-label" : "font-mono text-code"}`}>
+                <Text class={`text-white ${fact().own ? "line-clamp-2 text-label" : "font-mono text-code"}`}>
                   {fact().text}
                 </Text>
                 <If when={fact().note}>
-                  {(note) => <Text class="text-label text-muted-foreground">{note()}</Text>}
+                  {(note) => <Text class="text-label text-white/75">{note()}</Text>}
                 </If>
               </View>
             </View>

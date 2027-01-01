@@ -127,7 +127,9 @@ function StandIn(props: { title: string; loading?: boolean; plain?: boolean }) {
           class="absolute inset-0"
           draw={(cx, { height }) => {
             const mark = markOf(props.title);
-            cx.fillStyle = oklch(0.85, 0.045, hue(), 0.5);
+            // As large as a window it is only just there, or it would be all that is seen.
+            const clear = Math.max(0.16, Math.min(0.5, 0.5 - (height - 240) / 1000));
+            cx.fillStyle = oklch(0.85, 0.045, hue(), clear);
             cx.font = `700 ${Math.round(height * (mark.length > 2 ? 0.34 : 0.44))}px system-ui`;
             cx.textBaseline = "alphabetic";
             // Above the bar that tells how much was seen, in a small picture too.

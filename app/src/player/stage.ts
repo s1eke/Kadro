@@ -17,6 +17,8 @@ const REST = 2500;
 export interface Note {
   text: string;
   icon?: IconName;
+  /** How much there is of what it tells: 1 is all. */
+  level?: number;
 }
 
 /** The window stays above the others while a film is shown, this one or a later one. */
@@ -92,9 +94,9 @@ export function createStage(session: Session, isOnButtons: () => boolean | Promi
   }
 
   let fading: ReturnType<typeof setTimeout> | undefined;
-  function tell(text: string, icon?: IconName) {
+  function tell(text: string, icon?: IconName, level?: number) {
     clearTimeout(fading);
-    note.set({ text, icon });
+    note.set({ text, icon, level });
     fading = setTimeout(() => note.set(null), 900);
   }
 

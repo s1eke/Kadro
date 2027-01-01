@@ -1,58 +1,37 @@
-// The dark room: the picture on the whole window, the rest over it only while
-// it is needed.
+// The dark room: the picture on the whole window, the rest over it only while it is needed.
 import { Subtitles } from "kadro-native";
-import {
-  cleanup,
-  computed,
-  effect,
-  type JSX,
-  keymap,
-  MediaSession,
-  openUrl,
-  platform,
-  safeArea,
-  signal,
-  Text,
-  Video,
-  View,
-  windowSize,
-} from "nsh";
+import { cleanup, computed, effect, keymap, MediaSession, platform, signal, Video, View, windowSize } from "nsh";
 import { NavPage } from "nsh/base";
 import { t } from "nsh/i18n";
-import { AppSettings } from "nsh/mobile";
 import { roomy, touch } from "../nav";
-import { clock, pace, roughly, speed } from "../store/format";
-import { serverAsk } from "../store/asks";
-import { readAddress, serverAt } from "../store/address";
-import { keyOf, serverOf, started, stillOf } from "../store/library";
+import { clock } from "../store/format";
+import { keyOf, started, stillOf } from "../store/library";
 import { type Dropped, filesOf, playDropped } from "../store/open";
 import { whereOf } from "../store/places";
 import { settings } from "../store/settings";
-import { ofGuest, ofServer } from "../store/words";
-import { Busy } from "../ui/busy";
-import { Button } from "../ui/button";
-import { Icon } from "../ui/icon";
 import { ContextMenu } from "../ui/menu";
-import { onFilm } from "../ui/motion";
 import { Still } from "../ui/picture";
-import { Failed } from "../ui/state";
 import { clearInPlayer, say, TALL } from "../ui/toast";
 import { beforeClosing } from "../ui/window";
+import { Broken } from "./Broken";
+import { Unseen, Waits } from "./Cards";
 import { Grounds, LowerBand, type PlayerParts, ThumbControls, UpperBand } from "./Controls";
 import { Countdown } from "./Countdown";
 import { clearOf, CueLayer, isLow, standing } from "./Cues";
 import { createCommands, inPlayer } from "./commands";
-import { bottom, kept, TOP } from "./edges";
+import { above, bottom, kept, TOP } from "./edges";
 import { FilmFacts } from "./FilmFacts";
 import { KEYS } from "./keys";
+import { lines, remedy } from "./lacks";
 import { around, fitted } from "./picture";
 import { QueuePanel } from "./QueuePanel";
-import { at, following, jump, leave, origin, playerShown, queue } from "./queue";
+import { leave, origin, playerShown } from "./queue";
 import { createSession, playerIsOurs, type Session } from "./session";
 import { createSounds } from "./sounds";
 import { createStage } from "./stage";
 import { createSubtitles } from "./subtitles";
 import { Surface } from "./Surface";
+import { Word } from "./Word";
 
 export function PlayerPage() {
   const session = createSession(playerShown);
@@ -107,8 +86,9 @@ export function PlayerPage() {
   const title = () => session.opened()?.media.title ?? session.item()?.title ?? "";
   const picture = computed(() => fitted(session.size() ?? { width: 16, height: 9 }, windowSize(), stage.filling()));
   const room = () => ({ left: 0, top: 0, ...windowSize() });
-  /** How high the card over the controls is, while there is one. */
+  /** How high the card over the controls is, while there is one, and the one with the facts. */
   const card = signal(0);
+  const facts = signal(0);
   /** How far up the lower edge is covered while the controls are there, or that card over them. */
   const edge = () => (card() > 0 ? above() + card() : bottom() + kept().bottom) + 12;
   /** What of the edges is covered now. */
@@ -183,14 +163,15 @@ export function PlayerPage() {
           covered={covered()}
         />
         <If when={stage.facts()}>
-          <FilmFacts {...parts} />
+          <FilmFacts {...parts} onHeight={facts.set} />
         </If>
-        <Centre {...parts} onCard={card.set} />
-        <If when={unseen(session)}>{(format) => <Unseen {...parts} format={format()} onCard={card.set} />}</If>
+        <Waits {...parts} onCard={card.set} />
+        <Unseen {...parts} onCard={card.set} />
+        <If when={session.failure()}>{(code) => <Broken session={session} code={code()} />}</If>
         <If when={touch && !session.failure() && session.countdown() === null}>
           <ThumbControls {...parts} />
         </If>
-        <Said {...parts} />
+        <Word {...parts} facts={facts()} />
         <If when={roomy()}>
           <QueuePanel {...parts} />
         </If>
@@ -200,50 +181,6 @@ export function PlayerPage() {
     </NavPage>
   );
 }
-
-/** Where a card over the controls stands. */
-const above = () => bottom() + safeArea().bottom + 24;
-
-/** What tells its height: subtitles and notices stand above it. */
-type OnCard = (height: number) => void;
-
-/** Something over the controls, for as long as it is needed. */
-function Card(props: { onCard: OnCard; children: JSX.Element }) {
-  const { onCard } = props;
-  cleanup(() => queueMicrotask(() => onCard(0)));
-  return (
-    <View
-      class="pointer-events-box-none absolute inset-x-0 items-center gap-3 px-6"
-      style={{ bottom: above() }}
-      onLayout={({ bounds }) => onCard(bounds.size.height)}
-    >
-      {props.children}
-    </View>
-  );
-}
-
-/** The decoders for pictures that Windows may come without, by their numbers in Microsoft's store. */
-const EXTENSIONS: Record<string, string> = {
-  "H.265": "9NMZLZ57R3T7",
-  AV1: "9MVZQVXJBQ9V",
-  VP9: "9N4D0MSMP0PT",
-  "MPEG-2": "9N95Q1ZZPMH4",
-};
-const extension = (session: Session) => {
-  const format = session.lacking()?.picture;
-  return platform.os === "windows" && format ? EXTENSIONS[format] : undefined;
-};
-
-/** Where a missing decoder comes from, on systems that have them apart. */
-const remedy = (session: Session) => {
-  if (platform.os === "linux") return t("error.plugins");
-  return extension(session) ? t("error.extension") : "";
-};
-const lines = (...texts: string[]) => texts.filter(Boolean).join("\n");
-
-/** The format of a picture that is not to be seen while the film goes on. */
-const unseen = (session: Session) =>
-  session.failure() || session.countdown() !== null ? null : (session.lacking()?.picture ?? null);
 
 /**
  * The picture, and until there is one what is known of it. While it flies in from a list, NSH has it over what stands
@@ -298,171 +235,6 @@ function Picture(props: { session: Session }) {
 
 /** Milliseconds between two reports: the playhead moves by no more than a point, and never less than four times a second. */
 const interval = (duration: number) => Math.round(Math.min(250, Math.max(50, duration)));
-
-/** What holds playback up, what follows it, or why there is none. */
-function Centre(props: PlayerParts & { onCard: OnCard }) {
-  const { session, commands } = props;
-  const slow = signal(false);
-  effect(() => {
-    const waiting = session.waiting();
-    const timer = setTimeout(() => slow.set(waiting), waiting ? 350 : 0);
-    return () => clearTimeout(timer);
-  });
-  const net = () => session.net();
-  /** The seconds it still takes, where that is worth a word. */
-  const wait = () => {
-    const seconds = net()?.wait ?? 0;
-    return seconds > 3 ? seconds : null;
-  };
-  /** The server it is on, whose login may be what is wrong. */
-  const server = () => {
-    const item = session.item();
-    return item && serverOf(item.place);
-  };
-  /** Nobody gave a login for it yet: where to add the server. */
-  const locked = () => {
-    const { kind, path } = session.item()?.place ?? {};
-    return kind === "url" && !server() && !readAddress(path!)?.username ? serverAt(path!) : null;
-  };
-  const guest = () => !!locked() || server()?.user === "";
-  /** What it would take to play it, when that is known to be missing. */
-  const undecoded = () => {
-    const { picture, sound } = session.lacking() ?? {};
-    const formats = [picture, sound].filter((format) => !!format);
-    if (formats.length === 0) return undefined;
-    return lines(t("error.undecoded", { format: formats.join(" + ") }), remedy(session));
-  };
-  const Coming = () => (
-    <Text class="pointer-events-none rounded-control bg-band px-2.5 py-1 text-center text-label text-foreground">
-      {lines(
-        net()?.trouble ? t("player.mending") : t("player.coming", { speed: pace(net()?.speed ?? 0) }),
-        wait() !== null ? t("player.fromStart", { time: roughly(wait()!) }) : "",
-      )}
-    </Text>
-  );
-  return (
-    <>
-      <If when={slow() && session.rolling()}>
-        <View class="pointer-events-none absolute inset-0 items-center justify-center">
-          <View class="rounded-full bg-band p-3">
-            <Busy class="size-10" />
-          </View>
-        </View>
-        <If when={net()}>
-          <View class="pointer-events-none absolute inset-x-0 top-1/2 mt-12 items-center px-6">
-            <Coming />
-          </View>
-        </If>
-      </If>
-      <If when={slow() && !session.rolling() && net()}>
-        <Card onCard={props.onCard}>
-          <Coming />
-          <If when={wait() !== null && session.resumed() !== null}>
-            <Button icon="rotate-ccw" text={t("action.restart")} onPress={commands.run.restart} />
-          </If>
-        </Card>
-      </If>
-      <If when={session.failure()}>
-        {(code) => (
-          <View class="absolute inset-0 justify-center bg-background">
-            <Failed
-              title={session.rolling() ? t("player.brokeOff") : undefined}
-              error={guest() ? ofGuest({ code: code() }) : { code: code() }}
-              note={code() === "unplayable" ? undecoded() : undefined}
-              onRetry={session.retry}
-            >
-              <If when={code() === "unauthorized" || code() === "certificate" ? locked() : null}>
-                {(address) => (
-                  <Button
-                    text={t("server.add")}
-                    icon="server"
-                    onPress={() => serverAsk.set({ address: address(), then: session.retry })}
-                  />
-                )}
-              </If>
-              <If when={ofServer({ code: code() }) ? server() : null}>
-                {(server) => (
-                  <Button
-                    text={t("server.edit")}
-                    icon="server"
-                    onPress={() => serverAsk.set({ server: server(), then: session.retry })}
-                  />
-                )}
-              </If>
-              <If when={code() === "unplayable" ? extension(session) : null}>
-                {(number) => (
-                  <Button
-                    icon="download"
-                    text={t("open.store")}
-                    onPress={() => void openUrl(`ms-windows-store://pdp/?ProductId=${number()}`)}
-                  />
-                )}
-              </If>
-              <If when={code() === "denied"}>
-                <Button icon="settings" text={t("open.settings")} onPress={() => AppSettings.open()} />
-              </If>
-              <If when={following()}>
-                <Button text={t("command.next")} icon="skip-forward" onPress={() => jump(at() + 1)} />
-              </If>
-            </Failed>
-          </View>
-        )}
-      </If>
-    </>
-  );
-}
-
-/** Why there is nothing to see of a film that plays. */
-function Unseen(props: PlayerParts & { format: string; onCard: OnCard }) {
-  const { session } = props;
-  return (
-    <Card onCard={props.onCard}>
-      <View
-        testID="unseen"
-        accessibilityLiveRegion="polite"
-        class="max-w-full items-center gap-3 rounded-panel bg-film-frame px-5 py-3"
-      >
-        <View class="max-w-96 items-center gap-1">
-          <Text class="text-center text-body text-foreground">{t("player.unseen", { format: props.format })}</Text>
-          <If when={remedy(session)}>
-            {(hint) => <Text class="text-center text-label text-muted-foreground">{hint()}</Text>}
-          </If>
-        </View>
-        <View class="flex-row gap-2">
-          <Button icon="refresh-cw" text={t("action.retry")} onPress={session.retry} />
-          <If when={following()}>
-            <Button text={t("command.next")} icon="skip-forward" onPress={() => jump(at() + 1)} />
-          </If>
-        </View>
-      </View>
-    </Card>
-  );
-}
-
-/** A word on what a key or a gesture just did. */
-function Said(props: PlayerParts) {
-  const { session, stage } = props;
-  const now = () =>
-    session.held() ? { text: speed(session.speed()), icon: "fast-forward" as const } : stage.note();
-  // While it fades, it still says what it said.
-  const last = computed<ReturnType<typeof now>>((before) => now() ?? before ?? null);
-  return (
-    <View
-      class="pointer-events-none absolute inset-x-0 items-center"
-      style={{ top: TOP + (touch ? safeArea().top : 0) + 16 }}
-    >
-      <View
-        accessibilityLiveRegion="polite"
-        class={`h-9 flex-row items-center gap-2 rounded-control bg-band px-3 ${onFilm(now() !== null)}`}
-      >
-        <If when={last()?.icon}>{(name) => <Icon name={name()} />}</If>
-        <Text allowFontScaling={false} class="font-mono text-label text-foreground">
-          {last()?.text ?? ""}
-        </Text>
-      </View>
-    </View>
-  );
-}
 
 /** The keys on keyboards and headphones, and what the system shows of what plays. */
 function useMediaKeys(session: Session) {
