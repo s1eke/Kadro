@@ -283,6 +283,9 @@ fn taker(width: Option<u32>) -> Result<(gst::Bin, gst_app::AppSink), StillError>
     // small picture, but a saved frame is to look as it did on the screen.
     let mut fine = size.clone();
     fine.make_mut().set("format", "RGBA64_LE");
+    // From YUV to YUV GStreamer only copies the values if the film has the
+    // colours of standard definition too: black would be 16, and white 235.
+    size.make_mut().set("format", "BGRx");
     show_as_usual(&bin, if width.is_some() { size } else { fine.clone() }, fine);
     let sink = bin.by_name("stills").and_downcast::<gst_app::AppSink>().expect("the bin has an appsink");
     Ok((bin, sink))
@@ -465,13 +468,13 @@ mod tests {
     }
 
     /// What a still shows of a film that is grey all over, `value` of 255.
-    fn grey(colorimetry: &str, value: u32) -> u8 {
+    fn grey(format: &str, colorimetry: &str, value: u32) -> u8 {
         gst::init().unwrap();
         let (bin, sink) = taker(Some(64)).unwrap();
         let colour = 0xFF00_0000 | value << 16 | value << 8 | value;
         let film = format!(
             "videotestsrc num-buffers=1 pattern=solid-color foreground-color={colour} \
-             ! capsfilter caps=\"video/x-raw,format=I420_10LE,width=128,height=64,\
+             ! capsfilter caps=\"video/x-raw,format={format},width=128,height=64,\
              framerate=1/1,colorimetry={colorimetry}\""
         );
         let film = gst::parse::bin_from_description(&film, true).unwrap();
@@ -503,14 +506,23 @@ mod tests {
     #[test]
     fn shows_hdr_as_a_usual_screen_does() {
         // The white of a page is 58 % of PQ's scale.
-        let page = grey("bt2100-pq", 148);
+        let page = grey("I420_10LE", "bt2100-pq", 148);
         assert!((215..=245).contains(&page), "{page}");
         // What is as dark as in a usual film stays so: 20 of 203 cd/m².
-        let dark = grey("bt2100-pq", 90);
+        let dark = grey("I420_10LE", "bt2100-pq", 90);
         assert!((83..=91).contains(&dark), "{dark}");
         // And a usual film is left alone.
-        let usual = grey("bt709", 90);
+        let usual = grey("I420_10LE", "bt709", 90);
         assert!((88..=92).contains(&usual), "{usual}");
+    }
+
+    #[test]
+    fn keeps_black_black_and_white_white() {
+        // The colours of films up to 576 lines high, and of higher ones.
+        for colorimetry in ["bt601", "bt709"] {
+            let [black, white] = [0, 255].map(|value| grey("I420", colorimetry, value));
+            assert!(black <= 2 && white >= 250, "{colorimetry}: {black} to {white}");
+        }
     }
 
     #[test]
