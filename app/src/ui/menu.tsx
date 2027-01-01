@@ -3,6 +3,7 @@
 import {
   type Align,
   type ContextMenuEvent,
+  createMotion,
   type JSX,
   type Placement,
   platform,
@@ -23,7 +24,7 @@ import {
 import { keyboardOn, roomy } from "../nav";
 import { Icon, type IconName } from "./icon";
 import { Keys } from "./keys";
-import { COME, GONE, SMALLER, TINT } from "./motion";
+import { ARRIVES, COME, exchange, GONE, SMALLER, TINT } from "./motion";
 
 export interface Action {
   label: string;
@@ -97,6 +98,42 @@ function Face(props: { action: Action }) {
   );
 }
 
+/** An action with a menu of its own: beside it, or in a sheet in the place of the entries around it. */
+function More(props: { action: Action; entries: () => Entry[] }) {
+  // Of a sheet. A popup sees to itself.
+  const open = signal(false);
+  const row = createMotion();
+  return (
+    <Submenu
+      offset={2}
+      open={roomy() ? undefined : open()}
+      onOpenChange={(event) => {
+        // With the whole menu it goes as it is.
+        if (roomy() || (!event.open && event.reason !== "cancel")) return;
+        exchange();
+        // It was the head of its own entries, and is a row among others again.
+        if (!event.open) row.play(ARRIVES);
+        open.set(event.open);
+      }}
+      trigger={
+        <MenuItem class={ROW} disabled={props.action.disabled}>
+          <View class="min-w-0 grow flex-row items-center gap-2.5" style={{ opacity: row.opacity }}>
+            <Face action={props.action} />
+          </View>
+        </MenuItem>
+      }
+      back={
+        <View class={ROW}>
+          <Icon name="chevron-left" class="tint-muted-foreground" />
+          <Text class="text-body font-medium text-popover-foreground">{props.action.label}</Text>
+        </View>
+      }
+    >
+      <Entries of={props.entries()} />
+    </Submenu>
+  );
+}
+
 function Entries(props: { of: Entry[] }) {
   const entries = () => props.of.filter((entry): entry is Action | "-" => !!entry);
   // A line needs something on both of its sides.
@@ -107,26 +144,7 @@ function Entries(props: { of: Entry[] }) {
       {(entry) => {
         const action = entry();
         if (action === "-") return <MenuSeparator class="mx-2.5 my-1.5 h-px bg-line" />;
-        if (action.more) {
-          return (
-            <Submenu
-              offset={2}
-              trigger={
-                <MenuItem class={ROW} disabled={action.disabled}>
-                  <Face action={action} />
-                </MenuItem>
-              }
-              back={
-                <View class={ROW}>
-                  <Icon name="chevron-left" class="tint-muted-foreground" />
-                  <Text class="text-body font-medium text-popover-foreground">{action.label}</Text>
-                </View>
-              }
-            >
-              <Entries of={action.more()} />
-            </Submenu>
-          );
-        }
+        if (action.more) return <More action={action} entries={action.more} />;
         const choice = action.checked !== undefined && !action.icon;
         return (
           <MenuItem

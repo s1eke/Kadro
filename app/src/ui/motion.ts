@@ -1,5 +1,5 @@
 // How things move: the table of DESIGN.md (动), as numbers and as classes. No component has a number of its own.
-import { cleanup, createMotion, effect, reduceMotion, signal, untracked } from "nsh";
+import { cleanup, createMotion, effect, LayoutAnimation, reduceMotion, signal, untracked } from "nsh";
 
 /** Milliseconds. */
 export const MS = {
@@ -92,6 +92,19 @@ export function fromBelow(leaving: () => boolean) {
   });
   return motion.style;
 }
+
+/** What is in a sheet makes way for something else, and the sheet takes the height of that. To be called with the change. */
+export function exchange() {
+  if (!moves()) return;
+  LayoutAnimation.configureNext({
+    duration: MS.swap,
+    create: { type: "easeOut", property: "opacity" },
+    update: { type: "bezier", bezier: SETTLE },
+  });
+}
+
+/** What passes others on its way there is seen once it is nearly in its place. */
+export const ARRIVES = { keyframes: { opacity: [0, 0, 1] }, duration: MS.swap };
 
 /** For a list: what is there when it comes rises, one after another. What is scrolled to later is just there. */
 export function useComing() {
