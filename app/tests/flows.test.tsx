@@ -375,7 +375,7 @@ describe("on a phone", () => {
   async function opensAddress(app: App) {
     await app.press("role:tab[Files]");
     await app.press("Open address");
-    await app.type("label:Address", "https://example.com/Harbour.mp4");
+    await app.type("label:Address", "http://127.0.0.1:18393/Long.mp4");
     await app.submit("label:Address");
     await app.waitFor("id:player");
     // A form is in front of everything until it has faded.
