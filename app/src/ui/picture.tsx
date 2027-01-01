@@ -160,24 +160,28 @@ function StandIn(props: { title: string; loading?: boolean; plain?: boolean }) {
   );
 }
 
-/** Light passes over what is on its way. */
+/**
+ * Light passes over what is on its way. It is a view that moves, and no `Canvas`: NSH takes a drawing that moves as a
+ * whole for a map, and keeps 512 points more of it on every side. That was 18 MB for each card.
+ */
 function Sweep() {
-  const way = createAnimatedValue(0);
-  way.keyframes([0, 1], { duration: MS.sweep, easing: "easeInOut", iterations: "infinite" });
+  const width = signal(0);
+  const way = createAnimatedValue(-1);
+  way.keyframes([-1, 1], { duration: MS.sweep, easing: "easeInOut", iterations: "infinite" });
   return (
-    <Canvas
-      class="absolute inset-0"
-      draw={(cx, { width, height }) => {
-        const lean = height * 0.35;
-        const wide = Math.max(width * 0.7, height);
-        cx.translate(way.interpolate({ inputRange: [0, 1], outputRange: [-wide, width + lean] }), 0);
-        cx.transform(1, 0, -lean / height, 1, 0, 0);
-        const light = cx.createLinearGradient(0, 0, wide, 0);
-        for (const [at, alpha] of [[0, 0], [0.5, 0.13], [1, 0]] as const) light.addColorStop(at, `rgba(255,255,255,${alpha})`);
-        cx.fillStyle = light;
-        cx.fillRect(0, 0, wide, height);
-      }}
-    />
+    <View class="absolute inset-0" onLayout={({ bounds }) => width.set(bounds.size.width)}>
+      <If when={width() > 0}>
+        <View
+          class="absolute inset-0"
+          style={{
+            // It leans a little. Nearer to the ends its edges would be seen in the corners.
+            backgroundImage:
+              "linear-gradient(109deg, rgba(255,255,255,0) 20%, rgba(255,255,255,0.13) 50%, rgba(255,255,255,0) 80%)",
+            translate: [way.mul(width()), 0],
+          }}
+        />
+      </If>
+    </View>
   );
 }
 
