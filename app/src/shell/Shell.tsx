@@ -1,8 +1,8 @@
-import { computed, effect, Keyboard, keymap, platform, safeArea, signal, Text, View } from "nsh";
+import { computed, effect, Keyboard, keymap, platform, signal, Text, View } from "nsh";
 import { NavPage, NavStack } from "nsh/base";
 import { t } from "nsh/i18n";
 import { BackHandler } from "nsh/mobile";
-import { atStart, layout, nav, open, openTab, pageAt, type Route, touch, useWaysBack } from "../nav";
+import { atStart, layout, nav, open, openTab, pageAt, type Route, shellArea, touch, useWaysBack } from "../nav";
 import { DevicePage, FilesPage } from "../pages/FilesPage";
 import { FolderPage } from "../pages/FolderPage";
 import { HistoryPage } from "../pages/HistoryPage";
@@ -99,8 +99,8 @@ export function Shell() {
             <Sidebar />
           </If>
           {/* The pages' system headers know nothing of a status bar above a stack inside a page. The `env()` of a page
-              has its bars only a moment after it shows, at which it would jump: hence `safeArea()`, here and beside. */}
-          <View class="min-w-0 flex-1" style={{ paddingTop: safeArea().top, paddingRight: safeArea().right }}>
+              has its bars only a moment after it shows, at which it would jump: hence `shellArea()`, here and beside. */}
+          <View class="min-w-0 flex-1" style={{ paddingTop: shellArea().top, paddingRight: shellArea().right }}>
             <NavStack state={nav} class="flex-1">
               {(route, index) => pageAt(index, () => pageOf(route))}
             </NavStack>

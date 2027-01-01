@@ -1,6 +1,6 @@
-import { safeArea, Text, View } from "nsh";
+import { Text, View } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
-import { openTab, tab, type Tab } from "../nav";
+import { openTab, shellArea, tab, type Tab } from "../nav";
 import { Icon, type IconName } from "../ui/icon";
 import { GLASS } from "../ui/menu";
 import { TINT } from "../ui/motion";
@@ -24,7 +24,7 @@ export function Tabs() {
       />
       <View
         class="pointer-events-box-none absolute inset-x-5 items-center"
-        style={{ bottom: safeArea().bottom + BAR.above }}
+        style={{ bottom: shellArea().bottom + BAR.above }}
       >
         <View
           role="tablist"

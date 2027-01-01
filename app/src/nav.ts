@@ -1,7 +1,7 @@
 // Where the user is. Two stacks: the shell with the player on top of it, and
 // the pages inside the shell.
 import type { Crumb, Place } from "kadro-native";
-import { computed, effect, inputModality, platform, safeArea, untracked, type ViewRef, windowSize } from "nsh";
+import { computed, type Edges, effect, inputModality, platform, safeArea, untracked, type ViewRef, windowSize } from "nsh";
 import { createNavStack } from "nsh/base";
 
 export type Route =
@@ -33,10 +33,32 @@ export const layout = computed<"narrow" | "rail" | "wide">(() => {
 /** Phones and tablets: larger targets, sheets, the system's headers. */
 export const touch = !platform.desktop;
 
+/** How high the system's bar at the top is over the pages, for each size of the window, and in the player. */
+const tops = new Map<string, number>();
+let away: number | undefined;
+
+/**
+ * What the system keeps for itself at the shell's edges. In the player its bar is away most of the time, and it is back
+ * only a moment after the player went. The pages beneath stay as they are with it, or they would jump.
+ */
+export const shellArea = computed<Edges>(() => {
+  const now = safeArea();
+  const size = `${windowSize().width} ${windowSize().height}`;
+  const inPlayer = root.routes().length > 1;
+  if (inPlayer) away = now.top;
+  const top = now.top === away ? tops.get(size) : undefined;
+  if (top !== undefined) return { ...now, top };
+  if (!inPlayer) {
+    away = undefined;
+    tops.set(size, now.top);
+  }
+  return now;
+});
+
 /** How far from the window's left side its pages begin: behind the sidebar, or behind its icons. */
 export const sideWidth = () => {
   const now = layout();
-  return now === "narrow" ? 0 : safeArea().left + (now === "wide" ? (touch ? 264 : 224) : touch ? 72 : 64);
+  return now === "narrow" ? 0 : shellArea().left + (now === "wide" ? (touch ? 264 : 224) : touch ? 72 : 64);
 };
 
 /** Room for things next to what they belong to: a menu at its button, the queue beside the picture. On phones they come up from the lower edge. */

@@ -1,7 +1,7 @@
-import { type JSX, platform, safeArea, safeAreaInsets, Text, View } from "nsh";
+import { type JSX, platform, safeAreaInsets, Text, View } from "nsh";
 import { NavPage, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
-import { layout, nav, sideWidth, touch, useCovered, useDeep } from "../nav";
+import { layout, nav, shellArea, sideWidth, touch, useCovered, useDeep } from "../nav";
 import { Button } from "./button";
 import { Light } from "./light";
 
@@ -62,7 +62,7 @@ export function Page(props: {
       headerClass="text-foreground tint-foreground"
       headerRight={props.actions && <View class="flex-row items-center gap-1">{props.actions()}</View>}
     >
-      <Light left={sideWidth()} top={safeArea().top} />
+      <Light left={sideWidth()} top={shellArea().top} />
       <If when={own()}>
         <If when={touch} else={<TitleBar class="h-13"><Bar /></TitleBar>}>
           <View class={large() ? "h-16" : "h-14"}>
@@ -108,7 +108,7 @@ function Title(props: { large: boolean; children: string }) {
 export const BAR = { height: 62, above: 12 };
 
 /** How much of a page's lower edge that bar covers, and what the system keeps there for itself. */
-export const underBar = () => safeArea().bottom + (layout() === "narrow" ? BAR.height + BAR.above : 0);
+export const underBar = () => shellArea().bottom + (layout() === "narrow" ? BAR.height + BAR.above : 0);
 
 /**
  * For the one view of a page that scrolls. What goes out of sight fades under the title. At the other end it passes

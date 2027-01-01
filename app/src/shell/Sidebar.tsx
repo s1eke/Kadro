@@ -1,8 +1,8 @@
 import type { Place } from "kadro-native";
-import { type JSX, platform, safeArea, Scroll, Text, View, type ViewRef, windowSize } from "nsh";
+import { type JSX, platform, Scroll, Text, View, type ViewRef, windowSize } from "nsh";
 import { TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
-import { layout, nav, open, type Route, sideWidth, touch } from "../nav";
+import { layout, nav, open, type Route, shellArea, sideWidth, touch } from "../nav";
 import { startPlaylist } from "../store/actions";
 import { addressAsk, serverAsk } from "../store/asks";
 import { allFiles, folders, playlists, samePlace, servers, topOf } from "../store/library";
@@ -43,9 +43,9 @@ export function Sidebar() {
       role="navigation"
       style={{
         width: sideWidth(),
-        paddingTop: safeArea().top,
-        paddingBottom: safeArea().bottom,
-        paddingLeft: safeArea().left,
+        paddingTop: shellArea().top,
+        paddingBottom: shellArea().bottom,
+        paddingLeft: shellArea().left,
       }}
     >
       <If when={!low()}>
