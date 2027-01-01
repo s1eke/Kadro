@@ -27,6 +27,8 @@ describe("a context menu", () => {
     await app.waitFor("id:video", { timeout: 20_000 });
     await app.rightClick("id:video");
     await app.waitFor("role:menuitem[/Full screen/]");
+    // It grows out of the pointer.
+    await app.wait(500);
     const first = app.layout("role:menuitem[/Pause|Play/] >> nth=0")!;
     const last = app.layout("role:menuitem[/Full screen/]")!;
     expect(first.clipped || last.clipped).toBe(false);

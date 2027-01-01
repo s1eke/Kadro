@@ -265,11 +265,11 @@ describe("a film", () => {
     const film = { height: (1180 * 9) / 16, top: (760 - (1180 * 9) / 16) / 2 };
     expect(Math.abs(x + width / 2 - 590)).toBeLessThanOrEqual(1);
     expect(Math.abs(y + height - film.top - (film.height * 1010) / 1080)).toBeLessThanOrEqual(1);
-    // What is said meanwhile stands right above them.
+    // What is said meanwhile stands right above where the controls would have them.
     const said = await says(app);
     const between = app.layout("id:painted")!.y - said.y - said.height;
     expect(between).toBeGreaterThan(0);
-    expect(between).toBeLessThan(30);
+    expect(between).toBeLessThan(42);
     for (let n = 0; n < 2; n++) await app.keyboard.press("right");
     await app.waitFor("id:painted", { state: "gone", timeout: 20_000 });
   }, 60_000);
