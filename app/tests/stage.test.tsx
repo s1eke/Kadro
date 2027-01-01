@@ -73,3 +73,17 @@ test("the window is as it was before it filled the screen, whoever took it there
     }
   }
 });
+
+test("the keyboard goes through controls that can be seen", async () => {
+  const app = await open("../App.tsx", { platform: "linux", width: 1180, height: 760, locale: "en-US" });
+  await app.waitFor("id:library");
+  await app.dropFiles("id:library", [new URL("./films/Harbour%20(2019).mp4", import.meta.url).href]);
+  await app.waitFor("id:play");
+  const seen = () => app.viewStyle("id:play")!.effectiveOpacity;
+  // It comes to the first of them from outside, and to the next from there.
+  for (let n = 0; n < 2; n++) {
+    await app.waitUntil(() => seen() === 0);
+    await app.keyboard.press("tab");
+    expect(seen()).toBe(1);
+  }
+});

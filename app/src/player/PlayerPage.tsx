@@ -160,6 +160,9 @@ export function PlayerPage() {
         class={`flex-1 overflow-hidden bg-black ${stage.shown() || touch ? "" : "cursor-none"}`}
         onMouseMove={(event) => stage.moved(event.pagePosition)}
         onMouseLeave={stage.left}
+        // The keyboard comes to a control, and goes on to the next.
+        onFocusIn={stage.wake}
+        onKeyDown={({ key }) => key === "Tab" && stage.wake()}
         onFileDrop={(given) => void dropped(given)}
       >
         <ContextMenu entries={commands.menu} disabled={touch} fill>
