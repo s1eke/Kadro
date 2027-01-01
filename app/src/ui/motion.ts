@@ -127,12 +127,15 @@ export function useStay(wanted: () => boolean) {
   return there;
 }
 
-/** A message comes up from the lower edge, and leaves the way it came. To be made in the component that shows it. */
-export function fromBelow(leaving: () => boolean) {
-  const motion = createMotion({ enter: { keyframes: { opacity: [0, 1], translateY: [32, 0] }, spring: SEAT } });
+/** A message comes in from the edge it stands at, and leaves the way it came. To be made in the component that shows it. */
+export function fromEdge(leaving: () => boolean, upper: () => boolean) {
+  const out = (way: number) => (upper() ? -way : way);
+  const enter = untracked(() => ({ keyframes: { opacity: [0, 1], translateY: [out(32), 0] }, spring: SEAT }));
+  const motion = createMotion({ enter });
   effect(() => {
     if (!leaving()) return;
-    motion.play({ keyframes: { opacity: [1, 0], translateY: [0, 12] }, duration: MS.go, easing: LEAVE });
+    const translateY = [0, untracked(() => out(12))];
+    motion.play({ keyframes: { opacity: [1, 0], translateY }, duration: MS.go, easing: LEAVE });
   });
   return motion.style;
 }

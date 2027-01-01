@@ -13,9 +13,10 @@ import { Menu } from "../ui/menu";
 import { onFilm } from "../ui/motion";
 import { Panel } from "../ui/panel";
 import type { Commands } from "./commands";
-import { kept, TOP } from "./edges";
+import { kept, low, TOP } from "./edges";
 import { edge, fitting } from "./fits";
 import { type Command, keyFor } from "./keys";
+import { Middle } from "./Middle";
 import { QueueStrip } from "./QueuePanel";
 import { at, following, leave, queue } from "./queue";
 import { SeekBar } from "./SeekBar";
@@ -155,7 +156,7 @@ export function LowerBand(props: PlayerParts) {
     >
       <SeekBar session={session} stage={stage} />
       <View
-        class={`flex-row items-center ${OVER.right} ${touch ? "h-14 gap-1" : `mb-3 h-13 ${OVER.left} ${row().speed ? "gap-1" : "gap-0.5"}`}`}
+        class={`flex-row items-center ${OVER.right} ${touch ? `${low() ? "h-11" : "h-14"} gap-1` : `mb-3 h-13 ${OVER.left} ${row().speed ? "gap-1" : "gap-0.5"}`}`}
       >
         <If when={!touch}>
           <Volume commands={commands} slider={row().slider} />
@@ -317,17 +318,18 @@ function Volume(props: { commands: Commands; slider: boolean }) {
   );
 }
 
-/** Phones: what a thumb finds without looking. */
-export function ThumbControls(props: PlayerParts) {
+/** Phones: what a thumb finds without looking. `up` is how far above the middle. */
+export function ThumbControls(props: PlayerParts & { up: number }) {
   const { session, stage, commands } = props;
   return (
-    <View
+    <Middle
+      up={props.up}
       // They leave the picture to a finger that looks for a place in the film.
-      class={`pointer-events-box-none absolute inset-0 flex-row items-center justify-center gap-9 ${onFilm(stage.shown() && session.scrub() === null)}`}
+      class={`pointer-events-box-none flex-row items-center justify-center gap-9 ${onFilm(stage.shown() && session.scrub() === null)}`}
     >
       <Button kind="shade" size="lg" icon="rewind" label={t("command.back")} onPress={commands.run.back} />
       <Play commands={commands} />
       <Button kind="shade" size="lg" icon="fast-forward" label={t("command.ahead")} onPress={commands.run.ahead} />
-    </View>
+    </Middle>
   );
 }

@@ -92,7 +92,8 @@ describe("over a film", () => {
     expect(above(app)).toBe(free + 60);
   });
 
-  test("on a phone it goes over a line only where there is no room under it", async () => {
+  /** A phone with a film that is paused at its start, two seconds into its one line. */
+  async function onPhone() {
     const app = await open("../App.tsx", { platform: "android", width: 412, height: 915, locale: "en-US", network: "live" });
     await app.waitFor("id:library");
     // The library asks for one only while no films are on this computer.
@@ -107,17 +108,40 @@ describe("over a film", () => {
     await app.keyboard.press("space");
     for (let n = 0; n < 4; n++) await app.keyboard.press(",");
     await app.waitFor("text:Good morning.", { timeout: 10_000 });
+    return app;
+  }
+  const boxOf = (app: App, what: string) => {
+    const { y, height } = app.layout(what)!;
+    return { top: y, bottom: y + height, high: height };
+  };
+  const LINE = "text:Good morning. >> nth=0";
+
+  test("on a phone it stands beneath the line, and on its side above all that is pressed", async () => {
+    const app = await onPhone();
     await app.keyboard.press("i");
-    const boxes = async () => {
-      await app.press("label:Copy");
-      await app.waitFor("role:status");
-      return { said: app.layout("role:status")!, line: app.layout("text:Good morning. >> nth=0")! };
-    };
-    const upright = await boxes();
-    expect(upright.said.y).toBeGreaterThan(upright.line.y + upright.line.height);
+    await app.press("label:Copy");
+    await app.waitFor("role:status");
+    expect(boxOf(app, "role:status").top).toBeGreaterThan(boxOf(app, LINE).bottom);
+    // The phone is turned while it is there. Then it stands between the title and the button that plays.
     await app.setViewport(915, 412);
-    const { said, line } = await boxes();
-    // The controls take 104 points, and the line stands 12 over them.
-    expect(412 - said.y - said.height).toBeGreaterThanOrEqual(116 + line.height + 12);
+    await app.waitUntil(() => boxOf(app, "role:status").bottom < boxOf(app, "id:play").top);
+    expect(boxOf(app, "role:status").top).toBeGreaterThanOrEqual(boxOf(app, "role:header[Lighthouse E01]").bottom);
+  });
+
+  test("on a small phone on its side the button that plays leaves room for two lines", async () => {
+    const app = await onPhone();
+    const plays = () => boxOf(app, "id:play");
+    await app.setViewport(568, 320);
+    const there = plays();
+    // With the controls lines begin 88 points above the edge there.
+    expect(there.bottom).toBeLessThanOrEqual(320 - 88 - 2 * boxOf(app, LINE).high);
+    expect(there.top).toBeGreaterThanOrEqual(52);
+    // It is where it is while nobody speaks, too.
+    await app.keyboard.press("/");
+    await app.waitFor("text:Good morning.", { state: "gone" });
+    expect(plays()).toEqual(there);
+    // Without subtitles it has the middle.
+    await app.keyboard.press("alt+h");
+    await app.waitUntil(() => plays().top + plays().high / 2 === 160);
   });
 });

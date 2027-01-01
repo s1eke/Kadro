@@ -63,7 +63,7 @@ function Films() {
       </ContextMenu>
       <View class="flex-1">
         <If when={touch} else={<LowerBand {...parts} />}>
-          <ThumbControls {...parts} />
+          <ThumbControls {...parts} up={0} />
         </If>
       </View>
       <View testID="countdown" class="h-80">

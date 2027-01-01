@@ -11,7 +11,12 @@ export const low = () => touch && windowSize().height < 480;
 
 /** The title's row, and the seek bar with the row of buttons, without what the system keeps. */
 export const TOP = 52;
-export const bottom = () => (touch ? 104 : 100);
+export const bottom = () => (touch ? (low() ? 92 : 104) : 100);
 
+/** How far up subtitles are while the controls are there. Where it is low they come close to the seek line. */
+export const cleared = () => bottom() + kept().bottom + (low() ? -4 : 12);
 /** Where a card over the controls stands. */
 export const above = () => bottom() + kept().bottom + 24;
+
+/** How large the button in the middle is that plays (`src/ui/touch.ts`). */
+export const PLAY = 72;

@@ -10,6 +10,7 @@ import { SHADE } from "../ui/menu";
 import type { PlayerParts } from "./Controls";
 import { above, low } from "./edges";
 import { lines, remedy, unseen } from "./lacks";
+import { Middle } from "./Middle";
 import { at, following, jump } from "./queue";
 
 /** Takes the height of a card: subtitles and messages stand above it. */
@@ -36,8 +37,8 @@ const MOMENT = 350;
 const DISC = touch ? { ground: "size-24", arc: "size-[86px]" } : { ground: "size-16", arc: "size-9" };
 const aside = () => (!touch ? "top-1/2 mt-11" : low() ? "bottom-1/2 mb-15" : "top-1/2 mt-15");
 
-/** What holds the film up. */
-export function Waits(props: PlayerParts & { onCard: OnCard }) {
+/** What holds the film up. `up` is how far above the middle that turns. */
+export function Waits(props: PlayerParts & { up: number; onCard: OnCard }) {
   const { session, commands } = props;
   const slow = signal(false);
   effect(() => {
@@ -59,18 +60,20 @@ export function Waits(props: PlayerParts & { onCard: OnCard }) {
   return (
     <>
       <If when={slow() && session.rolling()}>
-        <Comes class="pointer-events-none absolute inset-0 items-center justify-center">
-          <View class={`items-center justify-center rounded-full ${DISC.ground} ${SHADE}`}>
-            <Busy class={DISC.arc} line={3} />
-          </View>
-          <If when={net()}>
-            <View class={`absolute inset-x-0 items-center px-6 ${aside()}`}>
-              <View class={`max-w-full rounded-panel px-3.5 py-1.5 ${SHADE}`}>
-                <Text class="text-center text-label text-white">{coming()}</Text>
-              </View>
+        <Middle up={props.up} class="pointer-events-none">
+          <Comes class="flex-1 items-center justify-center">
+            <View class={`items-center justify-center rounded-full ${DISC.ground} ${SHADE}`}>
+              <Busy class={DISC.arc} line={3} />
             </View>
-          </If>
-        </Comes>
+            <If when={net()}>
+              <View class={`absolute inset-x-0 items-center px-6 ${aside()}`}>
+                <View class={`max-w-full rounded-panel px-3.5 py-1.5 ${SHADE}`}>
+                  <Text class="text-center text-label text-white">{coming()}</Text>
+                </View>
+              </View>
+            </If>
+          </Comes>
+        </Middle>
       </If>
       <If when={slow() && !session.rolling() && net()}>
         <Card onCard={props.onCard}>

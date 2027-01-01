@@ -5,7 +5,7 @@ import { playerShown } from "../player/queue";
 import { Button } from "./button";
 import { Icon, type IconName } from "./icon";
 import { SURFACE } from "./menu";
-import { FADE, fromBelow, MS, SETTLE } from "./motion";
+import { FADE, fromEdge, MS, SETTLE } from "./motion";
 import { BAR } from "./page";
 
 interface Notice {
@@ -47,11 +47,12 @@ function dismiss(id: string) {
   sync();
 }
 
-/**
- * How far above the player's lower edge a message covers nothing for `ms`: at `from`, or higher. The player says so
- * itself.
- */
-export const clearInPlayer = signal<((from: number, ms: number) => number) | null>(null);
+/** So far above the lower edge, or where there is no room for it, so far below the upper one. */
+type Place = { up: number } | { down: number };
+/** Where a message covers nothing of the player for `ms`: at `from` above its lower edge, or higher. It says so itself. */
+export const clearInPlayer = signal<((from: number, ms: number) => Place) | null>(null);
+/** How far down a message at the upper edge reaches. */
+export const reach = signal(0);
 /** How high a message is, with two lines of text. */
 export const TALL = 64;
 
@@ -74,15 +75,18 @@ function Stack() {
   cleanup(() => clearInterval(timer));
 
   /** What they made way for may come again: they stay up there, unless the window changes. */
-  const place = computed<{ where: string; up: number }>((before) => {
+  const place = computed<{ where: string; up: number; down?: number }>((before) => {
     const clear = playerShown() ? clearInPlayer() : null;
     const { width, height } = windowSize();
     const where = `${clear !== null} ${width} ${height}`;
     if (!clear) return { where, up: 12 + (layout() === "narrow" ? BAR.above + BAR.height : 12) };
     const until = Math.max(...shown().map(({ id }) => notices.get(id)?.until ?? 0));
-    return { where, up: clear(before?.where === where ? before.up : 0, Math.max(0, until - performance.now())) };
+    return { where, up: 0, ...clear(before?.where === where ? before.up : 0, Math.max(0, until - performance.now())) };
   });
   const up = computed(() => place().up);
+  const down = computed(() => place().down);
+  const upper = () => down() !== undefined;
+  cleanup(() => queueMicrotask(() => reach.set(0)));
   let view: ViewRef | undefined;
   effect(() => {
     up();
@@ -94,10 +98,11 @@ function Stack() {
       ref={(overlay: ViewRef) => (view = overlay)}
       // Moved up, not padded: what stands below it must hear its presses.
       class="pointer-events-box-none inset-x-0 items-center px-4"
-      style={{ bottom: safeArea().bottom + up() }}
+      style={upper() ? { top: safeArea().top + down()! } : { bottom: safeArea().bottom + up() }}
+      onLayout={({ bounds }) => reach.set(upper() ? safeArea().top + down()! + bounds.size.height : 0)}
     >
       <ToastStack
-        placement="bottomCenter"
+        placement={upper() ? "topCenter" : "bottomCenter"}
         class="w-[420px] max-w-full"
         onExpandedChange={(event) => open.set(event.expanded)}
         // In front of a film Escape is the player's.
@@ -118,13 +123,13 @@ function Stack() {
                 role={notice.bad ? "alert" : "status"}
                 transitionStatus={entry().status}
                 accessibilityLabel={notice.text}
-                swipeDirection="down"
+                swipeDirection={upper() ? "up" : "down"}
                 onDismissRequest={() => dismiss(entry().id)}
               >
                 {/* It moves within its root, which the finger moves. */}
                 <View
                   class={`min-h-[calc(var(--control-sm)+18px)] justify-center py-2 pl-4 pr-2 ${SURFACE}`}
-                  style={fromBelow(() => entry().status === "ending")}
+                  style={fromEdge(() => entry().status === "ending", upper)}
                 >
                   <View class={`flex-row items-center gap-3 ${FADE} ${behind() ? "opacity-0" : ""}`}>
                     <If when={notice.icon ?? (notice.bad ? "triangle-alert" : null)}>

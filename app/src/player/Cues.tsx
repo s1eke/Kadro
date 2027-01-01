@@ -336,6 +336,12 @@ export function standing(cues: readonly Cue[], film: Box, room: Box, covered: nu
   return [...texts, ...painted].filter(({ high }) => high > 0);
 }
 
+/** How far above the window's lower edge two lines reach when that is covered as high as `covered`. */
+export function twoLines(film: Box, room: Box, covered: number): number {
+  const picture = seen(film, room);
+  return Math.max(covered, lowest(picture, room)) + 2 * leading(letters(scaleOf(picture)));
+}
+
 /** The lowest place `from` points above the lower edge or higher for something `high` points high that covers no line. */
 export function clearOf(lines: readonly Standing[], from: number, high: number): number {
   return [...lines]

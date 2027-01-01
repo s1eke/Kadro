@@ -4,6 +4,7 @@ import { speed } from "../store/format";
 import { Icon } from "../ui/icon";
 import { SHADE } from "../ui/menu";
 import { onFilm } from "../ui/motion";
+import { reach } from "../ui/toast";
 import type { PlayerParts } from "./Controls";
 import { kept, TOP } from "./edges";
 import { FACTS } from "./FilmFacts";
@@ -28,7 +29,10 @@ export function Word(props: PlayerParts & { facts: number }) {
   // While it fades, it still says what it said.
   const last = computed<Note | null>((before) => now() ?? before ?? null);
   return (
-    <View class="pointer-events-none absolute inset-x-0 items-center" style={{ top: TOP + kept().top + 16, ...way() }}>
+    <View
+      class="pointer-events-none absolute inset-x-0 items-center"
+      style={{ top: Math.max(TOP + kept().top + 16, reach() + 8), ...way() }}
+    >
       <View
         testID="word"
         accessibilityLiveRegion="polite"

@@ -17,9 +17,9 @@ import { Broken } from "./Broken";
 import { Unseen, Waits } from "./Cards";
 import { Grounds, LowerBand, type PlayerParts, ThumbControls, UpperBand } from "./Controls";
 import { Countdown } from "./Countdown";
-import { clearOf, CueLayer, isLow, standing } from "./Cues";
+import { clearOf, CueLayer, isLow, standing, twoLines } from "./Cues";
 import { createCommands, inPlayer } from "./commands";
-import { above, bottom, kept, TOP } from "./edges";
+import { above, bottom, cleared, kept, low, PLAY, TOP } from "./edges";
 import { FilmFacts } from "./FilmFacts";
 import { KEYS } from "./keys";
 import { lines, remedy } from "./lacks";
@@ -90,19 +90,31 @@ export function PlayerPage() {
   const card = signal(0);
   const facts = signal(0);
   /** How far up the lower edge is covered while the controls are there, or that card over them. */
-  const edge = () => (card() > 0 ? above() + card() : bottom() + kept().bottom) + 12;
+  const edge = () => (card() > 0 ? above() + card() + 12 : cleared());
   /** What of the edges is covered now. */
   const covered = () => {
     const shown = stage.shown();
     return { above: shown ? TOP + kept().top + 8 : 0, below: shown || card() > 0 ? edge() : kept().bottom };
   };
+  /**
+   * How far the round buttons go up on a phone on its side: above a card, or above two lines of subtitles if there are
+   * any at all. They do not wait for the lines, or they would move with each.
+   */
+  const up = () => {
+    const taken = card() > 0 ? above() + card() : subtitles.track() ? twoLines(picture(), room(), edge()) : 0;
+    if (!low() || taken === 0) return 0;
+    const middle = windowSize().height / 2;
+    return Math.max(0, Math.min(taken + 8 + PLAY / 2 - middle, middle - PLAY / 2 - TOP - kept().top));
+  };
   /** Messages stand over the controls, there or not, and over the subtitles as they are with them. */
   const clear = (from: number, ms: number) => {
+    // There the button that plays would be under them: they stand beneath the title.
+    if (low()) return { down: TOP + 8 };
     const under = kept().bottom;
     // Without a card it is the time that is pointed at on the seek bar.
     const least = Math.max(from, bottom() + (card() > 0 ? 24 + card() + 8 : touch ? 16 : 40));
     const lines = subtitles.ahead(ms / 1000, isLow).flatMap((cues) => standing(cues, picture(), room(), edge()));
-    return Math.max(least, Math.min(clearOf(lines, under + least, TALL), windowSize().height - TALL) - under);
+    return { up: Math.max(least, Math.min(clearOf(lines, under + least, TALL), windowSize().height - TALL) - under) };
   };
   queueMicrotask(() => clearInPlayer.set(clear));
   cleanup(() => queueMicrotask(() => clearInPlayer() === clear && clearInPlayer.set(null)));
@@ -165,11 +177,11 @@ export function PlayerPage() {
         <If when={stage.facts()}>
           <FilmFacts {...parts} onHeight={facts.set} />
         </If>
-        <Waits {...parts} onCard={card.set} />
+        <Waits {...parts} up={up()} onCard={card.set} />
         <Unseen {...parts} onCard={card.set} />
         <If when={session.failure()}>{(code) => <Broken session={session} code={code()} />}</If>
         <If when={touch && !session.failure() && session.countdown() === null}>
-          <ThumbControls {...parts} />
+          <ThumbControls {...parts} up={up()} />
         </If>
         <Word {...parts} facts={facts()} />
         <If when={roomy()}>
