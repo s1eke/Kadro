@@ -47,7 +47,7 @@ function dismiss(id: string) {
   sync();
 }
 
-/** So far above the lower edge, or where there is no room for it, so far below the upper one. */
+/** So far above what is free at the lower edge, or where there is no room for it, below the window's upper one. */
 type Place = { up: number } | { down: number };
 /** Where a message covers nothing of the player for `ms`: at `from` above its lower edge, or higher. It says so itself. */
 export const clearInPlayer = signal<((from: number, ms: number) => Place) | null>(null);
@@ -98,8 +98,8 @@ function Stack() {
       ref={(overlay: ViewRef) => (view = overlay)}
       // Moved up, not padded: what stands below it must hear its presses.
       class="pointer-events-box-none inset-x-0 items-center px-4"
-      style={upper() ? { top: safeArea().top + down()! } : { bottom: safeArea().bottom + up() }}
-      onLayout={({ bounds }) => reach.set(upper() ? safeArea().top + down()! + bounds.size.height : 0)}
+      style={upper() ? { top: down() } : { bottom: safeArea().bottom + up() }}
+      onLayout={({ bounds }) => reach.set(upper() ? down()! + bounds.size.height : 0)}
     >
       <ToastStack
         placement={upper() ? "topCenter" : "bottomCenter"}
