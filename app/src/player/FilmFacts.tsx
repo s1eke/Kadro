@@ -1,6 +1,6 @@
 // What the film is and how it is played: a card on the picture, which stays there while it plays.
 import { type Facts, Player } from "kadro-native";
-import { cleanup, Clipboard, computed, effect, locale, signal, Text, View } from "nsh";
+import { cleanup, Clipboard, computed, effect, locale, Scroll, signal, Text, View, windowSize } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
 import { plainAddress } from "../store/address";
 import { bytes, clock, pace, speed } from "../store/format";
@@ -8,9 +8,10 @@ import { addressOf } from "../store/library";
 import { Button } from "../ui/button";
 import { SHADE } from "../ui/menu";
 import { onFilm } from "../ui/motion";
+import { FADED } from "../ui/page";
 import { say } from "../ui/toast";
 import type { PlayerParts } from "./Controls";
-import { kept, TOP } from "./edges";
+import { bottom, kept, low, PLAY, TOP } from "./edges";
 import { keyFor } from "./keys";
 import { FASTEST } from "./session";
 import { channelsName } from "./tracks";
@@ -28,8 +29,21 @@ const count = (number: number, digits = 0) => number.toLocaleString(locale(), { 
 const joined = (...parts: (string | false | null | undefined)[]) =>
   parts.flatMap((part) => (part ? [part.replaceAll(" ", "\u00a0")] : [])).join(" · ");
 
-/** How wide the card is, where there is room. */
-export const FACTS = 360;
+/** From the side of the window, and how wide the card is where there is room, and where there is none. */
+const SIDE = 16;
+const [WIDE, NARROW] = [360, 256];
+/** What makes way for the card is so far from it, and it from the button that plays. */
+const AWAY = 12;
+
+const start = () => SIDE + kept().left;
+/** On a phone on its side it leaves the button that plays free. */
+function wide() {
+  const { width } = windowSize();
+  const room = low() ? width / 2 - PLAY / 2 - AWAY : width - SIDE - kept().right;
+  return Math.min(WIDE, Math.max(NARROW, room - start()));
+}
+/** Where there is room beside the card, from the left side of the window. */
+export const besideFacts = () => start() + wide() + AWAY;
 
 /** `onHeight` takes how high it is, and nought when it goes: short words make way for it. */
 export function FilmFacts(props: PlayerParts & { onHeight: (height: number) => void }) {
@@ -122,22 +136,25 @@ export function FilmFacts(props: PlayerParts & { onHeight: (height: number) => v
     say(t("state.copied"), { icon: "check" });
   };
 
+  const top = () => TOP + kept().top + 16;
+  /** It ends above the controls: in a low window it scrolls. */
+  const room = () => windowSize().height - top() - bottom() - kept().bottom - 8;
+  /** How high all of them are, and how much of that there is room for. */
+  const all = signal(0);
+  const seen = signal(0);
   return (
     <View
       testID="facts"
       class="pointer-events-box-none absolute"
-      style={{ top: TOP + kept().top + 16, left: 16 + kept().left, right: 16 + kept().right }}
+      style={{ top: top(), left: start(), width: wide(), maxHeight: room() }}
+      onLayout={({ bounds }) => onHeight(bounds.size.height)}
     >
-      <View
-        class={`pointer-events-box-none max-w-full gap-1.5 rounded-panel px-4 pb-3.5 pt-2 ${SHADE}`}
-        style={{ width: FACTS }}
-        onLayout={({ bounds }) => onHeight(bounds.size.height)}
-      >
+      <View class={`pointer-events-box-none min-h-0 shrink rounded-panel pl-4 pr-2 pt-2 ${SHADE}`}>
         <View class="pointer-events-box-none h-(--control) flex-row items-center gap-1">
           <Text role="header" class="pointer-events-none flex-1 text-body font-semibold text-white">
             {t("command.facts")}
           </Text>
-          <View class={`-mr-2 flex-row gap-1 ${onFilm(stage.shown())}`}>
+          <View class={`flex-row gap-1 ${onFilm(stage.shown())}`}>
             <Button kind="bare" size="sm" icon="copy" label={t("action.copy")} onPress={copy} />
             <Button
               kind="bare"
@@ -149,21 +166,30 @@ export function FilmFacts(props: PlayerParts & { onHeight: (height: number) => v
             />
           </View>
         </View>
-        <Each of={facts()} key={(fact) => fact.name}>
-          {(fact) => (
-            <View class="pointer-events-none flex-row gap-3">
-              <Text class="line-clamp-1 w-20 text-label text-white/75">{t(fact().name)}</Text>
-              <View class="min-w-0 flex-1">
-                <Text class={`text-white ${fact().own ? "line-clamp-2 text-label" : "font-mono text-code"}`}>
-                  {fact().text}
-                </Text>
-                <If when={fact().note}>
-                  {(note) => <Text class="text-label text-white/75">{note()}</Text>}
-                </If>
-              </View>
-            </View>
-          )}
-        </Each>
+        <Scroll
+          // With nothing to scroll, presses and the wheel are for the film.
+          class={`min-h-0 shrink ${all() > seen() + 1 ? "" : "pointer-events-none"}`}
+          fadingEdgeLength={FADED}
+          onLayout={({ bounds }) => seen.set(bounds.size.height)}
+        >
+          <View class="gap-1.5 pb-3.5 pr-2 pt-1.5" onLayout={({ bounds }) => all.set(bounds.size.height)}>
+            <Each of={facts()} key={(fact) => fact.name}>
+              {(fact) => (
+                <View class="flex-row gap-3">
+                  <Text class="line-clamp-1 w-20 text-label text-white/75">{t(fact().name)}</Text>
+                  <View class="min-w-0 flex-1">
+                    <Text class={`text-white ${fact().own ? "line-clamp-2 text-label" : "font-mono text-code"}`}>
+                      {fact().text}
+                    </Text>
+                    <If when={fact().note}>
+                      {(note) => <Text class="text-label text-white/75">{note()}</Text>}
+                    </If>
+                  </View>
+                </View>
+              )}
+            </Each>
+          </View>
+        </Scroll>
       </View>
     </View>
   );

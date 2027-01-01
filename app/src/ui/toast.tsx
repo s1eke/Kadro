@@ -48,7 +48,7 @@ function dismiss(id: string) {
 }
 
 /** So far above what is free at the lower edge, or where there is no room for it, below the window's upper one. */
-type Place = { up: number } | { down: number };
+type Place = { up: number } | { down: number; left: number };
 /** Where a message covers nothing of the player for `ms`: at `from` above its lower edge, or higher. It says so itself. */
 export const clearInPlayer = signal<((from: number, ms: number) => Place) | null>(null);
 /** How far down a message at the upper edge reaches. */
@@ -75,7 +75,7 @@ function Stack() {
   cleanup(() => clearInterval(timer));
 
   /** What they made way for may come again: they stay up there, unless the window changes. */
-  const place = computed<{ where: string; up: number; down?: number }>((before) => {
+  const place = computed<{ where: string; up: number; down?: number; left?: number }>((before) => {
     const clear = playerShown() ? clearInPlayer() : null;
     const { width, height } = windowSize();
     const where = `${clear !== null} ${width} ${height}`;
@@ -98,7 +98,7 @@ function Stack() {
       ref={(overlay: ViewRef) => (view = overlay)}
       // Moved up, not padded: what stands below it must hear its presses.
       class="pointer-events-box-none inset-x-0 items-center px-4"
-      style={upper() ? { top: down() } : { bottom: safeArea().bottom + up() }}
+      style={upper() ? { top: down(), left: place().left } : { bottom: safeArea().bottom + up() }}
       onLayout={({ bounds }) => reach.set(upper() ? down()! + bounds.size.height : 0)}
     >
       <ToastStack

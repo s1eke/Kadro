@@ -22,7 +22,7 @@ import { Countdown } from "./Countdown";
 import { clearOf, CueLayer, isLow, standing, twoLines } from "./Cues";
 import { createCommands, inPlayer } from "./commands";
 import { above, bottom, cleared, kept, low, PLAY, TOP } from "./edges";
-import { FilmFacts } from "./FilmFacts";
+import { besideFacts, FilmFacts } from "./FilmFacts";
 import { KEYS } from "./keys";
 import { lines, remedy } from "./lacks";
 import { around, fitted } from "./picture";
@@ -111,8 +111,8 @@ export function PlayerPage() {
   };
   /** Messages stand over the controls, there or not, and over the subtitles as they are with them. */
   const clear = (from: number, ms: number) => {
-    // There the button that plays would be under them: they stand beneath the title.
-    if (low()) return { down: TOP + kept().top + 8 };
+    // There the button that plays would be under them: they stand beneath the title, and beside the facts.
+    if (low()) return { down: TOP + kept().top + 8, left: facts() > 0 ? besideFacts() : 0 };
     const under = kept().bottom;
     // Without a card it is the time that is pointed at on the seek bar.
     const least = Math.max(from, bottom() + (card() > 0 ? 24 + card() + 8 : touch ? 16 : 40));

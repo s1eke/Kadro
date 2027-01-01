@@ -7,22 +7,21 @@ import { onFilm } from "../ui/motion";
 import { reach } from "../ui/toast";
 import type { PlayerParts } from "./Controls";
 import { kept, TOP } from "./edges";
-import { FACTS } from "./FilmFacts";
+import { besideFacts } from "./FilmFacts";
 import type { Note } from "./stage";
 
 /** More than the longest takes. */
 const WIDE = 290;
-const AWAY = 12;
 
 /** `facts` is how high the card with those is, while it is there. */
 export function Word(props: PlayerParts & { facts: number }) {
   const { session, stage } = props;
   /** In the middle it would lie on the facts: it stands beside them then, or where that is too narrow beneath them. */
   const way = () => {
-    const taken = 16 + kept().left + FACTS + AWAY;
+    const taken = besideFacts();
     const { width } = windowSize();
     if (props.facts === 0 || (width - WIDE) / 2 > taken) return {};
-    return width - taken > WIDE ? { paddingLeft: taken } : { marginTop: props.facts + AWAY };
+    return width - taken > WIDE ? { paddingLeft: taken } : { marginTop: props.facts + 12 };
   };
   const now = (): Note | null =>
     session.held() ? { text: speed(session.speed()), icon: "fast-forward" } : stage.note();
