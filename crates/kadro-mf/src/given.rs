@@ -208,7 +208,7 @@ impl IMFMediaEngineExtension_Impl for Extension_Impl {
         callback: Ref<IMFAsyncCallback>,
         state: Ref<IUnknown>,
     ) -> Answer<()> {
-        let address = address.to_string();
+        let address = address.display().to_string();
         // It asks for a file first.
         if kind != MF_OBJECT_MEDIASOURCE || !address.starts_with(SCHEME) {
             return Err(MF_E_UNSUPPORTED_SCHEME.into());

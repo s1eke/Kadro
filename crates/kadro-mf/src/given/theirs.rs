@@ -323,6 +323,10 @@ enum Of {
     Stream(usize, IMFMediaStream),
 }
 
+// SAFETY: see `Theirs`.
+unsafe impl Send for Of {}
+unsafe impl Sync for Of {}
+
 impl Ear {
     fn open(film: &Arc<Film>, theirs: &Arc<Theirs>, turn: u64, of: Of) -> Answer<()> {
         let teller: IMFMediaEventGenerator = match &of {

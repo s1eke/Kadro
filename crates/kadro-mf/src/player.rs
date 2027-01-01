@@ -138,6 +138,10 @@ pub fn watch() -> Result<(), Error> {
 #[implement(IClassFactory)]
 struct Factory(IClassFactory);
 
+// SAFETY: what Media Foundation hands out may be used from any thread.
+unsafe impl Send for Factory {}
+unsafe impl Sync for Factory {}
+
 impl IClassFactory_Impl for Factory_Impl {
     fn CreateInstance(
         &self,
@@ -164,6 +168,10 @@ impl IClassFactory_Impl for Factory_Impl {
 /// Has the system make a player, and remembers it.
 #[implement(IMFMediaEngineClassFactory)]
 struct Maker(IMFMediaEngineClassFactory);
+
+// SAFETY: see `Factory`.
+unsafe impl Send for Maker {}
+unsafe impl Sync for Maker {}
 
 impl IMFMediaEngineClassFactory_Impl for Maker_Impl {
     fn CreateInstance(&self, flags: u32, attributes: Ref<IMFAttributes>) -> Answer<IMFMediaEngine> {
@@ -216,7 +224,7 @@ fn player(src: &str) -> Option<Player> {
     living().into_iter().rev().find(|player| {
         // SAFETY: a plain call.
         let address = unsafe { player.engine.GetCurrentSource() };
-        address.is_ok_and(|address| is_for(&address.to_string(), src))
+        address.is_ok_and(|address| is_for(&address.display().to_string(), src))
     })
 }
 
@@ -406,7 +414,7 @@ fn guid(engine: &IMFMediaEngineEx, stream: u32, what: &GUID) -> Option<GUID> {
 }
 
 fn text(engine: &IMFMediaEngineEx, stream: u32, what: &GUID) -> Option<String> {
-    about::<BSTR>(engine, stream, what).map(|text| text.to_string()).filter(|text| !text.is_empty())
+    about::<BSTR>(engine, stream, what).map(|text| text.display().to_string()).filter(|text| !text.is_empty())
 }
 
 #[cfg(test)]
