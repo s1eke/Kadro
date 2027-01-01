@@ -153,10 +153,10 @@ Windows 上，网络影片的数据由 Kadro 直接交给系统的播放器，�
 
 ## 构建
 
-需要 Rust 1.97 以上，和 [NSH](https://nsh.dev/docs/installation) 0.11.1：
+需要 Rust 1.97 以上，和 [NSH](https://nsh.dev/docs/installation) 0.12.0：
 
 ```sh
-curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.11.1 sh
+curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.12.0 sh
 ```
 
 ### Linux
@@ -195,7 +195,7 @@ nsh package App.tsx --target android --abi arm64-v8a    # .nsh/out/Kadro.apk
 需要 [Git](https://git-scm.com)、[LLVM](https://releases.llvm.org)，和 Visual Studio 2022 生成工具里的「使用 C++ 的桌面开发」（带 Windows 11 SDK）。在 PowerShell 里：
 
 ```powershell
-$env:NSH_VERSION = "v0.11.1"; irm https://nsh.dev/install.ps1 | iex
+$env:NSH_VERSION = "v0.12.0"; irm https://nsh.dev/install.ps1 | iex
 $env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
 $env:RUST_MIN_STACK = "268435456"    # windows 这个包很大，编译器的栈要大一些
 

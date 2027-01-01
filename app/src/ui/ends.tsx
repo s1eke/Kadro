@@ -2,7 +2,7 @@
 import { type AnimatedValue, platform, View } from "nsh";
 import { FADED } from "./page";
 
-/** Whether NSH 0.11.1 draws all of a list aside for its `fadingEdgeLength`, in every frame. */
+/** Whether NSH 0.12.0 draws all of a list aside for its `fadingEdgeLength`, in every frame. */
 export const ASIDE = platform.os === "linux";
 
 /** The panel once more, over the ends of its list: from point to point it lets through more of that. */

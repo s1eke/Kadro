@@ -132,7 +132,7 @@ export function Light(props: { left?: number; top?: number }) {
                     width: percent(2 * place().rx),
                     height: percent(2 * place().ry),
                     backgroundImage: glow(lamp().colours[index()]!),
-                    // Each by itself: with one around the three, NSH 0.11.1 draws a whole window aside on Linux, in every
+                    // Each by itself: with one around the three, NSH 0.12.0 draws a whole window aside on Linux, in every
                     // frame of a page that is scrolled.
                     opacity: lamp().brightness,
                   }}

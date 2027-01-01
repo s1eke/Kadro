@@ -30,7 +30,7 @@ const HEADER = platform.os === "ios" ? 44 : 56;
 
 /**
  * What a page stands on. It is no part of the page's own style: as soon as that changes, as with another look for the
- * app, NSH 0.11.1 shows a covered page again on Android. Its stack would then get the system's back, and not the player.
+ * app, NSH 0.12.0 shows a covered page again on Android. Its stack would then get the system's back, and not the player.
  */
 export const Ground = () => <View class="absolute inset-0 bg-background" />;
 
@@ -171,7 +171,7 @@ export function Scrolls(props: {
 
 /**
  * The page once more, over the upper edge of what scrolls: from point to point it lets through more of that. For
- * `fadingEdgeLength`, NSH 0.11.1 draws all of the list aside on Linux, in every frame: that took as long as the rest.
+ * `fadingEdgeLength`, NSH 0.12.0 draws all of the list aside on Linux, in every frame: that took as long as the rest.
  * What has a mask is drawn aside too, so there is one only where the page is not of one colour.
  */
 function Edge(props: { scrolled: AnimatedValue; left: number; top: number }) {
