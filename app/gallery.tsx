@@ -18,6 +18,7 @@ import { confirm, Questions } from "./src/ui/dialog";
 import { Field, Search } from "./src/ui/field";
 import { Card, type CardProps } from "./src/ui/card";
 import { Seen, Still } from "./src/ui/picture";
+import { CardLine, Group } from "./src/ui/group";
 import { Hero } from "./src/ui/hero";
 import { Icon } from "./src/ui/icon";
 import { Light, useLight } from "./src/ui/light";
@@ -196,36 +197,38 @@ function Gallery() {
         </Block>
         <Block title="Control">
           <View class="max-w-[480px]">
-            <Line title="开关" note="打开之后">
-              <Switch label="开关" on={on()} onChange={(next) => on.set(next)} />
-            </Line>
-            <Line title="不能用的开关">
-              <View class="flex-row gap-3">
-                <Each of={[false, true]}>{(on) => <Switch label="不能用的开关" on={on()} disabled onChange={() => {}} />}</Each>
-              </View>
-            </Line>
-            <Line title="滑块">
-              <Slider label="滑块" class="w-48" value={value()} min={0} max={1} onChange={(next) => value.set(next)} />
-            </Line>
-            <Line title="不能用的滑块">
-              <Slider label="不能用的滑块" disabled class="w-48" value={0.4} min={0} max={1} onChange={() => {}} />
-            </Line>
-            <Line title="选择">
-              <Choice
-                label="选择"
-                value={choice()}
-                of={[{ value: "a", text: "跟随系统" }, { value: "b", text: "浅色" }, { value: "c", text: "深色" }]}
-                onChange={(next) => choice.set(next)}
-              />
-            </Line>
-            <Line title="五选一">
-              <Choice
-                label="五选一"
-                value={many()}
-                of={[0.5, 1, 1.5, 2, 4].map((value) => ({ value, text: `${value}×` }))}
-                onChange={(next) => many.set(next)}
-              />
-            </Line>
+            <Group title="Group" aside={<Button size="sm" icon="trash-2" text="全部清除" />}>
+              <CardLine title="整行都能按的开关" note="打开之后" onPress={() => on.set(!on())}>
+                <Switch label="开关" on={on()} onChange={(next) => on.set(next)} />
+              </CardLine>
+              <CardLine title="不能用的开关">
+                <View class="flex-row gap-3">
+                  <Each of={[false, true]}>{(on) => <Switch label="不能用的开关" on={on()} disabled onChange={() => {}} />}</Each>
+                </View>
+              </CardLine>
+              <CardLine title="滑块">
+                <Slider label="滑块" class="w-48" value={value()} min={0} max={1} onChange={(next) => value.set(next)} />
+              </CardLine>
+              <CardLine title="不能用的滑块">
+                <Slider label="不能用的滑块" disabled class="w-48" value={0.4} min={0} max={1} onChange={() => {}} />
+              </CardLine>
+              <CardLine title="选择">
+                <Choice
+                  label="选择"
+                  value={choice()}
+                  of={[{ value: "a", text: "跟随系统" }, { value: "b", text: "浅色" }, { value: "c", text: "深色" }]}
+                  onChange={(next) => choice.set(next)}
+                />
+              </CardLine>
+              <CardLine title="五选一">
+                <Choice
+                  label="五选一"
+                  value={many()}
+                  of={[0.5, 1, 1.5, 2, 4].map((value) => ({ value, text: `${value}×` }))}
+                  onChange={(next) => many.set(next)}
+                />
+              </CardLine>
+            </Group>
           </View>
         </Block>
         <Block title="Row">

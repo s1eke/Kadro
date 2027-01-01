@@ -102,12 +102,13 @@ export function Line(props: {
   note?: string;
   children?: JSX.Element;
   stacked?: boolean;
+  class?: string;
   /** Pressing the words does what the control does. */
   onPress?: () => void;
 }) {
   return (
     <View
-      class={`min-h-(--row) gap-x-6 gap-y-2 py-2 ${props.stacked ? "" : "flex-row items-center"}`}
+      class={`min-h-(--row) gap-x-6 gap-y-2 py-2 ${props.stacked ? "" : "flex-row items-center"} ${props.class ?? ""}`}
       focusable={props.onPress ? false : undefined}
       onPress={props.onPress && (() => props.onPress!())}
     >
