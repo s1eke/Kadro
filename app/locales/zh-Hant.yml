@@ -174,10 +174,6 @@ playlist:
   takeOut: 從播放清單中移除
   up: 上移
 
-strip:
-  back: 往回看
-  forward: 往後看
-
 label:
   both: "%{title}，%{note}"
 

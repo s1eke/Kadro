@@ -174,10 +174,6 @@ playlist:
   takeOut: Remove from playlist
   up: Move up
 
-strip:
-  back: Back along the strip
-  forward: Further along the strip
-
 label:
   both: "%{title}, %{note}"
 

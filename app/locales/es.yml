@@ -174,10 +174,6 @@ playlist:
   takeOut: Quitar de la lista
   up: Subir
 
-strip:
-  back: Retroceder en la tira
-  forward: Avanzar en la tira
-
 label:
   both: "%{title}, %{note}"
 

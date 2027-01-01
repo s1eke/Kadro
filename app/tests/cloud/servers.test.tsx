@@ -74,14 +74,17 @@ describe("a server", () => {
     await app.waitFor("Short");
   });
 
-  test("shows its films side by side, as one piece of film", async () => {
+  test("shows its films side by side, on columns that fill the page", async () => {
     const app = await added(FREE, "Shelf");
     await app.press("label:Show pictures");
     await app.press("Lighthouse");
     await app.waitFor("Lighthouse E10");
-    const [first, second] = ["E01", "E02"].map((mark) => app.layout(`role:button[/${mark}/]`)!);
-    expect(second!.y).toBe(first!.y);
-    expect(second!.x - first!.x).toBe(first!.width);
+    const cards = ["E01", "E02", "E03", "E10"].map((mark) => app.layout(`role:button[/${mark}/]`)!);
+    const end = ({ x, width }: (typeof cards)[number]) => x + width;
+    expect(cards.map(({ y }) => y)).toEqual(cards.map(() => cards[0]!.y));
+    expect(cards.slice(1).map(({ x }, before) => x - end(cards[before]!))).toEqual([16, 16, 16]);
+    // The last of them ends where the tools above them do.
+    expect(end(cards[3]!)).toBe(end(app.layout("role:button[Play all]")!));
   });
 
   test("opens the addresses of its films, and can be added from one that is locked", async () => {

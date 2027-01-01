@@ -7,14 +7,13 @@ import { NavStack } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { nav } from "./src/nav";
 import { fromMedia } from "./src/player/queue";
-import { frameOf } from "./src/store/actions";
+import { cardOf } from "./src/store/actions";
 import { start, unfinished } from "./src/store/library";
 import { Button, type ButtonKind, type ButtonSize, Trigger } from "./src/ui/button";
 import { Busy } from "./src/ui/busy";
 import { Choice, Line, Slider, Switch } from "./src/ui/control";
 import { confirm, Questions } from "./src/ui/dialog";
 import { Field, Search } from "./src/ui/field";
-import type { FrameProps } from "./src/ui/film";
 import { Card, type CardProps } from "./src/ui/card";
 import { Seen, Still } from "./src/ui/picture";
 import { Icon } from "./src/ui/icon";
@@ -23,20 +22,13 @@ import { INSET, Page } from "./src/ui/page";
 import { Panel } from "./src/ui/panel";
 import { Cell, Row, Thumb } from "./src/ui/row";
 import { Empty, Failed, Waiting } from "./src/ui/state";
-import { useStrip } from "./src/ui/strip";
+import { Grid, Strip } from "./src/ui/strip";
 import { useTable } from "./src/ui/table";
 import { Notices, say } from "./src/ui/toast";
 import { useTouchSizes } from "./src/ui/touch";
 
 const KINDS: ButtonKind[] = ["primary", "secondary", "ghost", "danger"];
 const SIZES: ButtonSize[] = ["lg", "md", "sm"];
-
-const FRAMES: (FrameProps & { key: string })[] = [
-  { key: "a", still: null, mark: "1", title: "第 1 集", note: "剩余 23 分钟", time: "00:42:10", length: "1:05:33", seen: 0.64 },
-  { key: "b", still: null, mark: "花", title: "花样年华", note: "1 小时 38 分钟", length: "1:38:20", remote: true },
-  { key: "c", still: undefined, loading: true, mark: "12", title: "第 12 集", note: "24 分钟", length: "24:10" },
-  { key: "d", still: null, mark: "T", title: "The Third Man (1949) 1080p BluRay x265 10bit FLAC 1.0", note: "看完了", time: "1:44:09", length: "1:44:09", finished: true },
-];
 
 /** What a card can be. Before these come those of the library on this device, with their pictures. */
 const CARDS: CardProps[] = [
@@ -57,7 +49,9 @@ function Gallery() {
   const text = signal("");
   const choice = signal<"a" | "b" | "c">("a");
   const many = signal(1);
-  const { Strip, Buttons } = useStrip(useTable());
+  const table = useTable();
+  const chosen = signal<string | null>(null);
+  const begun = () => [...(unfinished() ?? []).map((media) => cardOf(fromMedia(media))), ...CARDS];
   return (
     <Page
       title="Components"
@@ -73,17 +67,23 @@ function Gallery() {
       <Scroll class="flex-1" contentClass="gap-8 pb-12">
         <Block title="Card">
           <View class="flex-row flex-wrap gap-4">
-            <Each of={[...(unfinished() ?? []).slice(0, 3).map((media) => frameOf(fromMedia(media))), ...CARDS]}>
-              {(card) => <Card {...card()} width={218} />}
-            </Each>
+            <Each of={CARDS}>{(card) => <Card {...card()} width={218} />}</Each>
           </View>
           <View class="flex-row flex-wrap items-end gap-4">
             <Each of={CARDS}>{(card) => <Still src={null} title={card().title} loading={card().loading} class="h-9 w-16 rounded-thumb" />}</Each>
             <Each of={[0.02, 0.4, 1]}>{(part) => <Seen onPage part={part()} class="w-24" />}</Each>
           </View>
         </Block>
-        <Block title="Film" aside={<Buttons />} wide>
-          <Strip each={FRAMES} keyOf={(frame) => frame.key} shotOf={(frame) => frame} />
+        <Block title="Strip, Grid" wide>
+          <Strip
+            table={table}
+            chosen={chosen()}
+            onRest={(card) => chosen.set(card.title)}
+            each={begun()}
+            keyOf={(card) => card.title}
+            shotOf={(card) => card}
+          />
+          <Grid inPage table={table} each={begun()} keyOf={(card) => card.title} shotOf={(card) => card} />
         </Block>
         <Block title="Button">
           <Each of={SIZES}>

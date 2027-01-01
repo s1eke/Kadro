@@ -174,10 +174,6 @@ playlist:
   takeOut: Retirer de la liste
   up: Monter
 
-strip:
-  back: Reculer sur la pellicule
-  forward: Avancer sur la pellicule
-
 label:
   both: "%{title}, %{note}"
 

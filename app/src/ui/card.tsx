@@ -1,8 +1,8 @@
-import { Text, View, type ViewRef } from "nsh";
+import { cleanup, Text, View, type ViewRef } from "nsh";
 import { keyboardOn } from "../nav";
 import { labelOf } from "../store/format";
 import { Icon } from "./icon";
-import { GROUP_PRESS } from "./motion";
+import { GROUP_PRESS, MS } from "./motion";
 import { Seen, Shade, Still } from "./picture";
 import { Viewfinder } from "./viewfinder";
 
@@ -22,23 +22,30 @@ export interface CardProps {
   seen?: number | null;
   finished?: boolean;
   remote?: boolean;
-  /** How wide it is. Its picture is 16 : 9. */
+  /** How wide it is. */
   width?: number;
   /** For screen readers, in place of title and note. */
   label?: string;
   /** What is around it has a viewfinder for all of its cards. */
   unframed?: boolean;
   ref?: (view: ViewRef) => void;
-  /** The pointer came, or the keyboard. */
-  onPoint?: () => void;
+  /** The pointer rests on it, or the keyboard came to it. */
+  onRest?: () => void;
+  /** The keyboard came to it. */
+  onFocus?: () => void;
   onPress?: () => void;
 }
+
+/** How high the picture is on a card of that width. */
+export const pictureHeight = (width: number) => Math.round((width * 9) / 16);
 
 /** A video: its picture, and below it what it is called. */
 export function Card(props: CardProps) {
   const width = () => props.width ?? 228;
   const begun = () => (props.finished ? null : props.seen);
   let card: ViewRef | undefined;
+  let rest: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(rest));
   return (
     <View
       ref={(view) => {
@@ -51,15 +58,17 @@ export function Card(props: CardProps) {
       accessibilityLabel={props.label ?? labelOf(props.title, props.note)}
       onFocus={() => {
         keyboardOn(card);
-        props.onPoint?.();
+        props.onFocus?.();
+        props.onRest?.();
       }}
-      onMouseEnter={() => props.onPoint?.()}
+      onMouseEnter={() => (rest = setTimeout(() => props.onRest?.(), MS.rest))}
+      onMouseLeave={() => clearTimeout(rest)}
       onPress={() => {
         keyboardOn(card);
         props.onPress?.();
       }}
     >
-      <View style={{ height: Math.round((width() * 9) / 16) }}>
+      <View style={{ height: pictureHeight(width()) }}>
         <View class={`flex-1 ${GROUP_PRESS}`}>
           <Still
             lively

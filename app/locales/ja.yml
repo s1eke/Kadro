@@ -174,10 +174,6 @@ playlist:
   takeOut: プレイリストから外す
   up: 上へ移動
 
-strip:
-  back: 前の動画へ
-  forward: 先の動画へ
-
 label:
   both: "%{title}、%{note}"
 

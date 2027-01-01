@@ -174,10 +174,6 @@ playlist:
   takeOut: 재생목록에서 제거
   up: 위로 이동
 
-strip:
-  back: 앞쪽 보기
-  forward: 뒤쪽 보기
-
 label:
   both: "%{title}, %{note}"
 

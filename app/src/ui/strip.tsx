@@ -1,130 +1,186 @@
-// Films of many frames: a strip to pull through, and a proof sheet.
-import {
-  computed,
-  type JSX,
-  List,
-  type ListRef,
-  reduceMotion,
-  Scroll,
-  type ScrollRef,
-  signal,
-  untracked,
-  View,
-  type ViewRef,
-} from "nsh";
-import { t } from "nsh/i18n";
-import { touch } from "../nav";
-import { inset } from "./page";
+// Cards side by side: one row of them to pull, and a grid. Both keep to the same columns, so that cards stand above cards.
+import { computed, type JSX, List, type ListRef, Scroll, type ScrollRef, signal, untracked, View, type ViewRef } from "nsh";
+import { layout, touch } from "../nav";
 import { Button } from "./button";
+import { Card, type CardProps, pictureHeight } from "./card";
 import { FOUND } from "./field";
-import { Blank, Frame, type FrameProps } from "./film";
 import { ContextMenu, type Entry } from "./menu";
+import { moves, ON_FRAMING, RISE, SWAP, useComing } from "./motion";
+import { inset } from "./page";
 import type { Film, Table } from "./table";
+import { Viewfinder } from "./viewfinder";
 
-export interface Shot extends FrameProps {
+export interface Shot extends CardProps {
   entries?: () => Entry[];
 }
 
-/** What lies on the film, and how one of it looks. That is asked for what is in view only: pictures cost. */
+/** What lies there, and how one of it looks. That is asked for what is in view only: pictures cost. */
 interface Shots<T> {
   each: readonly T[];
   keyOf: (item: T) => string;
   shotOf: (item: T, index: number) => Shot;
 }
 
-/** From one picture to the next on a strip, and how high its film is. */
-const PITCH = 252;
-const filmHeight = (pitch: number) => Math.round(((pitch - 12) * 9) / 16) + 50;
+/** As wide as a card looks best. It is between 200 and 260, as the columns have it. */
+const BEST = 228;
+/** Room for a viewfinder above the pictures. */
+const ABOVE = 8;
 
-function ShotFrame<T>(props: { item: T; index: number; shotOf: Shots<T>["shotOf"]; pitch: number; film: Film }) {
+/** The columns on a page that is `whole` wide, its edges included. A phone that stands upright has two. */
+function gridOf(whole: number) {
+  const narrow = layout() === "narrow";
+  const gap = narrow ? 12 : 16;
+  const within = Math.max(0, whole - 2 * inset()) + gap;
+  const columns = narrow ? 2 : Math.max(1, Math.round(within / (BEST + gap)));
+  const pitch = within / columns;
+  return { gap, columns, pitch, width: pitch - gap };
+}
+
+/** A card with its menu, at its place among the others. */
+function Place<T>(props: {
+  item: T;
+  index: number;
+  shotOf: Shots<T>["shotOf"];
+  width: number;
+  film: Film;
+  coming: ReturnType<typeof useComing>;
+  onFocus?: () => void;
+  onRest?: () => void;
+}) {
   const shot = computed(() => props.shotOf(props.item, props.index));
-  let frame: ViewRef | undefined;
-  props.film.lay(() => frame, () => props.index);
+  const rising = untracked(() => props.coming(props.index));
+  let card: ViewRef | undefined;
+  props.film.lay(() => card, () => props.index);
   return (
-    <ContextMenu entries={() => shot().entries?.() ?? []} of={() => frame}>
-      <Frame {...shot()} width={props.pitch} ref={(view) => (frame = view)} />
-    </ContextMenu>
+    <View style={rising}>
+      <ContextMenu entries={() => shot().entries?.() ?? []} of={() => card}>
+        <Card
+          {...shot()}
+          width={props.width}
+          unframed={!!props.onRest}
+          ref={(view) => (card = view)}
+          onFocus={() => props.onFocus?.()}
+          onRest={() => props.onRest?.()}
+        />
+      </ContextMenu>
+    </View>
   );
 }
 
-/** One strip, to pull sideways, and the buttons that pull it. */
-export function useStrip(table: Table) {
+/** One row, to pull sideways, with one viewfinder that slides to the card that was looked at last. */
+export function Strip<T>(
+  props: Shots<T> & {
+    table: Table;
+    /** The key of the one that the viewfinder is on. The first has it until then. */
+    chosen: string | null;
+    /** The pointer rests on a card, or the keyboard came to it. */
+    onRest: (item: T) => void;
+  },
+) {
+  const width = signal(0);
+  const offset = signal(0);
+  const grid = computed(() => gridOf(width()));
+  const at = () => Math.max(0, props.each.findIndex((item) => props.keyOf(item) === props.chosen));
+  const coming = useComing();
+  const film = untracked(() => props.table)(() => props.each.length);
   let scroll: ScrollRef | undefined;
-  let width = 0;
-  let at = 0;
-  const more = signal({ before: false, after: false });
-  let content = 0;
-  const look = () => more.set({ before: at > 4, after: at + width < content - 4 });
-  const pull = (by: number) => {
-    const page = Math.max(PITCH, Math.floor(width / PITCH - 0.4) * PITCH);
-    scroll?.scrollTo({ x: Math.max(0, at + by * page), animated: !reduceMotion() });
+
+  const end = () => props.each.length * grid().pitch - grid().gap + 2 * inset() - width();
+  const before = computed(() => offset() > 4);
+  const after = computed(() => offset() < end() - 4);
+  const pullTo = (x: number) => scroll?.scrollTo({ x: Math.min(end(), Math.max(0, x)), animated: moves() });
+  const pull = (by: 1 | -1) => {
+    const { pitch, columns } = grid();
+    pullTo((Math.round(offset() / pitch) + by * columns) * pitch);
   };
-
-  // Fingers pull the film itself.
-  const Buttons = () => (
-    <If when={!touch && (more().before || more().after)}>
-      <View class="flex-row gap-1">
-        <Button
-          kind="ghost"
-          icon="chevron-left"
-          label={t("strip.back")}
-          disabled={!more().before}
-          onPress={() => pull(-1)}
-        />
-        <Button
-          kind="ghost"
-          icon="chevron-right"
-          label={t("strip.forward")}
-          disabled={!more().after}
-          onPress={() => pull(1)}
-        />
-      </View>
-    </If>
-  );
-
-  const Strip = <T,>(props: Shots<T>) => {
-    const film = table(() => props.each.length);
+  /** Has the whole of a card in view. NSH would do so too, but stops beside the columns. */
+  const show = (index: number) => {
+    const { pitch, columns } = grid();
+    const x = Math.min(index * pitch, Math.max((index - columns + 1) * pitch, offset()));
+    if (x !== offset()) pullTo(x);
+  };
+  /** It comes up with the first card. */
+  const Finder = () => {
+    const rising = coming(0);
     return (
-      <Scroll
-        {...film.keys}
-        horizontal
-        scrollbar={false}
-        class="grow-0"
-        contentClass="min-w-full flex-row items-start"
-        ref={(node) => (scroll = node)}
-        onLayout={({ bounds }) => {
-          width = bounds.size.width;
-          look();
-        }}
-        onScroll={(event) => {
-          at = event.offset.x;
-          content = event.contentSize.width;
-          look();
+      <View
+        class={`pointer-events-none absolute ${ON_FRAMING}`}
+        // In parts of its own width: while the window changes its size, it stays on its card.
+        style={{ left: inset(), top: ABOVE, width: grid().pitch, translate: [`${at() * 100}%`, 0] }}
+      >
+        <View style={rising}>
+          <View style={{ width: grid().width, height: pictureHeight(grid().width) }}>
+            <Viewfinder shown />
+          </View>
+        </View>
+      </View>
+    );
+  };
+  /** Over the picture at an end of the row, while there is more beyond it. Fingers pull the row itself. */
+  const Arrow = (arrow: { by: 1 | -1; shown: boolean }) => {
+    const rising = untracked(() => coming(grid().columns - 1));
+    return (
+      <View
+        class={`absolute justify-center ${SWAP} ${arrow.shown ? "" : "pointer-events-none scale-90 opacity-0"}`}
+        style={{
+          top: ABOVE,
+          height: pictureHeight(grid().width),
+          ...(arrow.by < 0 ? { left: inset() + 10 } : { right: inset() + 10 }),
         }}
       >
-        <Blank from="end" style={{ width: inset() - 6, height: filmHeight(PITCH) }} />
-        <Each of={props.each} key={(item) => props.keyOf(item)}>
-          {(item, index) => <ShotFrame item={item()} index={index()} shotOf={props.shotOf} pitch={PITCH} film={film} />}
-        </Each>
-        <View
-          class="flex-1"
-          style={{ minWidth: inset() - 6 }}
-          onLayout={({ bounds }) => {
-            content = bounds.origin.x + bounds.size.width;
-            look();
-          }}
-        >
-          <Blank style={{ height: filmHeight(PITCH) }} />
+        <View style={rising}>
+          <Button
+            aside
+            kind="shade"
+            icon={arrow.by < 0 ? "chevron-left" : "chevron-right"}
+            onPress={() => pull(arrow.by)}
+          />
         </View>
-      </Scroll>
+      </View>
     );
   };
 
-  return { Strip, Buttons };
+  return (
+    // What is not in the row it cuts off: cards that rise start a little below it.
+    <View style={{ marginBottom: -RISE }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
+      <If when={width() > 0}>
+        <Scroll
+          {...film.keys}
+          horizontal
+          scrollbar={false}
+          class="grow-0"
+          contentClass="flex-row"
+          contentStyle={{ gap: grid().gap, paddingHorizontal: inset(), paddingTop: ABOVE, paddingBottom: RISE }}
+          ref={(node) => (scroll = node)}
+          onScroll={(event) => offset.set(event.offset.x)}
+        >
+          <Each of={props.each} key={(item) => props.keyOf(item)}>
+            {(item, index) => (
+              <Place
+                item={item()}
+                index={index()}
+                shotOf={props.shotOf}
+                width={grid().width}
+                film={film}
+                coming={coming}
+                onFocus={() => show(index())}
+                onRest={() => props.onRest(item())}
+              />
+            )}
+          </Each>
+          <Finder />
+        </Scroll>
+        <If when={!touch}>
+          <Arrow by={-1} shown={before()} />
+          <Arrow by={1} shown={after()} />
+        </If>
+      </If>
+    </View>
+  );
 }
 
-/** Films laid under one another, as on a photographer's proof sheet. */
-export function Proof<T>(
+/** Rows of cards, one below the other. */
+export function Grid<T>(
   props: Shots<T> & {
     table: Table;
     /** It lies in a page that scrolls. */
@@ -134,21 +190,21 @@ export function Proof<T>(
   },
 ) {
   const width = signal(0);
-  const columns = () => Math.max(1, Math.round((width() - inset() * 2 + 12) / (width() < 640 ? 190 : PITCH)));
-  const pitch = () => Math.floor((width() - inset() * 2 + 12) / columns());
+  const grid = computed(() => gridOf(width()));
   const rows = () => {
     if (width() === 0) return [];
-    const across = columns();
+    const { columns } = grid();
     const rows: { start: number; items: readonly T[] }[] = [];
-    for (let start = 0; start < props.each.length; start += across) {
-      rows.push({ start, items: props.each.slice(start, start + across) });
+    for (let start = 0; start < props.each.length; start += columns) {
+      rows.push({ start, items: props.each.slice(start, start + columns) });
     }
     return rows;
   };
+  const coming = useComing();
   let list: ListRef | undefined;
   const film = untracked(() => props.table)(() => props.each.length, {
-    across: columns,
-    show: (index) => list?.scrollToIndex({ index: Math.floor(index / columns()), viewPosition: 0.5 }),
+    across: () => grid().columns,
+    show: (index) => list?.scrollToIndex({ index: Math.floor(index / grid().columns), viewPosition: 0.5 }),
   });
   return (
     <List
@@ -159,27 +215,26 @@ export function Proof<T>(
       viewport={props.inPage ? "parent" : "own"}
       each={rows()}
       keyExtractor={(row) => props.keyOf(row.items[0]!)}
-      estimatedItemSize={filmHeight(PITCH) + 72}
+      estimatedItemSize={pictureHeight(BEST) + 70}
       header={props.header}
       empty={props.empty}
       onLayout={({ bounds }) => width.set(bounds.size.width)}
-      contentStyle={{ paddingBottom: 24 }}
+      contentStyle={{ paddingTop: ABOVE }}
     >
       {(row) => (
-        <View class="flex-row items-start pb-6">
-          <Blank from="end" style={{ width: inset() - 6, height: filmHeight(pitch()) }} />
+        <View class="flex-row pb-6" style={{ gap: grid().gap, paddingHorizontal: inset() }}>
           <Each of={row().items} key={(item) => props.keyOf(item)}>
             {(item, index) => (
-              <ShotFrame
+              <Place
                 item={item()}
                 index={row().start + index()}
                 shotOf={props.shotOf}
-                pitch={pitch()}
+                width={grid().width}
                 film={film}
+                coming={coming}
               />
             )}
           </Each>
-          <Blank class="flex-1" style={{ height: filmHeight(pitch()) }} />
         </View>
       )}
     </List>

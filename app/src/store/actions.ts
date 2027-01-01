@@ -4,12 +4,12 @@ import { Clipboard, platform } from "nsh";
 import { t } from "nsh/i18n";
 import { open } from "../nav";
 import { type Item, playAmong, playerShown, playNext } from "../player/queue";
-import type { FrameProps } from "../ui/film";
+import type { CardProps } from "../ui/card";
 import type { Entry } from "../ui/menu";
 import { say } from "../ui/toast";
 import { askName } from "./asks";
-import { clock, span, timecode } from "./format";
-import { addressOf, isLocal, keyOf, lengthOf, markOf, playlists, seenOf, stillOf } from "./library";
+import { clock, span } from "./format";
+import { addressOf, isLocal, keyOf, lengthOf, playlists, seenOf, stillOf } from "./library";
 import { codeOf, explain } from "./words";
 
 export const known = ({ place, title, guessed }: Item): Known => ({ place, title: guessed ? undefined : title });
@@ -104,18 +104,16 @@ export function noteOf(item: Item): string | undefined {
   return length ? span(length) : undefined;
 }
 
-/** A video as a frame of film. */
-export function frameOf(item: Item): FrameProps {
+/** A video as a card. */
+export function cardOf(item: Item): CardProps {
   const still = stillOf(item);
   const length = lengthOf(item);
   return {
     still,
     loading: still === undefined,
-    mark: markOf(item.title),
     shared: keyOf(item.place),
     title: item.title,
     note: noteOf(item),
-    time: item.media?.played ? timecode(item.media.finished ? length : item.media.position) : undefined,
     length: length ? clock(length) : undefined,
     seen: seenOf(item.media),
     finished: item.media?.finished,

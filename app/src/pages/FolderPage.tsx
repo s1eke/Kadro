@@ -3,7 +3,7 @@ import { computed, resource, signal, Text, untracked, View, type ViewRef } from 
 import { t } from "nsh/i18n";
 import { layout, nav } from "../nav";
 import { fromEntry, play } from "../player/queue";
-import { entriesOf, frameOf, noteOf } from "../store/actions";
+import { cardOf, entriesOf, noteOf } from "../store/actions";
 import { serverAsk } from "../store/asks";
 import { bytes, clock, date } from "../store/format";
 import {
@@ -30,7 +30,7 @@ import { Seen } from "../ui/picture";
 import { Cell, Row, Thumb } from "../ui/row";
 import { Rows } from "../ui/rows";
 import { Empty, Failed, Waiting } from "../ui/state";
-import { Proof } from "../ui/strip";
+import { Grid } from "../ui/strip";
 import { useTable } from "../ui/table";
 
 /** The folders and videos at a place, on this device or on a server. */
@@ -145,7 +145,7 @@ function orderOf(by: "sortBy" | "deviceSortBy", down: "sortDown" | "deviceSortDo
 const FOLDERS = orderOf("sortBy", "sortDown");
 export const DEVICE = orderOf("deviceSortBy", "deviceSortDown");
 
-/** What a folder holds: as rows, or as a proof sheet. */
+/** What a folder holds: as rows, or as cards. */
 export function Videos(props: { entries: Entry[]; way?: Crumb[]; order?: Order }) {
   const order = untracked(() => props.order) ?? FOLDERS;
   const search = signal("");
@@ -282,7 +282,7 @@ export function Videos(props: { entries: Entry[]; way?: Crumb[]; order?: Order }
           </>
         }
       >
-        <Proof
+        <Grid
           table={table}
           header={
             <If when={shown().some((entry) => entry.folder)}>
@@ -293,7 +293,7 @@ export function Videos(props: { entries: Entry[]; way?: Crumb[]; order?: Order }
           keyOf={(entry) => keyOf(entry.place)}
           shotOf={(entry) => {
             const item = fromEntry(entry);
-            return { ...frameOf(item), entries: () => entriesOf(item), onPress: () => press(entry) };
+            return { ...cardOf(item), entries: () => entriesOf(item), onPress: () => press(entry) };
           }}
         />
       </If>

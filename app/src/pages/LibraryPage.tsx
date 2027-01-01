@@ -1,19 +1,20 @@
-import { computed, platform, reduceMotion, Scroll, type ScrollRef, View } from "nsh";
+import { computed, platform, Scroll, type ScrollRef, signal, View } from "nsh";
 import { t } from "nsh/i18n";
 import { fromEntry, fromMedia, type Item, play, playAmong } from "../player/queue";
 import { layout, nav, openTab, touch } from "../nav";
-import { entriesOf, frameOf } from "../store/actions";
+import { cardOf, entriesOf } from "../store/actions";
 import { addressAsk, serverAsk } from "../store/asks";
 import { arrivals, keyOf, unfinished } from "../store/library";
 import { addFolder, openFiles } from "../store/open";
 import { Button } from "../ui/button";
+import { moves } from "../ui/motion";
 import { Heading, Page } from "../ui/page";
 import { Empty, Failed, Waiting } from "../ui/state";
-import { Proof, type Shot, useStrip } from "../ui/strip";
+import { Grid, type Shot, Strip } from "../ui/strip";
 import { useTable } from "../ui/table";
 
 const shotOf = (item: Item, onPress: () => void): Shot => ({
-  ...frameOf(item),
+  ...cardOf(item),
   entries: () => entriesOf(item),
   onPress,
 });
@@ -23,8 +24,9 @@ export function LibraryPage() {
   const begun = computed(() => (unfinished() ?? []).map(fromMedia));
   const fresh = computed(() => (arrivals() ?? []).map(fromEntry));
   let page: ScrollRef | undefined;
-  const table = useTable(() => page?.scrollTo({ y: 0, animated: !reduceMotion() }));
-  const { Strip, Buttons } = useStrip(table);
+  const table = useTable(() => page?.scrollTo({ y: 0, animated: moves() }));
+  /** The one begun that was looked at last. */
+  const chosen = signal<string | null>(null);
   const nothing = () => begun().length === 0 && fresh().length === 0;
 
   return (
@@ -48,10 +50,11 @@ export function LibraryPage() {
           <Scroll ref={(node) => (page = node)} class="flex-1" contentClass="grow pt-2">
             <If when={begun().length > 0}>
               <View class="pb-8">
-                <Heading class="pb-1" aside={<Buttons />}>
-                  {t("library.begun")}
-                </Heading>
+                <Heading>{t("library.begun")}</Heading>
                 <Strip
+                  table={table}
+                  chosen={chosen()}
+                  onRest={(item) => chosen.set(keyOf(item.place))}
                   each={begun()}
                   keyOf={(item) => keyOf(item.place)}
                   shotOf={(item) => shotOf(item, () => void playAmong(item))}
@@ -62,8 +65,8 @@ export function LibraryPage() {
               {(error) => <Failed error={error()} onRetry={() => arrivals.refetch()} />}
             </If>
             <If when={fresh().length > 0}>
-              <Heading class="pb-1">{t("library.fresh")}</Heading>
-              <Proof
+              <Heading>{t("library.fresh")}</Heading>
+              <Grid
                 table={table}
                 inPage
                 each={fresh()}

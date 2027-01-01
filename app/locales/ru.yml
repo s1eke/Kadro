@@ -174,10 +174,6 @@ playlist:
   takeOut: Убрать из плейлиста
   up: Выше
 
-strip:
-  back: Назад по ленте
-  forward: Дальше по ленте
-
 label:
   both: "%{title}, %{note}"
 

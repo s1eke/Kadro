@@ -61,10 +61,13 @@ export const ON_SEAT = `transition ease-spring-[${SEAT.stiffness},${SEAT.damping
 /** Whether to move at all: some ask their system for less. Motions and `animateLayout` ask by themselves. */
 export const moves = () => !reduceMotion();
 
+/** From how far below its place a card rises. */
+export const RISE = 18;
+
 /** Something rises into its place, `index` steps after the first. To be made in the component that shows it. */
 export const come = (index = 0) =>
   createMotion({
-    enter: { keyframes: { opacity: [0, 1], translateY: [18, 0] }, duration: MS.come, easing: SETTLE },
+    enter: { keyframes: { opacity: [0, 1], translateY: [RISE, 0] }, duration: MS.come, easing: SETTLE },
     delay: Math.min(index, 10) * MS.between,
   }).style;
 
