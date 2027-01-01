@@ -2,6 +2,7 @@
 import { type Facts, Player } from "kadro-native";
 import { cleanup, Clipboard, computed, effect, locale, Scroll, signal, Text, View, windowSize } from "nsh";
 import { t, type TranslationKey } from "nsh/i18n";
+import { touch } from "../nav";
 import { plainAddress } from "../store/address";
 import { bytes, clock, pace, speed } from "../store/format";
 import { addressOf } from "../store/library";
@@ -142,8 +143,13 @@ export function FilmFacts(props: PlayerParts & { under: number; onHeight: (heigh
   };
 
   const top = () => TOP + kept().top + 16;
-  /** It ends above the controls and the subtitles: in a low window it scrolls. */
-  const room = () => Math.max(LEAST, windowSize().height - top() - props.under - 8);
+  /** It ends above the controls and the subtitles, and above the button that plays if that is beneath it. Then it scrolls. */
+  const room = () => {
+    const { width, height } = windowSize();
+    const button = PLAY / 2 + AWAY;
+    const over = touch && start() + wide() > width / 2 - button;
+    return Math.max(LEAST, Math.min(height - props.under - 8, over ? height / 2 - button : height) - top());
+  };
   /** How high all of them are, and how much of that there is room for. */
   const all = signal(0);
   const seen = signal(0);

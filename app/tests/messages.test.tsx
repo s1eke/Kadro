@@ -119,6 +119,11 @@ describe("over a film", () => {
   test("on a phone it stands beneath the line, and on its side above all that is pressed", async () => {
     const app = await onPhone();
     await app.keyboard.press("i");
+    await app.waitFor("text:Network");
+    // The facts end above the button that plays, if the phone is small too.
+    await app.setViewport(412, 640);
+    expect(boxOf(app, "id:facts").bottom).toBeLessThan(boxOf(app, "id:play").top);
+    await app.setViewport(412, 915);
     await app.press("label:Copy");
     await app.waitFor("role:status");
     expect(boxOf(app, "role:status").top).toBeGreaterThan(boxOf(app, LINE).bottom);
