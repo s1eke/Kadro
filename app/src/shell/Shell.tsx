@@ -21,6 +21,7 @@ import { Icon, type IconName } from "../ui/icon";
 import { Light } from "../ui/light";
 import { SURFACE } from "../ui/menu";
 import { appear, FADE_AWAY, FLIES, rise, useStay } from "../ui/motion";
+import { Ground } from "../ui/page";
 import { Still } from "../ui/picture";
 import { useMenuBar } from "./menuBar";
 import { Sidebar } from "./Sidebar";
@@ -80,7 +81,8 @@ export function Shell() {
     if (touch) Keyboard.dismiss();
   });
   return (
-    <NavPage headerVisible={false} class="flex-1 bg-background">
+    <NavPage testID="shell" headerVisible={false} class="flex-1">
+      <Ground />
       <View
         class="flex-1"
         accessibilityElementsHidden={playerShown()}

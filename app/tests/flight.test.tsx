@@ -231,3 +231,23 @@ test("the picture is as large as the window lets it be, or fills it", async () =
   await app.press("Fill the screen");
   expect(app.layout("id:video")).toMatchObject({ x: -211, y: 0, width: 1422, height: 800 });
 });
+
+// On Android NSH shows a covered page again as soon as the style of that page itself changes. The system's back then goes
+// to the pages under the player, where nobody sees it.
+test("another look for the app is no other style for its pages", async () => {
+  const app = await open("../App.tsx", {
+    platform: "android",
+    width: 412,
+    height: 915,
+    locale: "en-US",
+    colorScheme: "light",
+  });
+  await app.waitFor("id:library");
+  const pages = () => ["id:shell", "id:library"].map((page) => app.viewStyle(page));
+  const ink = () => app.spanStyle("text:Library >> nth=0").color;
+  const [before, light] = [pages(), ink()];
+  expect(before[0]).not.toBeNull();
+  await app.setColorScheme("dark");
+  await app.waitUntil(() => ink() !== light);
+  expect(pages()).toEqual(before);
+});

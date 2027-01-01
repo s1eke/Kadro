@@ -16,6 +16,12 @@ const aside = () => platform.os === "android" && layout() !== "narrow";
 const HEADER = platform.os === "ios" ? 44 : 56;
 
 /**
+ * What a page stands on. It is no part of the page's own style: as soon as that changes, as with another look for the
+ * app, NSH 0.11.1 shows a covered page again on Android. Its stack would then get the system's back, and not the player.
+ */
+export const Ground = () => <View class="absolute inset-0 bg-background" />;
+
+/**
  * A page of the shell, with its title and the light that its picture throws behind all of it. On desktops the title
  * stands in the window's title bar. On phones the first page of a tab has a large one, and those further in have the
  * system's header, with the system's way back.
@@ -59,12 +65,13 @@ export function Page(props: {
     <NavPage
       testID={props.testID}
       title={props.named && !own() ? "" : props.title}
-      class="flex-1 bg-background"
+      class="flex-1"
       headerVisible={!own()}
       headerTransparent
       headerClass="text-foreground tint-foreground"
       headerRight={props.actions && <View class="flex-row items-center gap-1">{props.actions()}</View>}
     >
+      <Ground />
       <Light left={sideWidth()} top={shellArea().top} />
       <If when={own()}>
         <If when={touch} else={<TitleBar class="h-13"><Bar /></TitleBar>}>
