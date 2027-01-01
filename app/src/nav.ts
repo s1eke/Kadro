@@ -148,7 +148,10 @@ export function useWaysBack() {
   const goBackTo = async (view: ViewRef) => {
     const at = await view.measure();
     // What was scrolled out of sight before the user left would scroll the page now.
-    if (at && at.pagePosition.y + at.bounds.size.height > 0 && at.pagePosition.y < windowSize().height) view.focus();
+    if (!at || at.pagePosition.y + at.bounds.size.height <= 0 || at.pagePosition.y >= windowSize().height) return;
+    // The player goes, and this is heard, within one frame. NSH 0.11.1 shows the page below at the end of that on
+    // Windows, and until then nothing on it takes the keyboard.
+    requestAnimationFrame(() => view.focus());
   };
   effect(() => {
     const now = seen();
