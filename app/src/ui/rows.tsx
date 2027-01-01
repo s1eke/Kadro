@@ -38,7 +38,8 @@ export function Rows<T>(props: {
     if (cell) cell.focus();
     else wanted = index;
     const down = step > 0;
-    if (!cell) list?.scrollToIndex({ index, viewPosition: down ? 1 : 0 });
+    // At once: the row takes the keyboard as soon as it is made, and that would end a glide on its way.
+    if (!cell) list?.scrollToIndex({ index, viewPosition: down ? 1 : 0, animated: false });
   };
 
   const comes = useArrival();

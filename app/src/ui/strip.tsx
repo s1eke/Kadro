@@ -289,7 +289,9 @@ export function Grid<T>(
   let list: ListRef | undefined;
   const film = untracked(() => props.table)(() => props.each.length, {
     across: () => grid().columns,
-    show: (index) => list?.scrollToIndex({ index: Math.floor(index / grid().columns), viewPosition: 0.5 }),
+    // At once, as in `Rows`.
+    show: (index) =>
+      list?.scrollToIndex({ index: Math.floor(index / grid().columns), viewPosition: 0.5, animated: false }),
   });
   return (
     <List

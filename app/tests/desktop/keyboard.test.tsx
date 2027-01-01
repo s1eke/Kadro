@@ -1,5 +1,5 @@
 // Where the keyboard is, on pages and between them: only a real window system moves it.
-import { type App, describe, test } from "nsh/test";
+import { type App, describe, expect, open, test } from "nsh/test";
 import { start } from "./start";
 
 /** A server's folder: one film, and another folder with four. `tools/test.sh` starts it. */
@@ -77,6 +77,20 @@ describe("the keyboard", () => {
     await keys(app, "down", "up", "enter");
     await app.waitFor("Lighthouse E10");
   }, 90_000);
+
+  test("is in view at both ends of a long list", async () => {
+    const app = await open("../parts/long.tsx", { platform: "linux", width: 800, height: 600 });
+    await app.waitFor("Film 1");
+    await keys(app, "tab");
+    for (const [key, name] of [["end", "Film 300"], ["home", "Film 1"]] as const) {
+      await keys(app, key);
+      const { y, height } = app.layout(`role:button[${name}]`)!;
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y + height).toBeLessThanOrEqual(600);
+      await keys(app, "enter");
+      expect(app.texts("id:pressed")).toEqual([name]);
+    }
+  }, 60_000);
 
   test("stays on a button that shows the folder in another way", async () => {
     const app = await connected();
