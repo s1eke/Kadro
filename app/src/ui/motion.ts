@@ -132,8 +132,13 @@ export function useStay(wanted: () => boolean) {
   const there = signal(untracked(wanted));
   effect(() => {
     if (wanted()) return queueMicrotask(() => there.set(true));
-    const timer = setTimeout(() => there.set(false), moves() ? MS.go : 0);
-    return () => clearTimeout(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // It begins to go with the next frame, and where much else changes that takes a while.
+    const first = requestAnimationFrame(() => (timer = setTimeout(() => there.set(false), moves() ? MS.go : 0)));
+    return () => {
+      cancelAnimationFrame(first);
+      clearTimeout(timer);
+    };
   });
   return there;
 }
