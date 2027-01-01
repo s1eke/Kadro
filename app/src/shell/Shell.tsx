@@ -16,9 +16,10 @@ import { addressAsk } from "../store/asks";
 import { playlists, useCovers } from "../store/library";
 import { addFolder, openFiles, playDropped } from "../store/open";
 import { addDropped } from "../store/playlists";
-import { Icon } from "../ui/icon";
+import { Icon, type IconName } from "../ui/icon";
 import { Light } from "../ui/light";
 import { SURFACE } from "../ui/menu";
+import { appear, FADE_AWAY, rise, useStay } from "../ui/motion";
 import { useMenuBar } from "./menuBar";
 import { Sidebar } from "./Sidebar";
 import { Tabs } from "./Tabs";
@@ -49,6 +50,7 @@ function pageOf(route: Route) {
 /** Everything but the player. */
 export function Shell() {
   const dropping = signal(false);
+  const held = useStay(dropping);
   /** The playlist that is seen: it takes what is dropped. Elsewhere that plays. */
   const list = computed(() => {
     const route = nav.routes().at(-1)!;
@@ -105,17 +107,27 @@ export function Shell() {
         <If when={layout() === "narrow"}>
           <Tabs />
         </If>
-        <If when={dropping()}>
-          <View class="pointer-events-none absolute inset-0 items-center justify-center bg-scrim">
-            <View class={`flex-row items-center gap-3 px-5 py-4 ${SURFACE}`}>
-              <Icon name={list() ? "list-plus" : "play"} />
-              <Text class="text-heading font-semibold text-popover-foreground">
-                {list() ? t("playlist.drop", { name: list()!.name }) : t("open.drop")}
-              </Text>
-            </View>
-          </View>
+        <If when={held()}>
+          <Held leaving={!dropping()} icon={list() ? "list-plus" : "play"}>
+            {list() ? t("playlist.drop", { name: list()!.name }) : t("open.drop")}
+          </Held>
         </If>
       </View>
     </NavPage>
+  );
+}
+
+/** Says what becomes of the files that are held over the window. */
+function Held(props: { leaving: boolean; icon: IconName; children: string }) {
+  const [shade, card] = [appear(), rise()];
+  return (
+    <View class="pointer-events-none absolute inset-0" style={shade}>
+      <View class={`flex-1 items-center justify-center bg-scrim px-6 ${FADE_AWAY} ${props.leaving ? "opacity-0" : ""}`}>
+        <View class={`max-w-full flex-row items-center gap-3.5 px-6 py-5 ${SURFACE}`} style={{ transform: card }}>
+          <Icon name={props.icon} />
+          <Text class="min-w-0 shrink text-heading font-semibold text-popover-foreground">{props.children}</Text>
+        </View>
+      </View>
+    </View>
   );
 }

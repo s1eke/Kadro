@@ -94,6 +94,21 @@ export const rise = () =>
     enter: { keyframes: { translateY: [10, 0], scale: [0.96, 1] }, duration: MS.come, easing: SETTLE },
   }).transform;
 
+/** What covers the page with a shade comes with it. To be made in what is made when it comes. */
+export const appear = () =>
+  createMotion({ enter: { keyframes: { opacity: [0, 1] }, duration: MS.press, easing: SETTLE } }).style;
+
+/** Whether something is there: for as long as it is `wanted`, and then until it is out of sight. */
+export function useStay(wanted: () => boolean) {
+  const there = signal(untracked(wanted));
+  effect(() => {
+    if (wanted()) return queueMicrotask(() => there.set(true));
+    const timer = setTimeout(() => there.set(false), moves() ? MS.go : 0);
+    return () => clearTimeout(timer);
+  });
+  return there;
+}
+
 /** A message comes up from the lower edge, and leaves the way it came. To be made in the component that shows it. */
 export function fromBelow(leaving: () => boolean) {
   const motion = createMotion({ enter: { keyframes: { opacity: [0, 1], translateY: [32, 0] }, spring: SEAT } });
