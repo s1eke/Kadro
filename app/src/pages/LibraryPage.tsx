@@ -1,4 +1,15 @@
-import { computed, createAnimatedValue, effect, platform, Scroll, type ScrollRef, signal, untracked, View } from "nsh";
+import {
+  computed,
+  createAnimatedValue,
+  effect,
+  inputModality,
+  platform,
+  Scroll,
+  type ScrollRef,
+  signal,
+  untracked,
+  View,
+} from "nsh";
 import { t } from "nsh/i18n";
 import { layout, nav, openTab, touch } from "../nav";
 import { current, fromEntry, fromMedia, type Item, origin, play, playAmong, playerShown } from "../player/queue";
@@ -7,6 +18,7 @@ import { addressAsk, serverAsk } from "../store/asks";
 import { arrivals, keyOf, unfinished } from "../store/library";
 import { addFolder, openFiles } from "../store/open";
 import { Button } from "../ui/button";
+import { homing } from "../ui/flight";
 import { Hero } from "../ui/hero";
 import { useLight } from "../ui/light";
 import { moves } from "../ui/motion";
@@ -62,7 +74,15 @@ export function LibraryPage() {
     some() ? void playAmong(item, { from, origin }) : play(fresh(), fresh().indexOf(item), { origin });
 
   let page: ScrollRef | undefined;
-  const table = useTable(() => page?.scrollTo({ y: 0, animated: moves() }));
+  const toTop = () => page?.scrollTo({ y: 0, animated: moves() });
+  const table = useTable(toTop);
+  /** How high the large picture is with the row under it, and how high the page that they are on. */
+  const [head, room] = [signal(0), signal(0)];
+  /**
+   * The keyboard came to one of the two. By itself the page would show just the button or the card that it is on, and
+   * not what that is about. A picture on its way here knows where it lands: until then the page stays as it is.
+   */
+  const reached = () => inputModality() === "keyboard" && !homing() && toTop();
   const scrolled = createAnimatedValue(0);
   useLight(() => (first() ? cardOf(first()!).still : null), scrolled);
 
@@ -79,7 +99,7 @@ export function LibraryPage() {
     />
   );
   const Large = () => (
-    <View class={INSET}>
+    <View class={INSET} onFocusIn={reached}>
       <Hero
         table={table}
         film={{ ...cardOf(first()!), key: idOf(first()!), group: "hero" }}
@@ -126,6 +146,7 @@ export function LibraryPage() {
         <Scroll
           {...scrolls()}
           ref={(node) => (page = node)}
+          onLayout={({ bounds }) => room.set(bounds.size.height)}
           scrollValue={scrolled}
           class="flex-1"
           contentClass="grow pb-8 pt-2"
@@ -133,13 +154,15 @@ export function LibraryPage() {
           <If
             when={narrow()}
             else={
-              <>
+              <View onLayout={({ bounds }) => head.set(bounds.size.height)}>
                 <Large />
                 <View class="h-3.5" />
                 <If when={row().length > 0}>
-                  <Row />
+                  <View onFocusIn={() => head() <= room() && reached()}>
+                    <Row />
+                  </View>
                 </If>
-              </>
+              </View>
             }
           >
             {/* A large picture tells by itself what it is the head of. */}
