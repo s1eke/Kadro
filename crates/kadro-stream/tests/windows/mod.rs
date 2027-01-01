@@ -100,6 +100,8 @@ impl Player {
     async fn go(&mut self, place: f64, wall: f64, quiet: Range<f64>) -> Played {
         if let Some(reading) = self.reading.take() {
             reading.abort();
+            // What it has just read would count for the new place otherwise.
+            let _ = reading.await;
         }
         *self.hands.lock() = Hands { at: place, here: (place / APART).floor() * APART, runs: false };
         self.streams.go(self.id, place, 1.0);
