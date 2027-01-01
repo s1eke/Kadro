@@ -1,7 +1,7 @@
 import { type AnimatedValue, effect, type JSX, List, type ListRef, Scroll, View, type ViewRef } from "nsh";
 import { useArrival } from "../nav";
 import { FOUND } from "./field";
-import { scrolls, underBar } from "./page";
+import { Scrolls, underBar } from "./page";
 import { ROW_INSET } from "./row";
 import { walkBy } from "./table";
 
@@ -42,6 +42,38 @@ export function Rows<T>(props: {
     if (!cell) list?.scrollToIndex({ index, viewPosition: down ? 1 : 0, animated: false });
   };
 
+  const cell = (item: () => T, index: () => number) => {
+    let view: ViewRef | undefined;
+    let shown = -1;
+    const settle = () => {
+      if (!view) return;
+      if (cells.get(shown) === view) cells.delete(shown);
+      shown = index();
+      cells.set(shown, view);
+      if (shown === wanted) {
+        wanted = -1;
+        view.focus();
+      }
+    };
+    effect(() => {
+      index();
+      settle();
+    });
+    return (
+      <View
+        onFocusIn={() => (focused = index())}
+        onFocusOut={() => {
+          if (focused === index()) focused = -1;
+        }}
+      >
+        {props.children(item, index, (node) => {
+          view = node;
+          settle();
+        })}
+      </View>
+    );
+  };
+
   const comes = useArrival();
   effect(() => {
     if (props.each.length > 0 && comes()) go(0, 1);
@@ -68,52 +100,24 @@ export function Rows<T>(props: {
           </Scroll>
         }
       >
-        <List
-          {...FOUND}
-          {...scrolls()}
-          ref={(node) => (list = node)}
-          class="flex-1"
-          contentClass={`${ROW_INSET} pb-6`}
-          each={props.each}
-          keyExtractor={(item) => props.keyOf(item)}
-          estimatedItemSize={props.rowHeight ?? 40}
-          scrollValue={props.scrolled}
-          onScroll={({ offset }) => props.onScroll?.(offset.y)}
-          header={props.header}
-          footer={props.footer}
-        >
-          {(item, index) => {
-            let view: ViewRef | undefined;
-            let shown = -1;
-            const settle = () => {
-              if (!view) return;
-              if (cells.get(shown) === view) cells.delete(shown);
-              shown = index();
-              cells.set(shown, view);
-              if (shown === wanted) {
-                wanted = -1;
-                view.focus();
-              }
-            };
-            effect(() => {
-              index();
-              settle();
-            });
-            return (
-              <View
-                onFocusIn={() => (focused = index())}
-                onFocusOut={() => {
-                  if (focused === index()) focused = -1;
-                }}
-              >
-                {props.children(item, index, (node) => {
-                  view = node;
-                  settle();
-                })}
-              </View>
-            );
-          }}
-        </List>
+        <Scrolls scrolled={props.scrolled}>
+          {(by) => (
+            <List
+              {...FOUND}
+              {...by()}
+              ref={(node) => (list = node)}
+              contentClass={`${ROW_INSET} pb-6`}
+              each={props.each}
+              keyExtractor={(item) => props.keyOf(item)}
+              estimatedItemSize={props.rowHeight ?? 40}
+              onScroll={({ offset }) => props.onScroll?.(offset.y)}
+              header={props.header}
+              footer={props.footer}
+            >
+              {cell}
+            </List>
+          )}
+        </Scrolls>
       </If>
     </View>
   );

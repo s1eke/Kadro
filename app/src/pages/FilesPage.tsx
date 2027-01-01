@@ -1,5 +1,5 @@
 import { type Asking, Browser } from "kadro-native";
-import { type JSX, platform, resource, Scroll, View } from "nsh";
+import { type JSX, platform, resource, View } from "nsh";
 import { AppSettings } from "nsh/mobile";
 import { t } from "nsh/i18n";
 import { nav } from "../nav";
@@ -11,7 +11,7 @@ import { iconOf, nameOf } from "../store/places";
 import { foldersOn, keepEntry, placeOf, serverEntries } from "../store/sources";
 import { codeOf } from "../store/words";
 import { Button } from "../ui/button";
-import { Heading, INSET, Middle, Page, scrolls } from "../ui/page";
+import { Heading, INSET, Middle, Page, PageScroll } from "../ui/page";
 import { Plate, type PlateProps } from "../ui/plate";
 import { Failed, Waiting } from "../ui/state";
 import { Plates } from "../ui/strip";
@@ -57,7 +57,7 @@ export function FilesPage() {
     ]);
   return (
     <Page title={t("nav.files")} testID="files">
-      <Scroll {...scrolls()} class="flex-1" contentClass="gap-7 pb-8 pt-2">
+      <PageScroll contentClass="gap-7 pb-8 pt-2">
         <If when={here().length > 0}>
           <Group title={t("nav.device")}>
             <Plates table={table} each={here()} keyOf={(place) => place.key} plateOf={(place) => place} />
@@ -87,7 +87,7 @@ export function FilesPage() {
             <Button icon="link" text={t("open.address")} onPress={() => addressAsk.set({})} />
           </Actions>
         </Group>
-      </Scroll>
+      </PageScroll>
     </Page>
   );
 }

@@ -7,6 +7,7 @@ import {
   List,
   type ListRef,
   Scroll,
+  type ScrollProps,
   type ScrollRef,
   signal,
   untracked,
@@ -19,7 +20,7 @@ import { Card, type CardProps, LargeCard, largeHeight, pictureHeight } from "./c
 import { FOUND } from "./field";
 import { ContextMenu, type Entry } from "./menu";
 import { moves, ON_FRAMING, RISE, useComing, WITH_POINTER } from "./motion";
-import { inset, scrolls } from "./page";
+import { inset, Scrolls } from "./page";
 import { Plate, type PlateProps } from "./plate";
 import type { Film, Table } from "./table";
 import { Viewfinder } from "./viewfinder";
@@ -293,12 +294,11 @@ export function Grid<T>(
     show: (index) =>
       list?.scrollToIndex({ index: Math.floor(index / grid().columns), viewPosition: 0.5, animated: false }),
   });
-  return (
+  const Lines = (by: Omit<ScrollProps, "ref" | "children">) => (
     <List
       {...film.keys}
-      {...(props.inPage ? {} : { ...FOUND, ...scrolls() })}
+      {...by}
       ref={(node) => (list = node)}
-      class={props.inPage ? "" : "flex-1"}
       viewport={props.inPage ? "parent" : "own"}
       each={rows()}
       keyExtractor={(row) => props.keyOf(row.items[0]!)}
@@ -326,4 +326,6 @@ export function Grid<T>(
       )}
     </List>
   );
+  if (untracked(() => props.inPage)) return <Lines />;
+  return <Scrolls>{(by) => <Lines {...FOUND} {...by()} />}</Scrolls>;
 }

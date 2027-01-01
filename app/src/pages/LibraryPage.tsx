@@ -4,7 +4,6 @@ import {
   effect,
   inputModality,
   platform,
-  Scroll,
   type ScrollRef,
   signal,
   View,
@@ -23,7 +22,7 @@ import { homing } from "../ui/flight";
 import { Hero } from "../ui/hero";
 import { useLight } from "../ui/light";
 import { moves } from "../ui/motion";
-import { Heading, INSET, Middle, Page, scrolls } from "../ui/page";
+import { Heading, INSET, Middle, Page, PageScroll } from "../ui/page";
 import { Empty, Failed, Waiting } from "../ui/state";
 import { Grid, type Shot, Strip } from "../ui/strip";
 import { useTable } from "../ui/table";
@@ -153,12 +152,10 @@ export function LibraryPage() {
           </Middle>
         }
       >
-        <Scroll
-          {...scrolls()}
+        <PageScroll
           ref={(node) => (page = node)}
           onLayout={({ bounds }) => room.set(bounds.size.height)}
           scrollValue={scrolled}
-          class="flex-1"
           contentClass="grow pb-8 pt-2"
         >
           <If
@@ -201,7 +198,7 @@ export function LibraryPage() {
           <If when={arrivals.loading() && fresh().length === 0}>
             <Waiting />
           </If>
-        </Scroll>
+        </PageScroll>
       </If>
     </Page>
   );

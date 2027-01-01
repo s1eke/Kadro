@@ -29,6 +29,8 @@ interface Lamp {
 
 /** Those that are on, or still going out. All that is lit shows the same ones, so that no edge is seen between. */
 const lamps = signal<readonly Lamp[]>([]);
+/** Whether any light falls on the pages. */
+export const isLit = computed(() => lamps().length > 0);
 /** The one that is on, and the page that it is of. */
 let lit: { lamp: Lamp; page: object } | undefined;
 let turns = 0;

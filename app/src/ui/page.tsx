@@ -1,9 +1,22 @@
-import { type JSX, platform, safeAreaInsets, Text, View } from "nsh";
+import {
+  type AnimatedValue,
+  createAnimatedValue,
+  type JSX,
+  platform,
+  safeAreaInsets,
+  Scroll,
+  type ScrollProps,
+  signal,
+  Text,
+  untracked,
+  View,
+  type ViewRef,
+} from "nsh";
 import { NavPage, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import { layout, nav, shellArea, sideWidth, touch, useCovered, useDeep } from "../nav";
 import { Button } from "./button";
-import { Light } from "./light";
+import { isLit, Light } from "./light";
 import { FADE } from "./motion";
 
 /** What scrolls out of sight, under the title of a page or in a dialog, fades over so many points. */
@@ -120,15 +133,76 @@ export const BAR = { height: 62, above: 12 };
 /** How much of a page's lower edge that bar covers, and what the system keeps there for itself. */
 export const underBar = () => shellArea().bottom + (layout() === "narrow" ? BAR.height + BAR.above : 0);
 
-/**
- * For the one view of a page that scrolls. What goes out of sight fades under the title. At the other end it passes
- * beneath the bar, and the last of it, or what the keyboard is at, can be had clear of that.
- */
-export const scrolls = () => ({
-  fadingEdgeLength: { start: FADED },
+/** What the view that scrolls is given in `Scrolls`. */
+const scrolling = (scrollValue: AnimatedValue | undefined) => ({
+  class: "flex-1",
+  scrollValue,
+  fadingEdgeLength: platform.os === "linux" ? 0 : { start: FADED },
   contentInset: { bottom: underBar() },
   scrollbarInset: { bottom: underBar() },
 });
+
+/**
+ * Around the one view of a page that scrolls. What goes out of sight fades under the title. At the other end it passes
+ * beneath the bar, and the last of it, or what the keyboard is at, can be had clear of that.
+ */
+export function Scrolls(props: {
+  /** How far it is scrolled, for who wants to know. */
+  scrolled?: AnimatedValue;
+  /** `by` goes to the view that scrolls. */
+  children: (by: () => ReturnType<typeof scrolling>) => JSX.Element;
+}) {
+  const given = untracked(() => props.scrolled);
+  if (platform.os !== "linux") return props.children(() => scrolling(given));
+  const scrolled = given ?? createAnimatedValue(0);
+  const at = signal({ x: 0, y: 0 });
+  let view: ViewRef | undefined;
+  return (
+    <View
+      ref={(node) => (view = node)}
+      class="min-h-0 flex-1"
+      onLayout={() => void view?.measure().then((found) => found && at.set(found.pagePosition))}
+    >
+      {untracked(() => props.children(() => scrolling(scrolled)))}
+      <Edge scrolled={scrolled} left={at().x} top={at().y} />
+    </View>
+  );
+}
+
+/**
+ * The page once more, over the upper edge of what scrolls: from point to point it lets through more of that. For
+ * `fadingEdgeLength`, NSH 0.11.1 draws all of the list aside on Linux, in every frame: that took as long as the rest.
+ * What has a mask is drawn aside too, so there is one only where the page is not of one colour.
+ */
+function Edge(props: { scrolled: AnimatedValue; left: number; top: number }) {
+  return (
+    <View
+      class="pointer-events-none absolute inset-x-0 top-0 overflow-hidden"
+      style={{
+        height: FADED,
+        opacity: props.scrolled.interpolate({ inputRange: [0, FADED], outputRange: [0, 1] }),
+      }}
+    >
+      <If when={isLit()} else={<View class="absolute inset-0 bg-gradient-to-b from-background to-background/0" />}>
+        <View class="absolute inset-0" style={{ maskImage: "linear-gradient(black, transparent)" }}>
+          <Ground />
+          <Light left={props.left} top={props.top} />
+        </View>
+      </If>
+    </View>
+  );
+}
+
+/** A page that scrolls as a whole. */
+export const PageScroll = (props: ScrollProps) => (
+  <Scrolls scrolled={props.scrollValue}>
+    {(by) => (
+      <Scroll {...props} {...by()}>
+        {props.children}
+      </Scroll>
+    )}
+  </Scrolls>
+);
 
 /** For what stands in the middle of a page where nothing scrolls: clear of the bar. */
 export function Middle(props: { children: JSX.Element }) {

@@ -4,7 +4,7 @@ import { t } from "nsh/i18n";
 // Written by tools/notices.py.
 import NOTICES from "../../assets/NOTICES.txt?url";
 import { CARD } from "../ui/group";
-import { INSET, Middle, Page, scrolls } from "../ui/page";
+import { INSET, Middle, Page, Scrolls } from "../ui/page";
 import { Failed, Waiting } from "../ui/state";
 
 /** The parts that share a licence, by name and version, and its text. */
@@ -36,22 +36,25 @@ export function NoticesPage() {
           </Middle>
         }
       >
-        <List
-          {...scrolls()}
-          class="flex-1"
-          contentClass={`${INSET} pb-12 pt-2`}
-          each={notices() ?? []}
-          keyExtractor={(_, index) => String(index)}
-          estimatedItemSize={320}
-          empty={<Waiting />}
-        >
-          {(notice) => (
-            <View selectable class={`mb-4 w-full max-w-[640px] ${CARD}`}>
-              <Text class="px-4 py-3 text-label text-foreground">{notice().of}</Text>
-              <Text class="border-t border-line px-4 py-3 text-label text-muted-foreground">{notice().text}</Text>
-            </View>
+        <Scrolls>
+          {(by) => (
+            <List
+              {...by()}
+              contentClass={`${INSET} pb-12 pt-2`}
+              each={notices() ?? []}
+              keyExtractor={(_, index) => String(index)}
+              estimatedItemSize={320}
+              empty={<Waiting />}
+            >
+              {(notice) => (
+                <View selectable class={`mb-4 w-full max-w-[640px] ${CARD}`}>
+                  <Text class="px-4 py-3 text-label text-foreground">{notice().of}</Text>
+                  <Text class="border-t border-line px-4 py-3 text-label text-muted-foreground">{notice().text}</Text>
+                </View>
+              )}
+            </List>
           )}
-        </List>
+        </Scrolls>
       </If>
     </Page>
   );
