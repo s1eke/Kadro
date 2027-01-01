@@ -1,6 +1,6 @@
-# GitHub does not always have a Mac to spare. After a while it gives up, and the
-# job counts as cancelled. One of those is enough, and the day has no nightly
-# build. So this runs them again, and nothing that failed for another reason.
+# Now and then GitHub has no Mac to spare, or loses the machine a job runs on.
+# One such job is enough, and the day has no nightly build. So this runs them
+# again, and nothing that failed for another reason.
 name: Retry
 
 on:
@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write # To run them again.
-      checks: read # To see why they did not run.
+      checks: read # To see why they failed.
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
@@ -36,10 +36,10 @@ jobs:
           [ -n "$jobs" ] || { echo "No job failed."; exit; }
           for job in $jobs; do
             why=$(gh api "$repo/check-runs/$job/annotations" --jq '.[].message')
-            if [[ $why != *"not acquired by Runner"* ]]; then
-              printf 'Job %s had a machine, or was stopped:\n%s\n' "$job" "$why"
+            if [[ ! $why =~ "not acquired by Runner"|"runner lost communication" ]]; then
+              printf 'Job %s failed for another reason:\n%s\n' "$job" "$why"
               exit
             fi
           done
           gh api --method POST "$repo/actions/runs/$RUN/rerun-failed-jobs"
-          echo "There was no machine for $(wc -w <<< "$jobs") of the jobs. They run again." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "GitHub had no machine for $(wc -w <<< "$jobs") of the jobs, or lost it. They run again." | tee -a "$GITHUB_STEP_SUMMARY"
