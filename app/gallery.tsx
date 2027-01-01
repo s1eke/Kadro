@@ -84,7 +84,7 @@ function Gallery() {
           <Text class="flex-1 text-title font-bold tracking-tight">Components</Text>
           <Button
             kind="ghost"
-            icon={colorScheme() === "dark" ? "sun" : "moon"}
+            icon="sun"
             label="Light or dark"
             onPress={() => setColorScheme(colorScheme() === "dark" ? "light" : "dark")}
           />

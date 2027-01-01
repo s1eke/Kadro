@@ -41,7 +41,6 @@ import listVideoIcon from "../../assets/icons/list-video.svg";
 import maximizeIcon from "../../assets/icons/maximize.svg";
 import minimizeIcon from "../../assets/icons/minimize.svg";
 import minusIcon from "../../assets/icons/minus.svg";
-import moonIcon from "../../assets/icons/moon.svg";
 import pauseIcon from "../../assets/icons/pause.svg";
 import pencilIcon from "../../assets/icons/pencil.svg";
 import pinIcon from "../../assets/icons/pin.svg";
@@ -109,7 +108,6 @@ export const icons = {
   "maximize": maximizeIcon,
   "minimize": minimizeIcon,
   "minus": minusIcon,
-  "moon": moonIcon,
   "pause": pauseIcon,
   "pencil": pencilIcon,
   "pin": pinIcon,
