@@ -25,7 +25,7 @@ import { Button, RING, Trigger } from "../ui/button";
 import { Search } from "../ui/field";
 import { Icon } from "../ui/icon";
 import { type Entry as MenuEntry, Menu } from "../ui/menu";
-import { INSET, Page } from "../ui/page";
+import { INSET, Middle, Page } from "../ui/page";
 import { Seen } from "../ui/picture";
 import { Cell, Row, Thumb } from "../ui/row";
 import { Rows } from "../ui/rows";
@@ -65,15 +65,17 @@ function Pin(props: { place: Place; name: string }) {
 function NotYet(props: { error: unknown; place: Place; retry: () => void }) {
   const server = () => serverOf(props.place);
   return (
-    <If when={props.error} else={<Waiting />}>
-      <Failed error={server()?.user ? props.error : ofGuest(props.error)} onRetry={props.retry}>
-        <If when={ofServer(props.error) ? server() : null}>
-          {(server) => (
-            <Button icon="settings" text={t("server.edit")} onPress={() => serverAsk.set({ server: server() })} />
-          )}
-        </If>
-      </Failed>
-    </If>
+    <Middle>
+      <If when={props.error} else={<Waiting />}>
+        <Failed error={server()?.user ? props.error : ofGuest(props.error)} onRetry={props.retry}>
+          <If when={ofServer(props.error) ? server() : null}>
+            {(server) => (
+              <Button icon="settings" text={t("server.edit")} onPress={() => serverAsk.set({ server: server() })} />
+            )}
+          </If>
+        </Failed>
+      </If>
+    </Middle>
   );
 }
 

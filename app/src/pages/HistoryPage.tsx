@@ -9,7 +9,7 @@ import { whereOf } from "../store/places";
 import { Button } from "../ui/button";
 import { confirm } from "../ui/dialog";
 import { Search } from "../ui/field";
-import { INSET, Page } from "../ui/page";
+import { INSET, Middle, Page } from "../ui/page";
 import { Cell, Row, Thumb } from "../ui/row";
 import { Rows } from "../ui/rows";
 import { Empty, Failed, Waiting } from "../ui/state";
@@ -60,7 +60,14 @@ export function HistoryPage() {
       <View class={`${INSET} pb-2 pt-1`}>
         <Search value={search()} onChange={(text) => search.set(text)} placeholder={t("history.search")} class="max-w-96" />
       </View>
-      <If when={!found.error()} else={<Failed error={found.error()} onRetry={() => found.refetch()} />}>
+      <If
+        when={!found.error()}
+        else={
+          <Middle>
+            <Failed error={found.error()} onRetry={() => found.refetch()} />
+          </Middle>
+        }
+      >
         <Rows
           each={lines()}
           keyOf={(line) => ("day" in line ? line.day : keyOf(line.media.place))}

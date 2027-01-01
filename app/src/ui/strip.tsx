@@ -6,7 +6,7 @@ import { Card, type CardProps, LargeCard, largeHeight, pictureHeight } from "./c
 import { FOUND } from "./field";
 import { ContextMenu, type Entry } from "./menu";
 import { moves, ON_FRAMING, RISE, useComing, WITH_POINTER } from "./motion";
-import { inset } from "./page";
+import { inset, scrolls } from "./page";
 import type { Film, Table } from "./table";
 import { Viewfinder } from "./viewfinder";
 
@@ -229,7 +229,7 @@ export function Grid<T>(
   return (
     <List
       {...film.keys}
-      {...(props.inPage ? {} : FOUND)}
+      {...(props.inPage ? {} : { ...FOUND, ...scrolls() })}
       ref={(node) => (list = node)}
       class={props.inPage ? "" : "flex-1"}
       viewport={props.inPage ? "parent" : "own"}

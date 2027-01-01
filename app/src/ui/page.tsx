@@ -86,6 +86,31 @@ function Title(props: { large: boolean; children: string }) {
   );
 }
 
+/** The bar with the tabs floats over the pages: how high it is, and how far above the lower edge. */
+export const BAR = { height: 62, above: 12 };
+
+/** How much of a page's lower edge that bar covers, and what the system keeps there for itself. */
+export const underBar = () => safeArea().bottom + (layout() === "narrow" ? BAR.height + BAR.above : 0);
+
+/**
+ * For the one view of a page that scrolls. What goes out of sight fades under the title. At the other end it passes
+ * beneath the bar, and the last of it, or what the keyboard is at, can be had clear of that.
+ */
+export const scrolls = () => ({
+  fadingEdgeLength: { start: FADED },
+  contentInset: { bottom: underBar() },
+  scrollbarInset: { bottom: underBar() },
+});
+
+/** For what stands in the middle of a page where nothing scrolls: clear of the bar. */
+export function Middle(props: { children: JSX.Element }) {
+  return (
+    <View class="flex-1" style={{ paddingBottom: underBar() }}>
+      {props.children}
+    </View>
+  );
+}
+
 /** The distance from the content to the page's edge, as classes and as a number. */
 export const INSET = "px-(--page) max-sm:px-4";
 export const inset = () => (touch || layout() === "narrow" ? 16 : 28);

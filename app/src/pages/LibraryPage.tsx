@@ -8,7 +8,7 @@ import { arrivals, keyOf, unfinished } from "../store/library";
 import { addFolder, openFiles } from "../store/open";
 import { Button } from "../ui/button";
 import { moves } from "../ui/motion";
-import { Heading, Page } from "../ui/page";
+import { Heading, Middle, Page, scrolls } from "../ui/page";
 import { Empty, Failed, Waiting } from "../ui/state";
 import { Grid, type Shot, Strip } from "../ui/strip";
 import { useTable } from "../ui/table";
@@ -37,7 +37,7 @@ export function LibraryPage() {
         <If when={layout() === "narrow"}>
           <Button
             leads
-            kind="ghost"
+            kind={touch ? "secondary" : "ghost"}
             icon="history"
             label={t("nav.history")}
             onPress={() => nav.push({ name: "history" })}
@@ -45,9 +45,9 @@ export function LibraryPage() {
         </If>
       )}
     >
-      <If when={!(arrivals.loading() && nothing())} else={<Waiting />}>
-        <If when={!nothing()} else={<Nothing />}>
-          <Scroll ref={(node) => (page = node)} class="flex-1" contentClass="grow pt-2">
+      <If when={!(arrivals.loading() && nothing())} else={<Middle><Waiting /></Middle>}>
+        <If when={!nothing()} else={<Middle><Nothing /></Middle>}>
+          <Scroll {...scrolls()} ref={(node) => (page = node)} class="flex-1" contentClass="grow pt-2">
             <If when={begun().length > 0}>
               <View class="pb-8">
                 <Heading>{t("library.begun")}</Heading>

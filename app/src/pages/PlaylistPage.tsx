@@ -11,7 +11,7 @@ import { addFiles, listEntries, sumOf } from "../store/playlists";
 import { Button, Trigger } from "../ui/button";
 import { Icon } from "../ui/icon";
 import { type Entry, Menu } from "../ui/menu";
-import { INSET, Page } from "../ui/page";
+import { INSET, Middle, Page } from "../ui/page";
 import { Cell, Row, Thumb } from "../ui/row";
 import { Rows } from "../ui/rows";
 import { Empty, Failed, Waiting } from "../ui/state";
@@ -66,7 +66,14 @@ export function PlaylistPage(props: { id: number }) {
       <If when={list()}>
         {(list) => <Text class={`${INSET} pb-3 text-label text-muted-foreground`}>{sumOf(list())}</Text>}
       </If>
-      <If when={!items.error()} else={<Failed error={items.error()} onRetry={() => items.refetch()} />}>
+      <If
+        when={!items.error()}
+        else={
+          <Middle>
+            <Failed error={items.error()} onRetry={() => items.refetch()} />
+          </Middle>
+        }
+      >
         <Rows
           each={items() ?? []}
           keyOf={(item) => String(item.id)}

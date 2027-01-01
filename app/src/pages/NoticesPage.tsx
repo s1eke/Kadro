@@ -3,7 +3,7 @@ import { List, resource, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 // Written by tools/notices.py.
 import NOTICES from "../../assets/NOTICES.txt?url";
-import { INSET, Page } from "../ui/page";
+import { INSET, Middle, Page, scrolls } from "../ui/page";
 import { Failed, Waiting } from "../ui/state";
 
 /** The parts that share a licence, by name and version, and its text. */
@@ -27,8 +27,16 @@ export function NoticesPage() {
   const notices = resource(read);
   return (
     <Page title={t("settings.notices")} testID="notices">
-      <If when={!notices.error()} else={<Failed error={notices.error()} onRetry={() => notices.refetch()} />}>
+      <If
+        when={!notices.error()}
+        else={
+          <Middle>
+            <Failed error={notices.error()} onRetry={() => notices.refetch()} />
+          </Middle>
+        }
+      >
         <List
+          {...scrolls()}
           class="flex-1"
           contentClass={`${INSET} pb-12 pt-2`}
           each={notices() ?? []}

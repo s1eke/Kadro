@@ -6,6 +6,7 @@ import { Button } from "./button";
 import { Icon, type IconName } from "./icon";
 import { SURFACE } from "./menu";
 import { FADE, fromBelow, MS, SETTLE } from "./motion";
+import { BAR } from "./page";
 
 interface Notice {
   text: string;
@@ -77,7 +78,7 @@ function Stack() {
     const clear = playerShown() ? clearInPlayer() : null;
     const { width, height } = windowSize();
     const where = `${clear !== null} ${width} ${height}`;
-    if (!clear) return { where, up: layout() === "narrow" ? 72 : 24 };
+    if (!clear) return { where, up: 12 + (layout() === "narrow" ? BAR.above + BAR.height : 12) };
     const until = Math.max(...shown().map(({ id }) => notices.get(id)?.until ?? 0));
     return { where, up: clear(before?.where === where ? before.up : 0, Math.max(0, until - performance.now())) };
   });

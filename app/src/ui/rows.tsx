@@ -1,6 +1,7 @@
 import { effect, type JSX, List, type ListRef, View, type ViewRef } from "nsh";
 import { useArrival } from "../nav";
 import { FOUND } from "./field";
+import { scrolls } from "./page";
 import { ROW_INSET } from "./row";
 import { walkBy } from "./table";
 
@@ -52,6 +53,7 @@ export function Rows<T>(props: {
     >
       <List
         {...FOUND}
+        {...scrolls()}
         ref={(node) => (list = node)}
         class="flex-1"
         contentClass={`${ROW_INSET} pb-6`}

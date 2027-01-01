@@ -17,7 +17,7 @@ import { Choice, Line, Slider, Switch } from "../ui/control";
 import { Icon } from "../ui/icon";
 import { Keys } from "../ui/keys";
 import { Menu } from "../ui/menu";
-import { INSET, Page } from "../ui/page";
+import { INSET, Page, scrolls } from "../ui/page";
 import { Row } from "../ui/row";
 import { say } from "../ui/toast";
 import { CueText } from "../player/Cues";
@@ -27,7 +27,7 @@ const GB = 1_000_000_000;
 export function SettingsPage() {
   return (
     <Page title={t("nav.settings")} testID="settings">
-      <Scroll class="flex-1" contentClass={`${INSET} pb-12 pt-2`}>
+      <Scroll {...scrolls()} class="flex-1" contentClass={`${INSET} pb-12 pt-2`}>
         <View class="w-full max-w-[640px] gap-9">
           <Playing />
           <Subtitles />

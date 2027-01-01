@@ -11,7 +11,7 @@ import { iconOf, nameOf } from "../store/places";
 import { foldersOn, keepEntry, placeOf, serverEntries } from "../store/sources";
 import { codeOf } from "../store/words";
 import { Button } from "../ui/button";
-import { Heading, Page } from "../ui/page";
+import { Heading, Middle, Page, scrolls } from "../ui/page";
 import { Row, ROW_INSET } from "../ui/row";
 import { Failed, Waiting } from "../ui/state";
 import { DEVICE, Videos } from "./FolderPage";
@@ -22,7 +22,7 @@ const android = platform.os === "android";
 export function FilesPage() {
   return (
     <Page title={t("nav.files")} testID="files">
-      <Scroll class="flex-1" contentClass="gap-6 pb-8 pt-2">
+      <Scroll {...scrolls()} class="flex-1" contentClass="gap-6 pb-8 pt-2">
         <If when={android || folders().length > 0}>
           <View>
             <Heading>{t("nav.device")}</Heading>
@@ -118,13 +118,15 @@ export function DevicePage() {
       <If
         when={found()}
         else={
-          <If when={found.error()} else={<Waiting />}>
-            <Failed error={found.error()} onRetry={() => ask("needed")}>
-              <If when={codeOf(found.error()) === "denied"}>
-                <Button icon="settings" text={t("open.settings")} onPress={() => AppSettings.open()} />
-              </If>
-            </Failed>
-          </If>
+          <Middle>
+            <If when={found.error()} else={<Waiting />}>
+              <Failed error={found.error()} onRetry={() => ask("needed")}>
+                <If when={codeOf(found.error()) === "denied"}>
+                  <Button icon="settings" text={t("open.settings")} onPress={() => AppSettings.open()} />
+                </If>
+              </Failed>
+            </If>
+          </Middle>
         }
       >
         {(seen) => <Videos entries={seen().entries} order={DEVICE} />}

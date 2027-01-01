@@ -1,14 +1,14 @@
 import type { Playlist } from "kadro-native";
 import { Scroll, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { nav } from "../nav";
+import { nav, touch } from "../nav";
 import { newPlaylist } from "../store/actions";
 import { playlists, stillOf } from "../store/library";
 import { listEntries, sumOf } from "../store/playlists";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { ContextMenu } from "../ui/menu";
-import { INSET, Page } from "../ui/page";
+import { INSET, Middle, Page, scrolls } from "../ui/page";
 import { Empty } from "../ui/state";
 import { type Film, useTable } from "../ui/table";
 
@@ -23,18 +23,20 @@ export function PlaylistsPage() {
       title={t("nav.playlists")}
       testID="playlists"
       actions={() => (
-        <Button kind="ghost" icon="plus" label={t("playlist.newMenu")} onPress={() => void make()} />
+        <Button kind={touch ? "secondary" : "ghost"} icon="plus" label={t("playlist.newMenu")} onPress={() => void make()} />
       )}
     >
       <If
         when={playlists().length > 0}
         else={
-          <Empty icon="list-video" title={t("playlist.none")} note={t("playlist.noneNote")}>
-            <Button icon="plus" text={t("playlist.newMenu")} onPress={() => void make()} />
-          </Empty>
+          <Middle>
+            <Empty icon="list-video" title={t("playlist.none")} note={t("playlist.noneNote")}>
+              <Button icon="plus" text={t("playlist.newMenu")} onPress={() => void make()} />
+            </Empty>
+          </Middle>
         }
       >
-        <Scroll {...film.keys} class="flex-1" contentClass={`flex-row flex-wrap gap-5 ${INSET} pb-6 pt-2`}>
+        <Scroll {...scrolls()} {...film.keys} class="flex-1" contentClass={`flex-row flex-wrap gap-5 ${INSET} pb-6 pt-2`}>
           <Each of={playlists()} key={(list) => list.id}>
             {(list, index) => (
               <Roll
