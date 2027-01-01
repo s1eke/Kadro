@@ -72,7 +72,7 @@ describe("a film", () => {
     await playing(app);
     await app.keyboard.press("escape");
     await app.waitFor("Continue watching");
-    await app.press("Harbour (2019)");
+    await app.press("role:button[Resume, Harbour (2019)]");
     await app.waitUntil(() => app.texts().some((text) => /^Resumed at 0:05:\d\d$/.test(text)), { timeout: 20_000 });
     await playing(app);
     expect(clock(app).now).toBeGreaterThanOrEqual(300);
@@ -81,7 +81,7 @@ describe("a film", () => {
     await app.keyboard.press("escape");
     await app.waitFor("Continue watching");
     await app.waitUntil(() => !offers(), { timeout: 2000 });
-    await app.press("Harbour (2019)");
+    await app.press("role:button[Resume, Harbour (2019)]");
     await app.waitUntil(offers, { timeout: 20_000 });
     await app.press("role:button[Play from the start]");
     await app.waitUntil(() => clock(app).now < 10);
