@@ -1,4 +1,5 @@
-// Cards side by side: one row of them to pull, and a grid. Both keep to the same columns, so that cards stand above cards.
+// Cards side by side: one row of them to pull, and a grid, and plates. All keep to the same columns, so that cards stand
+// above cards.
 import {
   computed,
   effect,
@@ -19,6 +20,7 @@ import { FOUND } from "./field";
 import { ContextMenu, type Entry } from "./menu";
 import { moves, ON_FRAMING, RISE, useComing, WITH_POINTER } from "./motion";
 import { inset, scrolls } from "./page";
+import { Plate, type PlateProps } from "./plate";
 import type { Film, Table } from "./table";
 import { Viewfinder } from "./viewfinder";
 
@@ -217,6 +219,44 @@ export function Strip<T>(
           <Arrow by={-1} shown={before()} />
           <Arrow by={1} shown={after()} />
         </If>
+      </If>
+    </View>
+  );
+}
+
+/** Folders and the like in rows, each as wide as a card. */
+export function Plates<T>(props: {
+  table: Table;
+  each: readonly T[];
+  keyOf: (item: T) => string;
+  plateOf: (item: T) => PlateProps;
+  /** One below the other, each as wide as the page: there is more to read on them. */
+  single?: boolean;
+}) {
+  const width = signal(0);
+  const grid = computed(() => gridOf(width()));
+  const film = untracked(() => props.table)(() => props.each.length, {
+    across: () => (props.single ? 1 : grid().columns),
+  });
+  return (
+    <View
+      {...film.keys}
+      class="flex-row flex-wrap"
+      style={{ columnGap: grid().gap, rowGap: 12, paddingHorizontal: inset() }}
+      onLayout={({ bounds }) => width.set(bounds.size.width)}
+    >
+      <If when={width() > 0}>
+        <Each of={props.each} key={(item) => props.keyOf(item)}>
+          {(item, index) => {
+            let plate: ViewRef | undefined;
+            film.lay(() => plate, index);
+            return (
+              <View style={{ width: props.single ? "100%" : grid().width }}>
+                <Plate {...props.plateOf(item())} ref={(view) => (plate = view)} />
+              </View>
+            );
+          }}
+        </Each>
       </If>
     </View>
   );

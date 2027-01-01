@@ -1,5 +1,5 @@
 import { Browser, type Crumb, type Entry, type Place } from "kadro-native";
-import { computed, resource, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, resource, signal, Text, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { layout, nav } from "../nav";
 import { fromEntry, play } from "../player/queue";
@@ -30,7 +30,7 @@ import { Seen } from "../ui/picture";
 import { Cell, Row, Thumb } from "../ui/row";
 import { Rows } from "../ui/rows";
 import { Empty, Failed, Waiting } from "../ui/state";
-import { Grid } from "../ui/strip";
+import { Grid, Plates } from "../ui/strip";
 import { useTable } from "../ui/table";
 
 /** The folders and videos at a place, on this device or on a server. */
@@ -109,7 +109,7 @@ function Way(props: { of: Crumb[]; title: string }) {
       <Text
         role="header"
         accessibilityLevel={1}
-        class={`line-clamp-1 shrink text-title font-semibold ${before().length > 0 ? "pl-1.5" : ""}`}
+        class={`line-clamp-1 shrink text-title font-bold tracking-tight ${before().length > 0 ? "pl-1.5" : ""}`}
       >
         {props.title}
       </Text>
@@ -187,77 +187,70 @@ export function Videos(props: { name: string; entries: Entry[]; way?: Crumb[]; o
     );
 
   const table = useTable();
-  const Folders = () => {
-    const folders = computed(() => shown().filter((entry) => entry.folder));
-    const row = table(() => folders().length);
-    return (
-      <View {...row.keys} class={`flex-row flex-wrap gap-2 ${INSET} pb-5`}>
-        <Each of={folders()} key={(entry) => keyOf(entry.place)}>
-          {(entry, index) => {
-            let button: ViewRef | undefined;
-            row.lay(() => button, index);
-            return (
-              <Button
-                ref={(view) => (button = view)}
-                leads
-                icon="folder"
-                text={entry().name}
-                class="max-w-60"
-                onPress={() => enter(entry())}
-              />
-            );
-          }}
-        </Each>
-      </View>
-    );
-  };
+  const Folders = () => (
+    <View class="pb-5">
+      <Plates
+        table={table}
+        each={shown().filter((entry) => entry.folder)}
+        keyOf={(entry) => keyOf(entry.place)}
+        plateOf={(entry) => ({
+          icon: "folder",
+          title: entry.name,
+          entries: () => entries(entry),
+          onPress: () => enter(entry),
+        })}
+      />
+    </View>
+  );
 
   return (
     <>
-      <View class={`flex-row items-center gap-1.5 ${INSET} pb-2 pt-1`}>
-        <Search
-          value={search()}
-          onChange={(text) => search.set(text)}
-          placeholder={t("folder.search")}
-          class="min-w-0 max-w-80 flex-1"
-        />
-        <If when={layout() !== "narrow"}>
-          <View class="grow" />
-        </If>
-        <If when={grid() || layout() !== "wide"}>
-          <Menu
-            align="end"
-            trigger={<Trigger kind="ghost" icon="arrow-up-down" label={t("sort.label")} />}
-            entries={() => [
-              ...SORTS.map(({ by, key }) => ({
-                label: t(key),
-                checked: order.by() === by,
-                run: () => order.choose(by),
-              })),
-              "-",
-              {
-                label: order.down() ? t("sort.down") : t("sort.up"),
-                icon: order.down() ? "arrow-down" : "arrow-up",
-                run: order.turn,
-              },
-            ]}
+      <If when={props.entries.length > 0}>
+        <View class={`flex-row items-center gap-1.5 ${INSET} pb-2 pt-1`}>
+          <Search
+            value={search()}
+            onChange={(text) => search.set(text)}
+            placeholder={t("folder.search")}
+            class="min-w-0 max-w-80 flex-1"
           />
-        </If>
-        <Button
-          kind="ghost"
-          icon={settings.browseAs() === "grid" ? "list" : "layout-grid"}
-          label={settings.browseAs() === "grid" ? t("folder.asList") : t("folder.asGrid")}
-          onPress={() => change("browseAs", settings.browseAs() === "grid" ? "list" : "grid")}
-        />
-        <Button
-          leads
-          icon="play"
-          text={layout() === "narrow" ? undefined : t("action.playAll")}
-          label={t("action.playAll")}
-          disabled={videos().length === 0}
-          onPress={() => play(videos().map(fromEntry))}
-        />
-      </View>
+          <If when={layout() !== "narrow"}>
+            <View class="grow" />
+          </If>
+          <If when={grid() || layout() !== "wide"}>
+            <Menu
+              align="end"
+              trigger={<Trigger kind="ghost" icon="arrow-up-down" label={t("sort.label")} />}
+              entries={() => [
+                ...SORTS.map(({ by, key }) => ({
+                  label: t(key),
+                  checked: order.by() === by,
+                  run: () => order.choose(by),
+                })),
+                "-",
+                {
+                  label: order.down() ? t("sort.down") : t("sort.up"),
+                  icon: order.down() ? "arrow-down" : "arrow-up",
+                  run: order.turn,
+                },
+              ]}
+            />
+          </If>
+          <Button
+            kind="ghost"
+            icon={settings.browseAs() === "grid" ? "list" : "layout-grid"}
+            label={settings.browseAs() === "grid" ? t("folder.asList") : t("folder.asGrid")}
+            onPress={() => change("browseAs", settings.browseAs() === "grid" ? "list" : "grid")}
+          />
+          <Button
+            leads
+            icon="play"
+            text={layout() === "narrow" ? undefined : t("action.playAll")}
+            label={t("action.playAll")}
+            disabled={videos().length === 0}
+            onPress={() => play(videos().map(fromEntry))}
+          />
+        </View>
+      </If>
       <If
         when={grid()}
         else={
@@ -268,7 +261,7 @@ export function Videos(props: { name: string; entries: Entry[]; way?: Crumb[]; o
             <Rows
               each={shown()}
               keyOf={(entry) => keyOf(entry.place)}
-              rowHeight={layout() === "narrow" ? 56 : 36}
+              rowHeight={layout() === "wide" ? 40 : 60}
               empty={nothing()}
             >
               {(entry, _index, ref) => (
@@ -329,7 +322,7 @@ function Heads(props: { order: Order }) {
   );
   return (
     <View class="px-[calc(var(--page)-10px)]">
-      <View class="h-8 flex-row items-center gap-3 border-b border-line px-2.5">
+      <View class="h-8 flex-row items-center gap-3 px-2.5">
         <Head by="name" text={t("sort.name")} class="flex-1" />
         <Head text="" class={LANES.seen} />
         <Head text={t("column.length")} class={LANES.length} />
@@ -362,13 +355,14 @@ function EntryRow(props: {
       ref={props.ref}
       title={props.entry.folder ? props.entry.name : item().title}
       note={note()}
+      class={narrow() && props.pictures ? "min-h-15" : ""}
       icon={props.entry.folder ? "folder" : "film"}
       lead={
         narrow() && props.pictures ? (
           <If
             when={!props.entry.folder}
             else={
-              <View class="w-16 items-center">
+              <View class="aspect-video w-20 items-center justify-center rounded-thumb border border-line bg-card">
                 <Icon name="folder" class="tint-muted-foreground" />
               </View>
             }
@@ -378,6 +372,7 @@ function EntryRow(props: {
               title={item().title}
               seen={seen()}
               shared={keyOf(props.entry.place)}
+              class="w-20"
             />
           </If>
         ) : undefined

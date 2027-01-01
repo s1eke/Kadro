@@ -25,6 +25,7 @@ import { Light, useLight } from "./src/ui/light";
 import { Menu } from "./src/ui/menu";
 import { FADED, INSET } from "./src/ui/page";
 import { Panel } from "./src/ui/panel";
+import { Plate } from "./src/ui/plate";
 import { Cell, Row, Thumb } from "./src/ui/row";
 import { Empty, Failed, Waiting } from "./src/ui/state";
 import { Grid, Strip } from "./src/ui/strip";
@@ -109,6 +110,12 @@ function Gallery() {
                 <Card films={(unfinished() ?? []).slice(0, count())} title="Evenings" note={`${count()}`} width={218} />
               )}
             </Each>
+          </View>
+        </Block>
+        <Block title="Plate">
+          <View class="flex-row flex-wrap gap-4">
+            <View class="w-54"><Plate icon="folder" title="Documentaries" /></View>
+            <View class="w-54"><Plate icon="server" title="NAS" note="https://nas.example/films/" /></View>
           </View>
         </Block>
         <Block title="Grid" wide>
