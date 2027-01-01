@@ -1,0 +1,45 @@
+# GitHub does not always have a Mac to spare. After a while it gives up, and the
+# job counts as cancelled. One of those is enough, and the day has no nightly
+# build. So this runs them again, and nothing that failed for another reason.
+name: Retry
+
+on:
+  # It takes no code and no files from the run it follows.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI, Nightly]
+    branches: [main]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    name: Retry
+    # Of two runs of CI for `main` the later one stops the other. So an old one is
+    # not to come back.
+    if: >-
+      github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 6 &&
+      (github.event.workflow_run.name == 'Nightly' || github.event.workflow_run.head_sha == github.sha)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # To run them again.
+      checks: read # To see why they did not run.
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          repo=repos/$GITHUB_REPOSITORY
+          jobs=$(gh api "$repo/actions/runs/$RUN/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | .id')
+          [ -n "$jobs" ] || { echo "No job failed."; exit; }
+          for job in $jobs; do
+            why=$(gh api "$repo/check-runs/$job/annotations" --jq '.[].message')
+            if [[ $why != *"not acquired by Runner"* ]]; then
+              printf 'Job %s had a machine, or was stopped:\n%s\n' "$job" "$why"
+              exit
+            fi
+          done
+          gh api --method POST "$repo/actions/runs/$RUN/rerun-failed-jobs"
+          echo "There was no machine for $(wc -w <<< "$jobs") of the jobs. They run again." | tee -a "$GITHUB_STEP_SUMMARY"

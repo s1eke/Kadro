@@ -91,4 +91,6 @@ GitHub Actions 每次都会：
 
 每天凌晨从 `main` 构建所有平台的安装包，测试全部通过才发布到 [nightly](https://github.com/s1eke/Kadro/releases/tag/nightly)（[nightly.yml](.github/workflows/nightly.yml)）。想提前拿到某个分支的安装包，在 Actions 页手动运行 Package。
 
+GitHub 有时分不出 macOS 的机器，等一阵就把任务取消。`main` 上这样没跑成的，由 [retry.yml](.github/workflows/retry.yml) 自动再跑；PR 上的要自己点 Re-run failed jobs。
+
 Dependabot 每周提一次升级依赖的 PR。合并前在它的分支上运行 `app/tools/notices.py`，更新随应用附带的许可清单。
