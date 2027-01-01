@@ -1,10 +1,10 @@
 // What plays, and what comes after it.
-import { Browser, type Entry, type Media, type Place, type SoundTrack, type SubtitleFile } from "kadro-native";
-import { batch, computed, signal } from "nsh";
+import { Browser, type Entry, Library, type Media, type Place, type SoundTrack, type SubtitleFile } from "kadro-native";
+import { batch, computed, effect, signal, untracked } from "nsh";
 import { windowState } from "nsh/desktop";
 import { root } from "../nav";
 import { nameAt } from "../store/address";
-import { keyOf, placeAt, samePlace } from "../store/library";
+import { changes, keyOf, placeAt, samePlace } from "../store/library";
 import { goHome, hasPlace, HOME, isComing } from "../ui/flight";
 
 /** A video wherever it is listed. */
@@ -121,6 +121,25 @@ export async function playAmong(item: Item, how: How = {}) {
   batch(() => {
     queue.set(beside.map(fromEntry));
     at.set(index);
+  });
+}
+
+/** Keeps to what is known of the others: one that was left has a picture of another moment, and the old one is gone. */
+export const useNews = () =>
+  effect(() => {
+    changes().history;
+    untracked(() => void renew());
+  });
+
+async function renew() {
+  const seen = new Map((await Library.history("", 100).catch(() => [])).map((media) => [keyOf(media.place), media]));
+  queue.update((now) => {
+    const next = now.map((item, n) => {
+      const media = n !== at() && seen.get(keyOf(item.place));
+      const known = !media || (media.played === item.media?.played && media.still === item.media?.still);
+      return known ? item : { ...item, media, duration: media.duration ?? item.duration };
+    });
+    return next.some((item, n) => item !== now[n]) ? next : now;
   });
 }
 

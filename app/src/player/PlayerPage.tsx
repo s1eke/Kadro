@@ -27,7 +27,7 @@ import { KEYS } from "./keys";
 import { lines, remedy } from "./lacks";
 import { around, fitted } from "./picture";
 import { QueuePanel } from "./QueuePanel";
-import { leave, origin, playerShown, setsOut } from "./queue";
+import { leave, origin, playerShown, setsOut, useNews } from "./queue";
 import { createSession, playerIsOurs, type Session } from "./session";
 import { createSounds } from "./sounds";
 import { createStage } from "./stage";
@@ -64,6 +64,7 @@ export function PlayerPage() {
     stage.setFull(false);
   });
   useMediaKeys(session);
+  useNews();
 
   // Where it goes on, and the way back to the start: once it does, and as long as it is this film.
   let takeBack: (() => void) | undefined;

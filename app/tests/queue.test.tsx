@@ -47,4 +47,12 @@ describe("a row of the queue", () => {
     await app.waitFor("role:menuitem[Move down]");
     expect(app.shows("role:menuitem[Remove from the queue]")).toBe(false);
   });
+
+  test("tells what was seen of a film, as soon as that was left", async () => {
+    const app = await start();
+    expect(app.texts()).not.toContain("19 min left");
+    await app.press("label:The third was watched");
+    await app.waitFor("19 min left");
+    expect(now(app)).toEqual(["First Second Third Fourth", "Second, 2"]);
+  });
 });
