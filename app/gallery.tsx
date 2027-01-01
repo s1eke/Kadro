@@ -2,7 +2,7 @@
 // release has: `nsh run gallery.tsx --target linux`.
 import "./assets/fonts/MartianMono-CnMd.ttf";
 import "./assets/fonts/MartianMono-CnRg.ttf";
-import { colorScheme, type JSX, mount, Scroll, setColorScheme, signal, Text, View } from "nsh";
+import { colorScheme, createAnimatedValue, type JSX, mount, Scroll, setColorScheme, signal, Text, View } from "nsh";
 import { NavPage, NavStack, TitleBar } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { t } from "nsh/i18n";
@@ -19,6 +19,7 @@ import { Card, type CardProps } from "./src/ui/card";
 import { Seen, Still } from "./src/ui/picture";
 import { Hero } from "./src/ui/hero";
 import { Icon } from "./src/ui/icon";
+import { Light, useLight } from "./src/ui/light";
 import { Menu } from "./src/ui/menu";
 import { INSET } from "./src/ui/page";
 import { Panel } from "./src/ui/panel";
@@ -63,8 +64,11 @@ function Gallery() {
     keyOf: (card: CardProps) => card.title,
     shotOf: (card: CardProps) => card,
   });
+  const scrolled = createAnimatedValue(0);
+  useLight(() => film().still ?? null, scrolled);
   return (
     <NavPage headerVisible={false} class="flex-1 bg-background">
+      <Light />
       <TitleBar class="h-13">
         <View class={`h-full min-w-0 flex-1 flex-row items-center ${INSET}`}>
           <Text class="flex-1 text-title font-bold tracking-tight">Components</Text>
@@ -76,7 +80,7 @@ function Gallery() {
           />
         </View>
       </TitleBar>
-      <Scroll class="flex-1" contentClass="gap-8 pb-12 pt-2" fadingEdgeLength={{ start: 14 }}>
+      <Scroll class="flex-1" contentClass="gap-8 pb-12 pt-2" scrollValue={scrolled} fadingEdgeLength={{ start: 14 }}>
         <If when={layout() === "narrow"} else={<Large film={film()} row={row()} />}>
           <Strip large {...row()} />
         </If>
