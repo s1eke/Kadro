@@ -17,7 +17,7 @@ kadro-aac = { path = "../kadro-aac" }
 kadro-sound = { path = "../kadro-sound" }
 log = "0.4"
 percent-encoding = "2.3"
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
     "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Imaging",
@@ -29,7 +29,7 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_Shell_PropertiesSystem",
 ] }
 # What `windows`' macros write names it.
-windows-core = "0.62.2"
+windows-core = "0.101.0"
 
 [target.'cfg(windows)'.dev-dependencies]
 kadro-stream = { path = "../kadro-stream" }
