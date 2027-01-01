@@ -31,7 +31,9 @@ export function Still(props: {
   const there = signal<string | null>(null);
   const lost = signal<string | null>(null);
   const none = () => !props.src || lost() === props.src;
-  const empty = () => none() || there() !== props.src;
+  const empty = () => none() || !there();
+  /** The one that was in stays beneath the next until that is in too: alone it would be dark until then. */
+  const pictures = computed(() => (none() ? [] : [...new Set([there() ?? props.src!, props.src!])]));
   /** Until a picture has come in, what stood there for it stays. Where nothing did, nothing comes for that moment. */
   const standsIn = computed<boolean>((before) => none() || (before === true && there() !== props.src));
   const leads = untracked(() => props.leads);
@@ -44,7 +46,7 @@ export function Still(props: {
     props.onSettled?.();
   };
   if (leads && untracked(none)) queueMicrotask(settled);
-  const fade = () => (props.onSettled || !waited() ? 0 : MS.tint);
+  const fade = () => (there() ? MS.swap : props.onSettled || !waited() ? 0 : MS.tint);
   return (
     // No ground under a picture: it would show as a line along the round corners.
     <View sharedElement={props.shared} class={`overflow-hidden ${empty() ? "bg-frame" : ""} ${props.class ?? ""}`}>
@@ -52,7 +54,7 @@ export function Still(props: {
         <If when={standsIn()}>
           <StandIn title={props.title} loading={props.loading} plain={props.plain} />
         </If>
-        <If when={props.src}>
+        <Each of={pictures()} key={(src) => src}>
           {(src) => (
             <Image
               src={src()}
@@ -71,7 +73,7 @@ export function Still(props: {
               }}
             />
           )}
-        </If>
+        </Each>
       </View>
     </View>
   );
