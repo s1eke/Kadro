@@ -38,12 +38,23 @@ export const FADE = `transition-opacity duration-${MS.tint} ease-out ${still}`;
 /** Pills and cards give way a little. Round buttons are small, and do so more. */
 export const PRESS = `transition duration-${MS.press} ease-settle motion-safe:active:scale-97`;
 export const PRESS_ROUND = `transition duration-${MS.press} ease-settle motion-safe:active:scale-94`;
+/** The picture of a card, whose `group` is pressed. Without motion it gets darker. */
+export const GROUP_PRESS = `transition duration-${MS.press} ease-settle motion-safe:group-active:scale-97 motion-reduce:group-active:opacity-80`;
+/** A picture comes closer within its frame as the `group` around it is pointed at. */
+export const CLOSER = `transition-transform duration-${MS.scene} ease-settle motion-safe:group-hover:scale-104`;
 export const SWAP = `transition duration-${MS.swap} ease-settle ${still}`;
 export const COME = `transition duration-${MS.come} ease-settle ${still}`;
 /** Over the classes of what came, while it goes. */
 export const GO = `duration-${MS.go} ease-leave`;
 export const SCENE = `transition-opacity duration-${MS.scene} ease-in-out ${still}`;
 export const ON_FRAMING = `transition ease-spring-[${FRAMING.stiffness},${FRAMING.damping}] ${still}`;
+/** A viewfinder closes in on what the `group` around it is, and is gone sooner than it came. */
+export const FRAMED = [
+  `scale-106 opacity-0 transition duration-${MS.go} ease-leave ${still}`,
+  ...["group-hover:", "group-focus-visible:"].map(
+    (when) => `${when}scale-100 ${when}opacity-100 ${when}ease-spring-[${FRAMING.stiffness},${FRAMING.damping}]`,
+  ),
+].join(" ");
 export const ON_SEAT = `transition ease-spring-[${SEAT.stiffness},${SEAT.damping}] ${still}`;
 
 /** Whether to move at all: some ask their system for less. Motions and `animateLayout` ask by themselves. */
@@ -76,17 +87,18 @@ export interface Turn<T> {
 export function useTurns<T>(now: () => T, takes: number): () => readonly Turn<T>[] {
   const shown = signal<readonly Turn<T>[]>([{ it: untracked(now), turn: 0 }]);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const change = (it: T) => {
+    const last = shown().at(-1)!;
+    if (last.it === it) return;
+    const next = { it, turn: last.turn + 1 };
+    clearTimeout(timer);
+    if (!moves()) return shown.set([next]);
+    shown.set([...shown(), next]);
+    timer = setTimeout(() => shown.set([next]), takes);
+  };
   effect(() => {
     const it = now();
-    untracked(() => {
-      const last = shown().at(-1)!;
-      if (last.it === it) return;
-      const next = { it, turn: last.turn + 1 };
-      clearTimeout(timer);
-      if (!moves()) return shown.set([next]);
-      shown.set([...shown(), next]);
-      timer = setTimeout(() => shown.set([next]), takes);
-    });
+    queueMicrotask(() => change(it));
   });
   cleanup(() => clearTimeout(timer));
   return shown;

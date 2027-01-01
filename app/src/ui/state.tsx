@@ -4,16 +4,16 @@ import { t } from "nsh/i18n";
 import { explain } from "../store/words";
 import { Busy } from "./busy";
 import { Button } from "./button";
-import { Holes, Leader } from "./film";
+import { Icon, type IconName } from "./icon";
+import { Viewfinder } from "./viewfinder";
 
-/** A piece of blank film with a word about what could be on it. */
-export function Empty(props: { mark: string; title: string; note?: string; children?: JSX.Element }) {
+/** A viewfinder with no picture in it yet, and a word about what could be. */
+export function Empty(props: { icon: IconName; title: string; note?: string; children?: JSX.Element }) {
   return (
     <View class="flex-1 items-center justify-center gap-5 px-6 py-12">
-      <View class="gap-[5px] bg-film py-[5px]">
-        <Holes count={9} class="w-[189px]" />
-        <Leader mark={props.mark} class="mx-1.5 h-[99px] rounded-frame" />
-        <Holes count={9} class="w-[189px]" />
+      <View class="m-1.5 h-20 w-28 items-center justify-center">
+        <Viewfinder shown />
+        <Icon name={props.icon} class="size-7 tint-muted-foreground" />
       </View>
       <View class="max-w-96 items-center gap-1">
         <Text class="text-center text-heading font-semibold text-foreground">{props.title}</Text>
@@ -38,7 +38,7 @@ export function Failed(props: {
   children?: JSX.Element;
 }) {
   return (
-    <Empty mark="!" title={props.title ?? t("state.failed")} note={props.note ?? explain(props.error)}>
+    <Empty icon="triangle-alert" title={props.title ?? t("state.failed")} note={props.note ?? explain(props.error)}>
       <If when={props.onRetry}>
         <Button icon="refresh-cw" text={t("action.retry")} onPress={() => props.onRetry?.()} />
       </If>

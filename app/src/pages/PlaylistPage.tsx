@@ -6,7 +6,7 @@ import { fromMedia, play } from "../player/queue";
 import { attempt, entriesOf, noteOf } from "../store/actions";
 import { addressAsk } from "../store/asks";
 import { clock } from "../store/format";
-import { changes, keyOf, lengthOf, markOf, playlists, seenOf, stillOf } from "../store/library";
+import { changes, keyOf, lengthOf, playlists, seenOf, stillOf } from "../store/library";
 import { addFiles, listEntries, sumOf } from "../store/playlists";
 import { Button, Trigger } from "../ui/button";
 import { Icon } from "../ui/icon";
@@ -75,7 +75,7 @@ export function PlaylistPage(props: { id: number }) {
             items.loading() ? (
               <Waiting />
             ) : (
-              <Empty mark="1" title={t("playlist.empty")} note={t("playlist.emptyNote")}>
+              <Empty icon="list-video" title={t("playlist.empty")} note={t("playlist.emptyNote")}>
                 <If when={list()}>
                   {(list) => (
                     <>
@@ -167,7 +167,7 @@ function ItemRow(props: {
             <Text class="w-6 text-right font-mono text-code text-muted-foreground">{props.index + 1}</Text>
             <Thumb
               still={stillOf({ place: media().place, media: media() })}
-              mark={markOf(media().title)}
+              title={media().title}
               seen={seenOf(media())}
               shared={keyOf(media().place)}
             />

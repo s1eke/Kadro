@@ -6,12 +6,17 @@ import { colorScheme, type JSX, mount, Scroll, setColorScheme, signal, Text, Vie
 import { NavStack } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { nav } from "./src/nav";
+import { fromMedia } from "./src/player/queue";
+import { frameOf } from "./src/store/actions";
+import { start, unfinished } from "./src/store/library";
 import { Button, type ButtonKind, type ButtonSize, Trigger } from "./src/ui/button";
 import { Busy } from "./src/ui/busy";
 import { Choice, Line, Slider, Switch } from "./src/ui/control";
 import { confirm, Questions } from "./src/ui/dialog";
 import { Field, Search } from "./src/ui/field";
-import { type FrameProps, Leader } from "./src/ui/film";
+import type { FrameProps } from "./src/ui/film";
+import { Card, type CardProps } from "./src/ui/card";
+import { Seen, Still } from "./src/ui/picture";
 import { Icon } from "./src/ui/icon";
 import { Menu } from "./src/ui/menu";
 import { INSET, Page } from "./src/ui/page";
@@ -33,7 +38,17 @@ const FRAMES: (FrameProps & { key: string })[] = [
   { key: "d", still: null, mark: "T", title: "The Third Man (1949) 1080p BluRay x265 10bit FLAC 1.0", note: "看完了", time: "1:44:09", length: "1:44:09", finished: true },
 ];
 
+/** What a card can be. Before these come those of the library on this device, with their pictures. */
+const CARDS: CardProps[] = [
+  { still: null, title: "第 1 集", note: "剩余 23 分钟", length: "1:05:33", seen: 0.64 },
+  { still: null, title: "花样年华", note: "1 小时 38 分钟", length: "1:38:20", remote: true },
+  { still: undefined, loading: true, title: "Babylon Berlin S01E12", note: "47 分钟", length: "47:10" },
+  { still: null, title: "The Third Man (1949), restored from the negative", note: "看完了", length: "1:44:09", seen: 1, finished: true },
+  { still: null, title: "名侦探柯南 第 1104 集", remote: true },
+];
+
 useTouchSizes();
+void start();
 
 function Gallery() {
   const on = signal(true);
@@ -55,6 +70,17 @@ function Gallery() {
       )}
     >
       <Scroll class="flex-1" contentClass="gap-8 pb-12">
+        <Block title="Card">
+          <View class="flex-row flex-wrap gap-4">
+            <Each of={[...(unfinished() ?? []).slice(0, 3).map((media) => frameOf(fromMedia(media))), ...CARDS]}>
+              {(card) => <Card {...card()} width={218} />}
+            </Each>
+          </View>
+          <View class="flex-row flex-wrap items-end gap-4">
+            <Each of={CARDS}>{(card) => <Still src={null} title={card().title} loading={card().loading} class="h-9 w-16 rounded-thumb" />}</Each>
+            <Each of={[0.02, 0.4, 1]}>{(part) => <Seen onPage part={part()} class="w-24" />}</Each>
+          </View>
+        </Block>
         <Block title="Film" aside={<Buttons />} wide>
           <Strip each={FRAMES} keyOf={(frame) => frame.key} shotOf={(frame) => frame} />
         </Block>
@@ -156,21 +182,20 @@ function Gallery() {
             <Row
               title="带画面的"
               note="剩余 23 分钟 · NAS"
-              lead={<Thumb still={null} mark="7" seen={0.4} />}
+              lead={<Thumb still={null} title="第 7 集" seen={0.4} />}
               onPress={() => {}}
             />
           </View>
         </Block>
-        <Block title="Icon, Busy, Leader">
+        <Block title="Icon, Busy">
           <View class="flex-row items-center gap-4">
             <Icon name="cloud" /> <Icon name="film" class="tint-mark" /> <Icon name="cloud" class="tint-cloud" />
             <Busy />
-            <Leader mark="3" sweeping class="h-[72px] w-32 rounded-frame" />
           </View>
         </Block>
         <Block title="Empty, Failed, Waiting">
           <View class="flex-row flex-wrap">
-            <Empty mark="0" title="这里没有视频" note="只列出视频和文件夹。" />
+            <Empty icon="folder-open" title="这里没有视频" note="只列出视频和文件夹。" />
             <Failed error={{ code: "unreachable" }} onRetry={() => {}} />
             <Waiting />
           </View>

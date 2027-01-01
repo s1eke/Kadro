@@ -80,7 +80,7 @@ export function LibraryPage() {
 
 function Nothing() {
   return (
-    <Empty mark="K" title={t("library.empty")} note={touch ? t("library.emptyTouch") : t("library.emptyNote")}>
+    <Empty icon="clapperboard" title={t("library.empty")} note={touch ? t("library.emptyTouch") : t("library.emptyNote")}>
       <If when={platform.os === "android"}>
         <Button
           kind="primary"

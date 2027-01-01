@@ -11,7 +11,6 @@ import {
   isTop,
   keyOf,
   lengthOf,
-  markOf,
   samePlace,
   seenOf,
   serverOf,
@@ -24,10 +23,10 @@ import { isKept, keepEntry } from "../store/sources";
 import { ofGuest, ofServer } from "../store/words";
 import { Button, RING, Trigger } from "../ui/button";
 import { Search } from "../ui/field";
-import { Seen } from "../ui/film";
 import { Icon } from "../ui/icon";
 import { type Entry as MenuEntry, Menu } from "../ui/menu";
 import { INSET, Page } from "../ui/page";
+import { Seen } from "../ui/picture";
 import { Cell, Row, Thumb } from "../ui/row";
 import { Rows } from "../ui/rows";
 import { Empty, Failed, Waiting } from "../ui/state";
@@ -180,9 +179,9 @@ export function Videos(props: { entries: Entry[]; way?: Crumb[]; order?: Order }
 
   const nothing = () =>
     search() ? (
-      <Empty mark="?" title={t("folder.notFound", { search: search() })} />
+      <Empty icon="search" title={t("folder.notFound", { search: search() })} />
     ) : (
-      <Empty mark="0" title={t("folder.empty")} note={t("folder.emptyNote")} />
+      <Empty icon="folder-open" title={t("folder.empty")} note={t("folder.emptyNote")} />
     );
 
   const table = useTable();
@@ -373,7 +372,7 @@ function EntryRow(props: {
           >
             <Thumb
               still={stillOf(props.entry)}
-              mark={markOf(item().title)}
+              title={item().title}
               seen={seen()}
               shared={keyOf(props.entry.place)}
             />
@@ -389,7 +388,7 @@ function EntryRow(props: {
             <Icon name="check" class="size-3.5 tint-mark" />
           </If>
           <If when={props.entry.media?.finished ? null : seen()}>
-            {(part) => <Seen part={part()} class="w-16 overflow-hidden rounded-full bg-input" />}
+            {(part) => <Seen onPage part={part()} class="w-16" />}
           </If>
         </View>
         <Cell end width={LANES.length}>

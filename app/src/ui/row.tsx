@@ -2,9 +2,9 @@ import { type JSX, Text, View, type ViewRef } from "nsh";
 import { keyboardOn } from "../nav";
 import { labelOf } from "../store/format";
 import { RING } from "./button";
-import { Seen, Still } from "./film";
 import { Icon, type IconName } from "./icon";
 import { ContextMenu, type Entry } from "./menu";
+import { Seen, Shade, Still } from "./picture";
 
 /** How far a row's wash reaches past the page's content line. */
 export const ROW_INSET = "px-[calc(var(--page)-10px)] max-sm:px-1.5";
@@ -66,19 +66,30 @@ export function Row(props: {
   );
 }
 
-/** A small picture for a row, with how much was seen. */
+/** A small picture for a row, with how much was seen. `class` is how wide it is. */
 export function Thumb(props: {
   still: string | null | undefined;
-  mark: string;
+  title: string;
   seen?: number | null;
   shared?: string;
   class?: string;
 }) {
   return (
-    <View class={`w-16 shrink-0 overflow-hidden rounded-frame ${props.class ?? ""}`}>
-      <Still src={props.still} mark={props.mark} shared={props.shared} class="aspect-video" />
+    <View class={`shrink-0 ${props.class ?? "w-16"}`}>
+      <Still
+        src={props.still}
+        title={props.title}
+        loading={props.still === undefined}
+        shared={props.shared}
+        class="aspect-video rounded-thumb"
+      />
       <If when={props.seen}>
-        {(part) => <Seen part={part()} class="absolute inset-x-0 bottom-0" />}
+        {(part) => (
+          <View class="pointer-events-none absolute inset-0 overflow-hidden rounded-thumb">
+            <Shade of="smallBar" />
+            <Seen part={part()} class="absolute inset-x-1.5 bottom-1 h-[3px]" />
+          </View>
+        )}
       </If>
     </View>
   );

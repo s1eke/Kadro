@@ -24,7 +24,7 @@ import { root, roomy, touch } from "../nav";
 import { clock, pace, roughly, speed } from "../store/format";
 import { serverAsk } from "../store/asks";
 import { readAddress, serverAt } from "../store/address";
-import { keyOf, markOf, serverOf, started, stillOf } from "../store/library";
+import { keyOf, serverOf, started, stillOf } from "../store/library";
 import { type Dropped, filesOf, playDropped } from "../store/open";
 import { whereOf } from "../store/places";
 import { countOf } from "../store/playlists";
@@ -32,9 +32,9 @@ import { settings } from "../store/settings";
 import { ofGuest, ofServer } from "../store/words";
 import { Busy } from "../ui/busy";
 import { Button } from "../ui/button";
-import { Leader, Still } from "../ui/film";
 import { Icon } from "../ui/icon";
 import { ContextMenu } from "../ui/menu";
+import { Still } from "../ui/picture";
 import { Failed } from "../ui/state";
 import { clearInPlayer, say, TALL } from "../ui/toast";
 import { beforeClosing } from "../ui/window";
@@ -279,7 +279,7 @@ function Picture(props: { session: Session }) {
       <View class={`absolute inset-0 transition-opacity duration-200 ${seen() ? "opacity-0" : "opacity-100"}`}>
         <Still
           src={still()}
-          mark={markOf(session.item()?.title ?? "")}
+          title={session.item()?.title ?? ""}
           loading={!session.rolling() && !session.failure()}
           class="flex-1"
         />
@@ -407,12 +407,17 @@ function Centre(props: PlayerParts & { onCard: OnCard }) {
   );
 }
 
-/** Three, two, one: the leader before the next film. */
+/** Three, two, one: the next film. */
 function Countdown(props: PlayerParts & { left: number; onCard: OnCard }) {
   const { session } = props;
   return (
     <View class="absolute inset-0">
-      <Leader mark={String(props.left)} sweeping class="absolute inset-0" />
+      <Still src={following() && stillOf(following()!)} title={following()?.title ?? ""} class="absolute inset-0" />
+      <View class="absolute inset-0 items-center justify-center bg-black/70">
+        <View class="size-24 items-center justify-center rounded-full border-2 border-white/40">
+          <Text class="text-display font-bold text-white">{props.left}</Text>
+        </View>
+      </View>
       <Card onCard={props.onCard}>
         <View class="max-w-full items-center gap-3 rounded-panel bg-film-frame px-5 py-3">
           <Text class="line-clamp-1 text-body text-foreground">

@@ -1,12 +1,12 @@
-// What plays, and what comes after it: a strip of film that hangs down the
-// side of the picture.
+// What plays, and what comes after it.
 import { effect, List, type ListRef, reduceMotion, Text, untracked, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { entriesOf, noteOf } from "../store/actions";
-import { keyOf, markOf, seenOf, stillOf } from "../store/library";
+import { keyOf, seenOf, stillOf } from "../store/library";
 import { RING } from "../ui/button";
-import { Corners, Holes, Seen, Still } from "../ui/film";
 import { ContextMenu } from "../ui/menu";
+import { TINT } from "../ui/motion";
+import { Thumb } from "../ui/row";
 import { at, type Item, jump, queue, takeOut } from "./queue";
 
 const ROW = 72;
@@ -33,7 +33,6 @@ export function QueueStrip() {
 
 function Piece(props: { item: Item; index: number }) {
   const on = () => props.index === at();
-  const still = () => stillOf(props.item);
   let piece: ViewRef | undefined;
   return (
     <ContextMenu
@@ -49,25 +48,16 @@ function Piece(props: { item: Item; index: number }) {
         role="button"
         accessibilityLabel={props.item.title}
         accessibilityState={{ selected: on() }}
-        class={`group flex-row items-center gap-3 px-3 ${RING}`}
+        class={`group mx-2 flex-row items-center gap-3 rounded-control px-2 hover:bg-hover active:bg-press selected:bg-accent ${TINT} ${RING}`}
         style={{ height: ROW }}
         onPress={() => jump(props.index)}
       >
-        <View class="h-full flex-row items-center gap-[5px] bg-film px-[5px]">
-          <Holes vertical count={4} class="h-full" />
-          <View class="h-[63px] w-28">
-            <Still src={still()} mark={markOf(props.item.title)} loading={still() === undefined} class="flex-1" />
-            <If when={seenOf(props.item.media)}>
-              {(part) => (
-                <View class="absolute inset-x-0 bottom-0 overflow-hidden rounded-b-frame">
-                  <Seen part={part()} />
-                </View>
-              )}
-            </If>
-            <Corners shown={on()} />
-          </View>
-          <Holes vertical count={4} class="h-full" />
-        </View>
+        <Thumb
+          still={stillOf(props.item)}
+          title={props.item.title}
+          seen={seenOf(props.item.media)}
+          class="w-24"
+        />
         <View class="min-w-0 flex-1 gap-0.5">
           <Text class={`line-clamp-2 text-body text-foreground ${on() ? "font-semibold" : ""}`}>{props.item.title}</Text>
           <If when={noteOf(props.item)}>

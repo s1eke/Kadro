@@ -1,13 +1,12 @@
 import type { Playlist } from "kadro-native";
-import { Scroll, Text, View, type ViewRef } from "nsh";
+import { Scroll, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
-import { keyboardOn, nav } from "../nav";
+import { nav } from "../nav";
 import { newPlaylist } from "../store/actions";
-import { labelOf } from "../store/format";
-import { markOf, playlists, stillOf } from "../store/library";
+import { playlists, stillOf } from "../store/library";
 import { listEntries, sumOf } from "../store/playlists";
 import { Button } from "../ui/button";
-import { Corners, Holes, Still } from "../ui/film";
+import { Card } from "../ui/card";
 import { ContextMenu } from "../ui/menu";
 import { INSET, Page } from "../ui/page";
 import { Empty } from "../ui/state";
@@ -30,7 +29,7 @@ export function PlaylistsPage() {
       <If
         when={playlists().length > 0}
         else={
-          <Empty mark="1" title={t("playlist.none")} note={t("playlist.noneNote")}>
+          <Empty icon="list-video" title={t("playlist.none")} note={t("playlist.noneNote")}>
             <Button icon="plus" text={t("playlist.newMenu")} onPress={() => void make()} />
           </Empty>
         }
@@ -52,52 +51,22 @@ export function PlaylistsPage() {
   );
 }
 
-/** A playlist: a short strip with its first pictures. */
+/** A playlist: the picture of the first video in it. */
 function Roll(props: { list: Playlist; index: number; film: Film; onPress: () => void }) {
-  const places = [0, 1, 2];
-  const stillAt = (at: number) => {
-    const media = props.list.first[at];
-    return media && stillOf({ place: media.place, media });
-  };
+  const first = () => props.list.first[0];
+  const still = () => first() && stillOf({ place: first()!.place, media: first()! });
   let card: ViewRef | undefined;
   props.film.lay(() => card, () => props.index);
   return (
     <ContextMenu entries={() => listEntries(props.list)} of={() => card}>
-      <View
+      <Card
         ref={(view) => (card = view)}
-        role="button"
-        class="group w-[273px]"
-        accessibilityLabel={labelOf(props.list.name, sumOf(props.list))}
-        onFocus={() => keyboardOn(card)}
-        onPress={() => {
-          keyboardOn(card);
-          props.onPress();
-        }}
-      >
-        <View class="gap-1 bg-film py-1">
-          <Holes count={13} />
-          <View class="h-[50px] flex-row gap-1.5 px-1.5">
-            <Each of={places}>
-              {(at) => (
-                <If when={props.list.first[at()]} else={<View class="flex-1 rounded-frame bg-film-frame" />}>
-                  {(media) => (
-                    <Still
-                      src={stillAt(at())}
-                      mark={markOf(media().title)}
-                      loading={stillAt(at()) === undefined}
-                      class="flex-1"
-                    />
-                  )}
-                </If>
-              )}
-            </Each>
-          </View>
-          <Holes count={13} />
-          <Corners />
-        </View>
-        <Text class="line-clamp-1 pt-2 text-body font-medium text-foreground">{props.list.name}</Text>
-        <Text class="line-clamp-1 text-label text-muted-foreground">{sumOf(props.list)}</Text>
-      </View>
+        still={still()}
+        loading={!!first() && still() === undefined}
+        title={props.list.name}
+        note={sumOf(props.list)}
+        onPress={props.onPress}
+      />
     </ContextMenu>
   );
 }

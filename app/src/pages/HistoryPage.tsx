@@ -4,7 +4,7 @@ import { t } from "nsh/i18n";
 import { fromMedia, playAmong } from "../player/queue";
 import { attempt, entriesOf, noteOf } from "../store/actions";
 import { day } from "../store/format";
-import { changes, keyOf, markOf, seenOf, stillOf } from "../store/library";
+import { changes, keyOf, seenOf, stillOf } from "../store/library";
 import { whereOf } from "../store/places";
 import { Button } from "../ui/button";
 import { confirm } from "../ui/dialog";
@@ -70,9 +70,9 @@ export function HistoryPage() {
             found.loading() ? (
               <Waiting />
             ) : search() ? (
-              <Empty mark="?" title={t("history.notFound", { search: search() })} />
+              <Empty icon="search" title={t("history.notFound", { search: search() })} />
             ) : (
-              <Empty mark="0" title={t("history.empty")} note={t("history.emptyNote")} />
+              <Empty icon="history" title={t("history.empty")} note={t("history.emptyNote")} />
             )
           }
         >
@@ -88,7 +88,7 @@ export function HistoryPage() {
                     lead={
                       <Thumb
                         still={stillOf({ place: media().place, media: media() })}
-                        mark={markOf(media().title)}
+                        title={media().title}
                         seen={seenOf(media())}
                         shared={keyOf(media().place)}
                       />

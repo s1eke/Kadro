@@ -1,0 +1,131 @@
+// Pictures out of videos, and what stands for one that there is none of (DESIGN.md, 没有画面的影片).
+import { Canvas, cleanup, createAnimatedValue, Image, signal, untracked, View } from "nsh";
+import { markOf, retake } from "../store/library";
+import { oklch } from "./colour";
+import { CLOSER, moves, MS } from "./motion";
+
+/** A picture out of a video. `class` says how large it is and how round its corners are. */
+export function Still(props: {
+  /** The path of the picture. */
+  src: string | null | undefined;
+  /** What the video is called, for what stands there without a picture. */
+  title: string;
+  /** The picture is being fetched. */
+  loading?: boolean;
+  /** The picture it grows into, or came from. */
+  shared?: string;
+  /** It comes a little closer when the `group` around it is pointed at. */
+  lively?: boolean;
+  class?: string;
+}) {
+  /** The picture that is there. Until one has come in, what stands for it stays below. */
+  const there = signal(untracked(() => props.src));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(timer));
+  return (
+    <View sharedElement={props.shared} class={`overflow-hidden bg-frame ${props.class ?? ""}`}>
+      <View class={`absolute inset-0 ${props.lively ? CLOSER : ""}`}>
+        <If when={!props.src || there() !== props.src}>
+          <StandIn title={props.title} loading={props.loading} />
+        </If>
+        <If when={props.src}>
+          {(src) => (
+            <Image
+              src={src()}
+              class="absolute inset-0 object-cover"
+              fadeDuration={MS.tint}
+              onLoad={() => {
+                const path = src();
+                timer = setTimeout(() => there.set(path), MS.tint);
+              }}
+              onError={() => retake(src())}
+            />
+          )}
+        </If>
+      </View>
+    </View>
+  );
+}
+
+/** The hue of a title: always the same, and one for a whole series, as nothing counts from its first number on. */
+function hueOf(title: string): number {
+  let hash = 7;
+  for (const letter of /^\D+/.exec(title)?.[0].trim() || title) hash = (hash * 31 + letter.codePointAt(0)!) % 360007;
+  return hash % 360;
+}
+
+/** A dark ground in the quiet colour of its title, with the number of the episode on it, or the first character. */
+function StandIn(props: { title: string; loading?: boolean }) {
+  const hue = () => hueOf(props.title);
+  return (
+    <View
+      class="absolute inset-0"
+      style={{
+        backgroundImage: `linear-gradient(215deg, ${oklch(0.38, 0.05, hue())}, ${oklch(0.2, 0.03, hue() + 30)} 85%)`,
+      }}
+    >
+      <Canvas
+        class="absolute inset-0"
+        draw={(cx, { height }) => {
+          const mark = markOf(props.title);
+          cx.fillStyle = oklch(0.85, 0.045, hue(), 0.5);
+          cx.font = `700 ${Math.round(height * (mark.length > 2 ? 0.34 : 0.44))}px system-ui`;
+          cx.textBaseline = "alphabetic";
+          // Above the bar that tells how much was seen.
+          cx.fillText(mark, height * 0.11, height * 0.78);
+        }}
+      />
+      <If when={props.loading && moves()}>
+        <Sweep />
+      </If>
+    </View>
+  );
+}
+
+/** Light passes over what is on its way. */
+function Sweep() {
+  const way = createAnimatedValue(0);
+  way.keyframes([0, 1], { duration: MS.sweep, easing: "easeInOut", iterations: "infinite" });
+  return (
+    <Canvas
+      class="absolute inset-0"
+      draw={(cx, { width, height }) => {
+        const lean = height * 0.35;
+        const wide = Math.max(width * 0.7, height);
+        cx.translate(way.interpolate({ inputRange: [0, 1], outputRange: [-wide, width + lean] }), 0);
+        cx.transform(1, 0, -lean / height, 1, 0, 0);
+        const light = cx.createLinearGradient(0, 0, wide, 0);
+        for (const [at, alpha] of [[0, 0], [0.5, 0.13], [1, 0]] as const) light.addColorStop(at, `rgba(255,255,255,${alpha})`);
+        cx.fillStyle = light;
+        cx.fillRect(0, 0, wide, height);
+      }}
+    />
+  );
+}
+
+/** How dark it is from the lower edge of a picture upwards: enough for white words on white, or only for a bar. No edge is to be seen. */
+const SHADES = {
+  words: { height: 60, stops: "rgba(0,0,0,0.64), rgba(0,0,0,0.56) 24px, rgba(0,0,0,0.32) 36px, rgba(0,0,0,0.1) 48px, rgba(0,0,0,0) 60px" },
+  bar: { height: 40, stops: "rgba(0,0,0,0.5), rgba(0,0,0,0.36) 14px, rgba(0,0,0,0.12) 28px, rgba(0,0,0,0) 40px" },
+  smallBar: { height: 18, stops: "rgba(0,0,0,0.5), rgba(0,0,0,0.32) 8px, rgba(0,0,0,0)" },
+};
+
+/** Beneath what stands on a picture at its lower edge. */
+export function Shade(props: { of: keyof typeof SHADES }) {
+  const shade = () => SHADES[props.of];
+  return (
+    <View
+      class="pointer-events-none absolute inset-x-0 bottom-0"
+      style={{ height: shade().height, backgroundImage: `linear-gradient(0deg, ${shade().stops})` }}
+    />
+  );
+}
+
+/** How much of a video was seen: on a picture, or on a page. */
+export function Seen(props: { part: number; onPage?: boolean; class?: string }) {
+  return (
+    <View class={`h-1 flex-row overflow-hidden rounded-full ${props.onPage ? "bg-track" : "bg-white/35"} ${props.class ?? ""}`}>
+      <View class="min-w-1 rounded-full bg-seen" style={{ width: `${Math.min(100, Math.max(0, props.part * 100))}%` }} />
+    </View>
+  );
+}
