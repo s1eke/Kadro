@@ -323,10 +323,11 @@ function Volume(props: { commands: Commands; slider: boolean }) {
 
 /** Phones: what a thumb finds without looking. */
 export function ThumbControls(props: PlayerParts) {
-  const { stage, commands } = props;
+  const { session, stage, commands } = props;
   return (
     <View
-      class={`pointer-events-box-none absolute inset-0 flex-row items-center justify-center gap-9 ${onFilm(stage.shown())}`}
+      // They leave the picture to a finger that looks for a place in the film.
+      class={`pointer-events-box-none absolute inset-0 flex-row items-center justify-center gap-9 ${onFilm(stage.shown() && session.scrub() === null)}`}
     >
       <Button kind="shade" size="lg" icon="rewind" label={t("command.back")} onPress={commands.run.back} />
       <Play commands={commands} />

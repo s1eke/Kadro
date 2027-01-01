@@ -94,7 +94,7 @@ export const rise = () =>
     enter: { keyframes: { translateY: [10, 0], scale: [0.96, 1] }, duration: MS.come, easing: SETTLE },
   }).transform;
 
-/** What covers the page with a shade comes with it. To be made in what is made when it comes. */
+/** What needs no way is softly there: a shade over the page, a small picture on a film. To be made in what is made when it comes. */
 export const appear = () =>
   createMotion({ enter: { keyframes: { opacity: [0, 1] }, duration: MS.press, easing: SETTLE } }).style;
 

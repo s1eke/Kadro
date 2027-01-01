@@ -88,3 +88,20 @@ describe("the button that plays stands in the middle of the window", () => {
     });
   }
 });
+
+describe("the seek bar", () => {
+  test("tells the moment that is pointed at, above the line", async () => {
+    const app = await start("linux");
+    for (const width of [1180, 400]) {
+      await app.setViewport(width, 760);
+      expect(app.shows("id:preview")).toBe(false);
+      await app.hover("id:seek");
+      // The middle of 24 minutes.
+      expect(app.texts("id:preview")).toEqual(["12:00"]);
+      const { y, height } = app.layout("id:preview")!;
+      expect(y + height).toBeLessThanOrEqual(app.layout("id:seek")!.y);
+      await app.hover("id:picture");
+      expect(app.shows("id:preview")).toBe(false);
+    }
+  });
+});
