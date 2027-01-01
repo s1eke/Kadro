@@ -211,6 +211,15 @@ mod tests {
             taken
         }
 
+        /// Waits until a picture is being taken.
+        fn sees_one_under_way(&self) {
+            let begun = Instant::now();
+            while self.glimpses.under_way.lock().unwrap().is_none() {
+                assert!(begun.elapsed() < Duration::from_secs(10), "none is");
+                sleep(Duration::from_millis(1));
+            }
+        }
+
         fn gets(
             &self,
             taken: JoinHandle<Result<Option<()>, &'static str>>,
@@ -222,7 +231,8 @@ mod tests {
     #[test]
     fn passes_over_what_lies_between() {
         let user = User::new();
-        let first = user.points(Duration::from_millis(200));
+        let first = user.points(LEFT_BEHIND / 2);
+        user.sees_one_under_way();
         let between = [user.points(SHORT), user.points(SHORT)];
         let last = user.points(SHORT);
         assert_eq!(user.gets(first), Ok(Some(())));
@@ -236,6 +246,7 @@ mod tests {
         let user = User::new();
         let begun = Instant::now();
         let first = user.points(FOREVER);
+        user.sees_one_under_way();
         let between = user.points(FOREVER);
         let last = user.points(SHORT);
         assert_eq!(user.gets(first), Err("stopped"));
@@ -290,6 +301,7 @@ mod tests {
     fn closes_without_a_wait() {
         let user = User::new();
         let first = user.points(FOREVER);
+        user.sees_one_under_way();
         let second = user.points(FOREVER);
         let begun = Instant::now();
         user.glimpses.close();

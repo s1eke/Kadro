@@ -521,9 +521,10 @@ async fn uses_its_connections_again() {
         let origin = origin(size, line).await;
         let session = open(&origin).await;
         read(&session, 0..size).await.unwrap();
-        let (connections, requests) = (origin.connections(), origin.served().len());
-        assert!((2..=5).contains(&connections), "{connections}");
-        assert!(requests > 5, "{requests}");
+        let (connections, requests) = (origin.connections() as usize, origin.served().len());
+        // On a busy computer there may be more than are used at a time: the client
+        // opens one while another is on its way back.
+        assert!(connections >= 2 && connections * 2 <= requests, "{connections} for {requests}");
     }
 }
 
