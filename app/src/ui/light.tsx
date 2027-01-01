@@ -122,22 +122,23 @@ export function Light(props: { left?: number; top?: number }) {
       >
         <Each of={lamps()} key={(lamp) => lamp.turn}>
           {(lamp) => (
-            <View class="absolute inset-0" style={{ opacity: lamp().brightness }}>
-              <Each of={PLACES}>
-                {(place, index) => (
-                  <View
-                    class="absolute"
-                    style={{
-                      left: percent(place().x - place().rx),
-                      top: percent(place().y - place().ry),
-                      width: percent(2 * place().rx),
-                      height: percent(2 * place().ry),
-                      backgroundImage: glow(lamp().colours[index()]!),
-                    }}
-                  />
-                )}
-              </Each>
-            </View>
+            <Each of={PLACES}>
+              {(place, index) => (
+                <View
+                  class="absolute"
+                  style={{
+                    left: percent(place().x - place().rx),
+                    top: percent(place().y - place().ry),
+                    width: percent(2 * place().rx),
+                    height: percent(2 * place().ry),
+                    backgroundImage: glow(lamp().colours[index()]!),
+                    // Each by itself: with one around the three, NSH 0.11.1 draws a whole window aside on Linux, in every
+                    // frame of a page that is scrolled.
+                    opacity: lamp().brightness,
+                  }}
+                />
+              )}
+            </Each>
           )}
         </Each>
       </View>
