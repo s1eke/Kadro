@@ -102,14 +102,18 @@ export function PlayerPage() {
     return { above: shown ? TOP + kept().top + 8 : 0, below: shown || card() > 0 ? edge() : kept().bottom };
   };
   /**
-   * How far the round buttons go up on a phone on its side: above a card, or above two lines of subtitles if there are
-   * any at all. They do not wait for the lines, or they would move with each.
+   * How far up two lines of subtitles reach then, if there are any at all. What makes way for them does not wait for the
+   * lines, or it would move with each.
    */
+  const spoken = () => (subtitles.track() ? twoLines(picture(), room(), edge()) : 0);
+  /** How far up the lower edge is taken, by whatever is there. */
+  const taken = () => Math.max(bottom() + kept().bottom, card() > 0 ? above() + card() : 0, spoken());
+  /** How far the round buttons go up on a phone on its side: above a card, or above the lines. */
   const up = () => {
-    const taken = card() > 0 ? above() + card() : subtitles.track() ? twoLines(picture(), room(), edge()) : 0;
-    if (!low() || taken === 0) return 0;
+    const below = card() > 0 ? above() + card() : spoken();
+    if (!low() || below === 0) return 0;
     const middle = windowSize().height / 2;
-    return Math.max(0, Math.min(taken + 8 + PLAY / 2 - middle, middle - PLAY / 2 - TOP - kept().top));
+    return Math.max(0, Math.min(below + 8 + PLAY / 2 - middle, middle - PLAY / 2 - TOP - kept().top));
   };
   /** Messages stand over the controls, there or not, and over the subtitles as they are with them. */
   const clear = (from: number, ms: number) => {
@@ -181,7 +185,7 @@ export function PlayerPage() {
           covered={covered()}
         />
         <If when={stage.facts()}>
-          <FilmFacts {...parts} onHeight={facts.set} />
+          <FilmFacts {...parts} under={taken()} onHeight={facts.set} />
         </If>
         <Waits {...parts} up={up()} onCard={card.set} />
         <Unseen {...parts} onCard={card.set} />

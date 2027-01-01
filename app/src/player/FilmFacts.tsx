@@ -11,7 +11,7 @@ import { onFilm } from "../ui/motion";
 import { FADED } from "../ui/page";
 import { say } from "../ui/toast";
 import type { PlayerParts } from "./Controls";
-import { bottom, kept, low, PLAY, TOP } from "./edges";
+import { kept, low, PLAY, TOP } from "./edges";
 import { keyFor } from "./keys";
 import { FASTEST } from "./session";
 import { channelsName } from "./tracks";
@@ -34,6 +34,8 @@ const SIDE = 16;
 const [WIDE, NARROW] = [360, 256];
 /** What makes way for the card is so far from it, and it from the button that plays. */
 const AWAY = 12;
+/** No lower than this, whatever there is beneath it: the title and a row. */
+const LEAST = 88;
 
 const start = () => SIDE + kept().left;
 /** On a phone on its side it leaves the button that plays free. */
@@ -45,8 +47,11 @@ function wide() {
 /** Where there is room beside the card, from the left side of the window. */
 export const besideFacts = () => start() + wide() + AWAY;
 
-/** `onHeight` takes how high it is, and nought when it goes: short words make way for it. */
-export function FilmFacts(props: PlayerParts & { onHeight: (height: number) => void }) {
+/**
+ * `under` is how much of the window is taken at its lower edge. `onHeight` takes how high the card is, and nought when it
+ * goes: short words make way for it.
+ */
+export function FilmFacts(props: PlayerParts & { under: number; onHeight: (height: number) => void }) {
   const { session, stage, onHeight } = props;
   cleanup(() => queueMicrotask(() => onHeight(0)));
   const told = signal<Facts | null>(null);
@@ -137,8 +142,8 @@ export function FilmFacts(props: PlayerParts & { onHeight: (height: number) => v
   };
 
   const top = () => TOP + kept().top + 16;
-  /** It ends above the controls: in a low window it scrolls. */
-  const room = () => windowSize().height - top() - bottom() - kept().bottom - 8;
+  /** It ends above the controls and the subtitles: in a low window it scrolls. */
+  const room = () => Math.max(LEAST, windowSize().height - top() - props.under - 8);
   /** How high all of them are, and how much of that there is room for. */
   const all = signal(0);
   const seen = signal(0);

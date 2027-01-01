@@ -126,11 +126,12 @@ describe("over a film", () => {
     await app.setViewport(915, 412);
     await app.waitUntil(() => boxOf(app, "role:status").bottom < boxOf(app, "id:play").top);
     expect(boxOf(app, "role:status").top).toBeGreaterThanOrEqual(boxOf(app, "role:header[Lighthouse E01]").bottom);
-    // Nor does it lie on the facts, and they end before that button and above the seek bar.
+    // Nor does it lie on the facts, and they end before that button, above the seek bar and above two lines.
     const facts = app.layout("id:facts")!;
     expect(app.layout("role:status")!.x).toBeGreaterThanOrEqual(facts.x + facts.width);
     expect(app.layout("id:play")!.x).toBeGreaterThanOrEqual(facts.x + facts.width);
     expect(app.layout("id:seek")!.y).toBeGreaterThanOrEqual(facts.y + facts.height);
+    expect(facts.y + facts.height).toBeLessThanOrEqual(412 - 88 - 2 * boxOf(app, LINE).high);
   });
 
   test("on a small phone on its side the button that plays leaves room for two lines", async () => {
