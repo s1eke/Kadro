@@ -2,6 +2,7 @@
 // them in again. On Android a film in one of them loses its surface so, and often shows nothing from then on.
 import { type App, expect, open, test } from "nsh/test";
 import { around, fitted } from "../src/player/picture";
+import { MS } from "../src/ui/motion";
 
 /** Milliseconds: how long the picture flies. */
 const FLIGHT = 300;
@@ -15,9 +16,12 @@ async function pressed() {
   await app.type("label:Name", "Evenings");
   await app.submit("label:Name");
   await app.waitFor("id:playlist");
+  // A form is in front of the page until it has faded.
+  await app.clock!.runFor(MS.go);
   await app.press("Add address…");
   await app.type("label:Address", "http://127.0.0.1:18393/Long.mp4");
   await app.submit("label:Address");
+  await app.clock!.runFor(MS.go);
   await app.waitFor("label:Address", { state: "gone" });
   await app.clock!.runFor(1000);
   await app.press("Long");

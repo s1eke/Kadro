@@ -101,6 +101,8 @@ describe("over a film", () => {
     await app.type("label:Address", "http://127.0.0.1:18391/Lighthouse/Lighthouse%20E01.mkv");
     await app.submit("label:Address");
     await app.waitFor("id:player");
+    // A form has the keyboard until it has faded.
+    await app.waitFor("label:Address", { state: "gone" });
     // Paused, it keeps its controls.
     await app.keyboard.press("space");
     for (let n = 0; n < 4; n++) await app.keyboard.press(",");

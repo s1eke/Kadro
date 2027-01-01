@@ -331,6 +331,8 @@ describe("on a phone", () => {
     await app.type("label:Address", "https://example.com/Harbour.mp4");
     await app.submit("label:Address");
     await app.waitFor("id:player");
+    // A form is in front of everything until it has faded.
+    await app.waitFor("label:Address", { state: "gone" });
   }
 
   test("the ways through the app are at the bottom, and back leads to the library", async () => {

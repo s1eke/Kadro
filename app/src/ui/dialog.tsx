@@ -1,9 +1,23 @@
-import { computed, type JSX, keyboardFrame, linkedSignal, safeArea, Scroll, signal, Text, View, windowSize } from "nsh";
+import {
+  cleanup,
+  computed,
+  effect,
+  type JSX,
+  keyboardFrame,
+  linkedSignal,
+  platform,
+  safeArea,
+  Scroll,
+  signal,
+  Text,
+  View,
+  windowSize,
+} from "nsh";
 import { Dialog as Base } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Button, type ButtonKind } from "./button";
 import { SURFACE } from "./menu";
-import { moves, rise } from "./motion";
+import { FADE_AWAY, moves, MS, rise } from "./motion";
 
 /** Where a dialog may stand: below the status bar, and above the keyboard while there is one. */
 const room = computed(() => {
@@ -27,6 +41,21 @@ const room = computed(() => {
   };
 });
 
+/** NSH empties a dialog before its window fades on Android, and it would be gone at once. There it fades by itself. */
+const fades = platform.os === "android";
+
+/** What is asked. Where a dialog `fades`, that stays until it is out of sight, or it would go without its words. */
+export function useAsked<T>(ask: () => T | null): () => T | null {
+  if (!fades) return ask;
+  const last = signal<T | null>(null);
+  effect(() => {
+    const now = ask();
+    const timer = setTimeout(() => last.set(now), now || !moves() ? 0 : MS.go);
+    cleanup(() => clearTimeout(timer));
+  });
+  return computed<T | null>(() => ask() ?? last());
+}
+
 /** A question or a form over the page. */
 export function Dialog(props: {
   open: boolean;
@@ -45,7 +74,10 @@ export function Dialog(props: {
   children?: JSX.Element;
 }) {
   const low = () => room().low;
-  const heights = linkedSignal(() => (props.open, { first: 0, now: 0 }));
+  const asked = useAsked(() => props.open || null);
+  const shown = () => !!asked();
+  const leaving = () => (shown() && !props.open ? "pointer-events-none opacity-0" : "");
+  const heights = linkedSignal(() => (shown(), { first: 0, now: 0 }));
   const buttons = () => (
     <>
       <Button size={low() ? "sm" : undefined} text={t("action.cancel")} onPress={() => props.onClose()} />
@@ -94,20 +126,26 @@ export function Dialog(props: {
   );
   return (
     <Base
-      open={props.open}
+      open={shown()}
       animation={moves() ? "fade" : "none"}
       role={props.alert ? "alertdialog" : "dialog"}
       accessibilityLabel={props.title}
       accessibilityDescription={props.message}
-      backdropClass="bg-scrim"
+      backdropClass={`bg-scrim ${FADE_AWAY} ${leaving()}`}
       class="m-auto w-[440px] max-w-[92%] shrink"
       style={room().style(heights().first, heights().now)}
       android={{ statusBarTranslucent: true }}
+      closeOnEscape={!fades}
+      closeOnBackdropPress={!fades}
+      onCancel={() => fades && props.onClose()}
       onOpenChange={(event) => {
         if (!event.open) props.onClose();
       }}
     >
-      <Body />
+      {/* Not the dialog itself: the gesture back has moved it, and NSH is taking it to its place again. */}
+      <View class={`min-h-0 shrink ${FADE_AWAY} ${leaving()}`}>
+        <Body />
+      </View>
     </Base>
   );
 }

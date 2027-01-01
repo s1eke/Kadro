@@ -42,6 +42,8 @@ export const PRESS_ROUND = `transition duration-${MS.press} ease-settle motion-s
 export const GROUP_PRESS = `transition duration-${MS.press} ease-settle motion-safe:group-active:scale-97 motion-reduce:group-active:opacity-80`;
 /** A picture comes closer within its frame as the `group` around it is pointed at. */
 export const CLOSER = `transition-transform duration-${MS.scene} ease-settle motion-safe:group-hover:scale-104`;
+/** For what is taken away once it is out of sight. */
+export const FADE_AWAY = `transition-opacity duration-${MS.go} ease-leave ${still}`;
 export const SWAP = `transition duration-${MS.swap} ease-settle ${still}`;
 export const COME = `transition duration-${MS.come} ease-settle ${still}`;
 /** What pops up starts a little smaller, and is out of the way before it is small again. */

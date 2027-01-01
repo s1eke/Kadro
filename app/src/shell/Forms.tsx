@@ -9,7 +9,7 @@ import { isFolder, openAddress } from "../store/open";
 import { addAddress } from "../store/playlists";
 import { codeOf, explain, ofGuest } from "../store/words";
 import { Choice, Line, Switch } from "../ui/control";
-import { Dialog } from "../ui/dialog";
+import { Dialog, useAsked } from "../ui/dialog";
 import { Field } from "../ui/field";
 import { say } from "../ui/toast";
 
@@ -24,7 +24,8 @@ export function Forms() {
 }
 
 function NameForm() {
-  const name = linkedSignal(() => nameAsk()?.value ?? "");
+  const asked = useAsked(nameAsk);
+  const name = linkedSignal(() => asked()?.value ?? "");
   const answer = (value: string | null) => {
     const ask = untracked(nameAsk);
     if (!ask) return;
@@ -38,8 +39,8 @@ function NameForm() {
   return (
     <Dialog
       open={!!nameAsk()}
-      title={nameAsk()?.title ?? ""}
-      action={nameAsk()?.action ?? ""}
+      title={asked()?.title ?? ""}
+      action={asked()?.action ?? ""}
       disabled={!name().trim()}
       onClose={() => answer(null)}
       onAction={done}
@@ -50,8 +51,9 @@ function NameForm() {
 }
 
 function AddressForm() {
-  const address = linkedSignal(() => (addressAsk(), ""));
-  const list = () => addressAsk()?.list;
+  const asked = useAsked(addressAsk);
+  const address = linkedSignal(() => (asked(), ""));
+  const list = () => asked()?.list;
   effect(() => {
     if (!addressAsk()) return;
     // Who opens this has most likely just copied one.
@@ -113,18 +115,19 @@ function speechOf(address: string): Speech | null {
 const BLANK: SourceForm = { name: "", address: "", user: "", password: "", anyCertificate: false };
 
 function ServerForm() {
+  const asked = useAsked(serverAsk);
   // A password that is kept is not shown; left alone, it stays.
   const form = linkedSignal<SourceForm>(() => {
-    const { server, address } = serverAsk() ?? {};
+    const { server, address } = asked() ?? {};
     if (!server) return apart({ ...BLANK, address: plainAddress(address ?? "") });
     const { name, user, anyCertificate } = server;
     return { name, address: plainAddress(server.address), user, anyCertificate, password: user ? null : "" };
   });
   /** What it speaks when its address does not say so. */
-  const chosen = linkedSignal<Speech>(() => (serverAsk(), "smb"));
+  const chosen = linkedSignal<Speech>(() => (asked(), "smb"));
   const speech = () => speechOf(form().address) ?? chosen();
-  const busy = linkedSignal(() => (serverAsk(), false));
-  const failed = linkedSignal<unknown>(() => (serverAsk(), null));
+  const busy = linkedSignal(() => (asked(), false));
+  const failed = linkedSignal<unknown>(() => (asked(), null));
   const set = (part: Partial<SourceForm>) => {
     failed.set(null);
     form.update((now) => ({ ...now, ...part }));
@@ -138,7 +141,7 @@ function ServerForm() {
       set({ address: plainAddress(tidyAddress(form().address)).replace(/^[^/]*:\/\//, "") });
     }
   };
-  const old = () => serverAsk()?.server;
+  const old = () => asked()?.server;
   const done = async () => {
     if (!form().address.trim() || busy()) return;
     const told = apart({ ...form(), address: whole(form().address, speech()) });
@@ -161,7 +164,6 @@ function ServerForm() {
     } catch (error) {
       if (!codeOf(error)) console.warn("the server was not saved", error);
       failed.set(error);
-    } finally {
       busy.set(false);
     }
   };
@@ -197,7 +199,7 @@ function ServerForm() {
         label={t("field.address")}
         placeholder={SPEECHES.find(({ value }) => value === speech())!.example}
         address
-        autoFocus={!old() && !serverAsk()?.address}
+        autoFocus={!old() && !asked()?.address}
         value={form().address}
         hint={speech() === "dav" ? undefined : t("server.whole")}
         error={wrong()}
@@ -225,7 +227,7 @@ function ServerForm() {
               <Field
                 label={t("field.user")}
                 address
-                autoFocus={!!serverAsk()?.address || old()?.user === ""}
+                autoFocus={!!asked()?.address || old()?.user === ""}
                 value={form().user}
                 onChange={(user) => set({ user })}
                 onSubmit={() => void done()}
