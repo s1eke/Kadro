@@ -1,6 +1,6 @@
 import { type JSX, Text, View, type ViewRef } from "nsh";
 import { Button as Base, Tooltip } from "nsh/base";
-import { keyboardOn } from "../nav";
+import { keyboardOn, touch } from "../nav";
 import { type IconName, TurningIcon } from "./icon";
 import { Keys } from "./keys";
 import { FADE, PRESS, PRESS_ROUND } from "./motion";
@@ -61,6 +61,9 @@ const SIZES: Record<ButtonSize, { round: string; pill: string; icon: string }> =
   xl: { round: "size-(--control-xl)", pill: "h-(--control-xl) px-8 text-heading font-semibold", icon: "size-(--icon-xl)" },
 };
 
+/** How far beside it a finger still meets it: a small one is 36 high there, and a finger wants 44. */
+const reach = (props: ButtonLook) => (touch && props.size === "sm" ? 4 : undefined);
+
 function look(props: ButtonLook): string {
   const size = SIZES[props.size ?? "md"];
   const kind = props.kind ?? "secondary";
@@ -111,6 +114,7 @@ export function Button(props: ButtonProps) {
       }}
       testID={props.testID}
       class={look(props)}
+      hitSlop={reach(props)}
       disabled={props.disabled}
       focusable={props.aside ? false : undefined}
       accessibilityElementsHidden={props.aside}
@@ -135,6 +139,7 @@ export function Trigger(props: ButtonLook) {
       testID={props.testID}
       role="button"
       class={look(props)}
+      hitSlop={reach(props)}
       accessibilityLabel={props.label ?? props.text}
       tooltip={hint(props)}
     >
