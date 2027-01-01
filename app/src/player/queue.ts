@@ -127,6 +127,15 @@ export async function playAmong(item: Item, how: How = {}) {
   });
 }
 
+/** The film that plays, as the history has it by now. */
+const lately = signal<Media | null>(null);
+
+/** The same of the one that plays, for its picture: a phone takes another whenever the app is left, and the old one is gone. */
+export function asKept(item: Item): Item {
+  const media = lately();
+  return media && samePlace(media.place, item.place) ? { ...item, media } : item;
+}
+
 /** Keeps to what is known of the others: one that was left has a picture of another moment, and the old one is gone. */
 export const useNews = () =>
   effect(() => {
@@ -144,6 +153,8 @@ async function renew() {
     });
     return next.some((item, n) => item !== now[n]) ? next : now;
   });
+  const playing = current();
+  lately.set((playing && seen.get(keyOf(playing.place))) ?? null);
 }
 
 /** Goes to another video of the queue. */

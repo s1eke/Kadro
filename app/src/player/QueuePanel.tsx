@@ -13,7 +13,7 @@ import { FADED } from "../ui/page";
 import { Thumb } from "../ui/row";
 import type { PlayerParts } from "./Controls";
 import { bottom, kept, TOP } from "./edges";
-import { at, type Item, jump, move, queue, takeOut, turn } from "./queue";
+import { asKept, at, type Item, jump, move, queue, takeOut, turn } from "./queue";
 import type { Session } from "./session";
 
 /** A row, with what keeps it apart from the next. */
@@ -118,7 +118,7 @@ function Piece(props: { session: Session; shown: boolean; item: Item; index: num
         >
           <View>
             <Thumb
-              still={stillOf(props.item)}
+              still={stillOf(on() ? asKept(props.item) : props.item)}
               title={props.item.title}
               seen={on() ? null : seenOf(props.item.media)}
               class="w-24"
