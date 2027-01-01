@@ -1,5 +1,5 @@
 import { Library, type Media } from "kadro-native";
-import { computed, locale, platform, resource, signal, Text, View } from "nsh";
+import { computed, effect, locale, platform, resource, signal, Text, View, type ViewRef } from "nsh";
 import { t } from "nsh/i18n";
 import { fromMedia, playAmong } from "../player/queue";
 import { attempt, entriesOf, noteOf } from "../store/actions";
@@ -9,10 +9,12 @@ import { whereOf } from "../store/places";
 import { Button } from "../ui/button";
 import { confirm } from "../ui/dialog";
 import { Search } from "../ui/field";
+import { rearrange } from "../ui/motion";
 import { INSET, Middle, Page } from "../ui/page";
 import { Cell, Row, Thumb } from "../ui/row";
 import { Rows } from "../ui/rows";
 import { Empty, Failed, Waiting } from "../ui/state";
+import { useCalm } from "./away";
 
 type Line = { day: string } | { media: Media };
 
@@ -23,7 +25,8 @@ export function HistoryPage() {
     () => `${changes().history}\n${search()}`,
     () => Library.history(search().trim(), 500),
   );
-  const lines = computed<Line[]>(() => {
+  const calm = useCalm();
+  const lines = calm<Line[]>(() => {
     const lines: Line[] = [];
     let last = "";
     for (const media of found() ?? []) {
@@ -33,6 +36,13 @@ export function HistoryPage() {
       lines.push({ media });
     }
     return lines;
+  });
+  // One was taken out: the rows below it close up.
+  let count = 0;
+  effect(() => {
+    const now = found()?.length ?? 0;
+    if (now === count - 1) rearrange();
+    count = now;
   });
   const clear = async () => {
     const sure = await confirm({
@@ -72,7 +82,7 @@ export function HistoryPage() {
           each={lines()}
           keyOf={(line) => ("day" in line ? line.day : keyOf(line.media.place))}
           skip={(line) => "day" in line}
-          rowHeight={52}
+          rowHeight={60}
           empty={
             found.loading() ? (
               <Waiting />
@@ -83,34 +93,12 @@ export function HistoryPage() {
             )
           }
         >
-          {(line, _index, ref) => (
-            <If when={"media" in line() ? (line() as { media: Media }).media : null} else={<Day of={line()} />}>
-              {(media) => {
-                const item = computed(() => fromMedia(media()));
-                return (
-                  <Row
-                    ref={ref}
-                    title={item().title}
-                    note={[noteOf(item()), whereOf(media().place)].filter(Boolean).join(" · ")}
-                    lead={
-                      <Thumb
-                        still={stillOf({ place: media().place, media: media() })}
-                        title={media().title}
-                        seen={seenOf(media())}
-                        shared={keyOf(media().place)}
-                      />
-                    }
-                    entries={() => entriesOf(item())}
-                    onPress={() => void playAmong(item())}
-                  >
-                    <If when={platform.desktop}>
-                      <Cell width="w-12" end>
-                        {new Date(media().played ?? 0).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}
-                      </Cell>
-                    </If>
-                  </Row>
-                );
-              }}
+          {(line, index, ref) => (
+            <If
+              when={"media" in line() ? (line() as { media: Media }).media : null}
+              else={<Day first={index() === 0}>{"day" in line() ? (line() as { day: string }).day : ""}</Day>}
+            >
+              {(media) => <Played media={media()} ref={ref} />}
             </If>
           )}
         </Rows>
@@ -119,10 +107,43 @@ export function HistoryPage() {
   );
 }
 
-function Day(props: { of: Line }) {
+function Day(props: { first: boolean; children: string }) {
   return (
-    <Text class="px-2.5 pb-1.5 pt-5 text-label font-semibold text-muted-foreground">
-      {"day" in props.of ? props.of.day : ""}
+    <Text
+      role="header"
+      accessibilityLevel={2}
+      class={`px-2.5 pb-2 text-heading font-semibold text-foreground ${props.first ? "pt-3" : "pt-7"}`}
+    >
+      {props.children}
     </Text>
+  );
+}
+
+function Played(props: { media: Media; ref: (view: ViewRef) => void }) {
+  const item = computed(() => fromMedia(props.media));
+  return (
+    <Row
+      ref={props.ref}
+      title={item().title}
+      note={[noteOf(item()), whereOf(props.media.place)].filter(Boolean).join(" · ")}
+      class="min-h-15"
+      lead={
+        <Thumb
+          still={stillOf({ place: props.media.place, media: props.media })}
+          title={props.media.title}
+          seen={seenOf(props.media)}
+          shared={keyOf(props.media.place)}
+          class="w-20"
+        />
+      }
+      entries={() => entriesOf(item())}
+      onPress={() => void playAmong(item())}
+    >
+      <If when={platform.desktop}>
+        <Cell width="w-12" end>
+          {new Date(props.media.played ?? 0).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })}
+        </Cell>
+      </If>
+    </Row>
   );
 }
