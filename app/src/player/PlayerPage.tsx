@@ -169,8 +169,8 @@ export function PlayerPage() {
         <View class="pointer-events-none absolute" style={around(picture(), windowSize())}>
           <Picture session={session} />
         </View>
-        <Countdown session={session} />
         <Grounds {...parts} />
+        <Countdown {...parts} />
         <CueLayer
           cues={subtitles.shown()}
           coming={subtitles.coming()}

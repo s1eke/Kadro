@@ -67,7 +67,7 @@ function Films() {
         </If>
       </View>
       <View testID="countdown" class="h-80">
-        <Countdown session={session} />
+        <Countdown {...parts} />
       </View>
     </View>
   );

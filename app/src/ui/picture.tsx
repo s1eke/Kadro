@@ -47,6 +47,8 @@ export function Still(props: {
   lively?: boolean;
   /** Words lie on it: without a picture there is only the ground, no number or character. */
   plain?: boolean;
+  /** Out of focus, over so many points. */
+  blur?: number;
   /** The picture is in, or cannot be read. Who wants to know has it appear: it does not fade in by itself. */
   onSettled?: () => void;
   /** It is the one that moves, all of it: how it does so. */
@@ -98,6 +100,7 @@ export function Still(props: {
           {(path) => (
             <Image
               src={path()}
+              blurRadius={props.blur}
               // Faces are mostly above the middle: where height is lost, more of it goes below.
               class="absolute inset-0 object-cover object-[50%_30%]"
               fadeDuration={fade()}
