@@ -36,6 +36,19 @@ test("the pages know what is watched while it plays", async () => {
   await app.waitUntil(() => app.texts("id:begun")[0] === "Long");
 });
 
+test("the pages know at once when a film becomes one to go on with, and when it is over", async () => {
+  const app = await plays("A long film");
+  const first = () => app.texts("id:begun")[0];
+  // They were told that it plays. Its first seconds are not worth going back to.
+  await app.press("label:It plays at one second");
+  await app.wait(1500);
+  expect(first()).toBe("none");
+  await app.press("label:It plays far on");
+  await app.waitUntil(() => first() === "Long", { timeout: 1000 });
+  await app.press("label:Its credits roll");
+  await app.waitUntil(() => first() === "none", { timeout: 1000 });
+});
+
 test("a film sent elsewhere before it begins shows what it plays there", async () => {
   const app = await plays("A long film");
   const picture = () => app.texts("id:picture")[0];

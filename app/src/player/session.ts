@@ -494,6 +494,14 @@ export function createSession(shown: () => boolean) {
     // Before it has opened the film, the player is nowhere.
     untracked(() => loaded() && tellCore());
   });
+  /** If it is left now, it is one to go on with. */
+  const unfinished = computed(() => loaded() && Library.isUnfinished(time(), duration()));
+  effect(() => {
+    // After its first seconds it comes among those, and its credits take it out. The pages know before it is left, or
+    // its picture would fly back to where another is by then.
+    unfinished();
+    if (untracked(loaded) && played > 0) void untracked(keep).then(tellBegun);
+  });
   effect(() => System.keepAwake(playing() && !ended() && !failure()));
   effect(() => {
     // The system may end an app that is not in front without a word.

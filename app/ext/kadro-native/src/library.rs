@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use kadro_library::{Choices, Details};
+use kadro_library::{Choices, Details, resume_at};
 use kadro_stream::index::length_of;
 use nsh_core::prelude::*;
 
@@ -103,6 +103,11 @@ impl Library {
     /// What was begun and not finished, the last first.
     pub async fn unfinished(limit: u32) -> Result<Vec<Media>, JsError> {
         with(move |core| Ok(media(core.library.unfinished(limit)?))).await
+    }
+
+    /// Whether a video left there would be among them.
+    pub fn is_unfinished(position: f64, duration: f64) -> bool {
+        resume_at(position, Some(duration)).is_some()
     }
 
     /// Remembers where a video is. While it plays, now and then.

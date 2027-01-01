@@ -36,6 +36,7 @@ function Film(props: { address: string }) {
         <Button label="It plays at one second" onPress={() => is(1)} />
         <Button label="It plays at ten seconds" onPress={() => is(10)} />
         <Button label="It plays far on" onPress={() => is(4000)} />
+        <Button label="Its credits roll" onPress={() => is(LENGTH - 30)} />
         <Button label="It waits for data" onPress={() => session.onBuffer(true)} />
         <Button
           label="It goes on"
