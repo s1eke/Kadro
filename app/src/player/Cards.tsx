@@ -81,7 +81,8 @@ export function Waits(props: PlayerParts & { up: number; onCard: OnCard }) {
           </Comes>
         </Middle>
       </If>
-      <If when={slow() && !session.rolling() && net()}>
+      {/* What has no picture says that in the same place. */}
+      <If when={slow() && !session.rolling() && !unseen(session) && net()}>
         <Card onCard={props.onCard}>
           {/* In a narrow window the button goes below words that would have less than half of it beside it. */}
           <View

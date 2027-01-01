@@ -36,6 +36,18 @@ test("only lines at the lower edge are looked for ahead", async () => {
   await app.waitFor("text:Now / Sign 3 + Soon / Soon + With it");
 });
 
+test("a film without a picture says so in the place of what it waits for", async () => {
+  const app = await open("./parts/cards.tsx", { platform: "linux", width: 1180, height: 760, locale: "en-US" });
+  await app.waitFor("text:/^Buffering/");
+  await app.press("label:There is no picture");
+  await app.waitFor("id:unseen");
+  // Two would lie on each other.
+  await app.waitFor("text:/^Buffering/", { state: "gone" });
+  // Subtitles and messages stand above the one that is left.
+  const { height } = app.layout("id:unseen")!;
+  await app.waitUntil(() => app.texts("id:card")[0] === String(height));
+});
+
 describe("over a film", () => {
   const here = (name: string) => new URL(`./${encodeURI(name)}`, import.meta.url).href;
   const HEIGHT = 760;
