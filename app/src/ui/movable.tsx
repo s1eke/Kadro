@@ -1,4 +1,5 @@
 import { type JSX, signal, View } from "nsh";
+import { makeWay } from "./menu";
 import { rearrange } from "./motion";
 
 /** A row that is pulled: which list it is of, and where it was in it. */
@@ -23,7 +24,10 @@ export function Movable(props: {
       class="data-dragging:opacity-40"
       dragValue={{ of: props.of, from: props.index } satisfies Pulled}
       canDrop={(value) => (value as Partial<Pulled> | null)?.of === props.of}
-      onDragOver={(at) => over.set(side(at))}
+      onDragOver={(at) => {
+        makeWay();
+        over.set(side(at));
+      }}
       onDragLeave={() => over.set(null)}
       onDrop={(at) => {
         over.set(null);

@@ -202,6 +202,13 @@ export function Menu(props: {
   );
 }
 
+let close: (() => void) | undefined;
+/** Closes the menu that a held finger opened: it goes on, and pulls what it is on. */
+export function makeWay() {
+  close?.();
+  close = undefined;
+}
+
 /** What a secondary click on its content, or a finger held on it, opens. */
 export function ContextMenu(props: {
   entries: () => Entry[];
@@ -226,6 +233,7 @@ export function ContextMenu(props: {
       open={asked()}
       onOpenChange={({ open, reason }) => {
         asked.set(open);
+        close = open ? () => asked.set(false) : undefined;
         if (platform.desktop && (reason === "cancel" || reason === "select")) props.of?.()?.focus();
       }}
       trigger={

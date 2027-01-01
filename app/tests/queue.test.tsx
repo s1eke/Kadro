@@ -1,8 +1,8 @@
 // The queue beside a film: in another order, or with fewer in it, the same film plays on.
 import { type App, describe, expect, open, test } from "nsh/test";
 
-async function start() {
-  const app = await open("./parts/queue.tsx", { platform: "linux", width: 320, height: 600, locale: "en-US" });
+async function start(platform: "linux" | "android" = "linux") {
+  const app = await open("./parts/queue.tsx", { platform, width: 320, height: 600, locale: "en-US" });
   await app.waitFor("id:order");
   return app;
 }
@@ -25,6 +25,19 @@ describe("a row of the queue", () => {
     // So does the one that plays.
     await app.drag("role:button[Second]", "role:button[First]");
     expect(now(app)).toEqual(["Third First Second Fourth", "Second, 3"]);
+  });
+
+  test("can be pulled by the finger that opened its menu", async () => {
+    const app = await start("android");
+    await app.longPress("role:button[Fourth]");
+    await app.waitFor("role:menuitem[Move up]");
+    await app.keyboard.press("escape");
+    await app.waitFor("role:menuitem", { state: "gone" });
+    // It goes on without lifting: the menu leaves the rows to it.
+    await app.dragAndHold("role:button[First]", "role:button[Third]", { hold: 700 });
+    await app.waitFor("role:menuitem", { state: "gone" });
+    await app.drop();
+    expect(now(app)).toEqual(["Second Third First Fourth", "Second, 1"]);
   });
 
   test("can be moved without pulling", async () => {

@@ -10,7 +10,7 @@ import { changes, keyOf, lengthOf, playlists, seenOf, stillOf } from "../store/l
 import { addFiles, listEntries, sumOf } from "../store/playlists";
 import { Button, Trigger } from "../ui/button";
 import { Icon } from "../ui/icon";
-import { type Entry, Menu } from "../ui/menu";
+import { type Entry, makeWay, Menu } from "../ui/menu";
 import { INSET, Middle, Page } from "../ui/page";
 import { Cell, Row, Thumb } from "../ui/row";
 import { Rows } from "../ui/rows";
@@ -151,7 +151,10 @@ function ItemRow(props: {
       class="data-dragging:opacity-40"
       dragValue={{ item: props.item.id, from: props.index }}
       canDrop={(value) => typeof (value as { item?: unknown })?.item === "number"}
-      onDragOver={({ y, height }) => over.set(y < height / 2 ? "before" : "after")}
+      onDragOver={({ y, height }) => {
+        makeWay();
+        over.set(y < height / 2 ? "before" : "after");
+      }}
       onDragLeave={() => over.set(null)}
       onDrop={({ value, y, height }) => {
         over.set(null);
