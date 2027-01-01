@@ -8,7 +8,7 @@ import type { CardProps } from "../ui/card";
 import type { Entry } from "../ui/menu";
 import { say } from "../ui/toast";
 import { askName } from "./asks";
-import { clock, span } from "./format";
+import { clock, labelOf, span } from "./format";
 import { addressOf, isLocal, keyOf, lengthOf, playlists, seenOf, stillOf } from "./library";
 import { codeOf, explain } from "./words";
 
@@ -104,16 +104,19 @@ export function noteOf(item: Item): string | undefined {
   return length ? span(length) : undefined;
 }
 
-/** A video as a card. */
-export function cardOf(item: Item): CardProps {
+/** A video as a card. The picture of one that was not begun says how long it is: `aside` is what stands beneath instead. */
+export function cardOf(item: Item, aside?: string): CardProps {
   const still = stillOf(item);
   const length = lengthOf(item);
+  const note = noteOf(item);
+  const begun = !!item.media && (item.media.finished || item.media.position > 0);
   return {
     still,
     loading: still === undefined,
     shared: keyOf(item.place),
     title: item.title,
-    note: noteOf(item),
+    note: begun ? note : (aside ?? note),
+    label: labelOf(item.title, note),
     length: length ? clock(length) : undefined,
     seen: seenOf(item.media),
     finished: item.media?.finished,

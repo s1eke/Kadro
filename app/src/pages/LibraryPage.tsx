@@ -14,8 +14,10 @@ import { layout, nav, openTab, touch } from "../nav";
 import { fromEntry, fromMedia, type Item, play, playAmong } from "../player/queue";
 import { cardOf, entriesOf } from "../store/actions";
 import { addressAsk, serverAsk } from "../store/asks";
+import { day } from "../store/format";
 import { arrivals, keyOf, unfinished } from "../store/library";
 import { addFolder, openFiles } from "../store/open";
+import { whereOf } from "../store/places";
 import { Button } from "../ui/button";
 import { homing } from "../ui/flight";
 import { Hero } from "../ui/hero";
@@ -33,8 +35,12 @@ type Group = (typeof GROUPS)[number];
 
 const idOf = ({ place }: Item) => keyOf(place);
 
+/** Beneath a new one: the folder that it is in, by which one knows an episode. Of the videos Android lists there is none. */
+const fromWhere = ({ place, modified }: Item) =>
+  place.path.startsWith("content:") && modified ? day(modified) : whereOf(place);
+
 const shotOf = (item: Item, origin: Group, onPress: () => void): Shot => ({
-  ...cardOf(item),
+  ...cardOf(item, origin === "grid" ? fromWhere(item) : undefined),
   group: origin,
   entries: () => entriesOf(item, [], origin),
   onPress,

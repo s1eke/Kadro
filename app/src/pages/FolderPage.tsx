@@ -289,7 +289,7 @@ export function Videos(props: { name: string; entries: Entry[]; way?: Crumb[]; o
           keyOf={(entry) => keyOf(entry.place)}
           shotOf={(entry) => {
             const item = fromEntry(entry);
-            return { ...cardOf(item), entries: () => entriesOf(item), onPress: () => press(entry) };
+            return { ...cardOf(item, bytes(entry.size) || undefined), entries: () => entriesOf(item), onPress: () => press(entry) };
           }}
         />
       </If>

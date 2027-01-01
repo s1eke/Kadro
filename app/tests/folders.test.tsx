@@ -46,3 +46,14 @@ onLinux("on a phone it is the title", async () => {
   expect(app.shows("视频")).toBe(true);
   expect(app.shows("Videos")).toBe(false);
 });
+
+onLinux("a card tells a film's size, for its picture tells its length already", async () => {
+  const app = await start();
+  await app.press("视频");
+  // Who hears the page hears the length.
+  await app.waitFor("label:Island，1 小时 30 分钟");
+  const [shown] = app.texts("id:folder");
+  expect(shown).toMatch(/Island\s*[\d.]+ [kM]B/);
+  expect(shown).toContain("1:30:00");
+  expect(shown).not.toContain("小时");
+});
