@@ -1,7 +1,7 @@
 import type { Media } from "kadro-native";
 import { cleanup, type JSX, type MouseEvent, Text, View, type ViewRef } from "nsh";
 import { keyboardOn } from "../nav";
-import { labelOf } from "../store/format";
+import { labelOf, together } from "../store/format";
 import { Icon } from "./icon";
 import { GROUP_PRESS, MS } from "./motion";
 import { bare, Seen, Shade, Still } from "./picture";
@@ -201,7 +201,7 @@ export function LargeCard(props: CardProps) {
             <Shade of="title" />
             <View class="absolute inset-x-5 bottom-5 flex-row items-end gap-4">
               <View class="min-w-0 flex-1 gap-2.5">
-                <Text class="line-clamp-2 text-title font-bold tracking-tight text-white">{props.title}</Text>
+                <Text class="line-clamp-2 text-title font-bold tracking-tight text-white">{together(props.title)}</Text>
                 <View class="h-(--text-label--line-height) flex-row items-center gap-2.5">
                   <If when={props.seen}>{(part) => <Seen part={part()} class="min-w-12 flex-1" />}</If>
                   <Note remote={props.remote}>{props.note ?? ""}</Note>

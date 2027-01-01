@@ -2,7 +2,7 @@
 import { computed, createMotion, effect, signal, Text, untracked, View, type ViewRef, windowSize } from "nsh";
 import { t } from "nsh/i18n";
 import { touch } from "../nav";
-import { labelOf } from "../store/format";
+import { labelOf, together } from "../store/format";
 import { Button } from "./button";
 import { type CardProps, Note } from "./card";
 import { flying, isComing, usePlace } from "./flight";
@@ -77,8 +77,11 @@ function Words(props: { film: HeroFilm; key_: string; head: string; low: boolean
         <Text role="header" accessibilityLevel={2} class="text-label font-medium text-white/80">
           {props.head}
         </Text>
-        <Text class={`text-display font-bold tracking-tight text-white ${props.low ? "line-clamp-1" : "line-clamp-2"}`}>
-          {film().title}
+        <Text
+          accessibilityLabel={film().title}
+          class={`text-display font-bold tracking-tight text-white ${props.low ? "line-clamp-1" : "line-clamp-2"}`}
+        >
+          {together(film().title)}
         </Text>
       </View>
       <View class="h-(--text-label--line-height) flex-row items-center gap-3" style={rest}>

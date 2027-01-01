@@ -56,6 +56,13 @@ export const pace = (speed: number) => t("span.pace", { size: bytes(speed) });
 /** A title and what stands beneath it, as screen readers say them. */
 export const labelOf = (title: string, note?: string | null) => (note ? t("label.both", { title, note }) : title);
 
+/**
+ * A large title, for the eye. Chinese and Japanese break between any two characters, and one alone on the second line
+ * looks like a mistake: the last ones stay together, by word joiners.
+ */
+export const together = (title: string) =>
+  title.replace(/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]{2,6}$/, (end) => [...end].join("\u2060"));
+
 /** `1×`, `1.5×`, `1.25×`; with `digits`, always as many: `1.00×`. */
 export function speed(rate: number, digits = 0): string {
   return `${rate.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: 2 })}×`;

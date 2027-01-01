@@ -5,7 +5,7 @@ import { layout } from "../nav";
 import { fromMedia, play } from "../player/queue";
 import { attempt, entriesOf, noteOf } from "../store/actions";
 import { addressAsk } from "../store/asks";
-import { clock } from "../store/format";
+import { clock, together } from "../store/format";
 import { changes, keyOf, lengthOf, playlists, samePlace, seenOf, stillOf } from "../store/library";
 import { addFiles, listEntries, sumOf } from "../store/playlists";
 import { Bars } from "../ui/bars";
@@ -199,9 +199,10 @@ function Head(props: {
         <Text
           role="header"
           accessibilityLevel={2}
+          accessibilityLabel={props.list.name}
           class="line-clamp-2 text-display font-bold tracking-tight text-foreground"
         >
-          {props.list.name}
+          {together(props.list.name)}
         </Text>
         <View
           class="items-start gap-4 pt-1"

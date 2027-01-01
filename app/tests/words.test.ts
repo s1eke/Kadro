@@ -3,7 +3,7 @@ import { setLocale } from "nsh/i18n";
 import { afterEach, describe, expect, test } from "nsh/test";
 import { titleOf } from "../src/player/queue";
 import { isAddress, nameAt, plainAddress, serverAt, splitLogin, tidyAddress } from "../src/store/address";
-import { bytes, clock, labelOf, pace, roughly, span, speed, timecode } from "../src/store/format";
+import { bytes, clock, labelOf, pace, roughly, span, speed, timecode, together } from "../src/store/format";
 import { markOf } from "../src/store/library";
 import { folderName, pathsOf } from "../src/store/open";
 import { codeOf, ofGuest, ofServer } from "../src/store/words";
@@ -135,6 +135,14 @@ test("who gave no login is asked for one, and not told that it is wrong", () => 
   // Another login may mend it. That does not bring back a server that is off.
   expect(ofServer({ code: "unauthorized" })).toBe(true);
   expect(ofServer({ code: "unreachable" })).toBe(false);
+});
+
+test("the last characters of a large title in Chinese stay on one line", () => {
+  const shown = (title: string) => together(title).replaceAll("\u2060", "_");
+  expect(shown("Big Buck Bunny (2008) 预告片")).toBe("Big Buck Bunny (2008) 预_告_片");
+  // Of a long one, enough of them for a line of their own.
+  expect(shown("一个名字很长很长、一行里放不下的播放列表")).toBe("一个名字很长很长、一行里放不下_的_播_放_列_表");
+  expect(["Sintel (2010)", "钢铁之泪 第 12 集", ""].map(shown)).toEqual(["Sintel (2010)", "钢铁之泪 第 12 集", ""]);
 });
 
 test("a clock", () => {
