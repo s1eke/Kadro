@@ -166,7 +166,8 @@ fn entry_of(path: &Path, data: &fs::Metadata) -> Option<Entry> {
     let modified = data.modified().ok();
     let modified = modified.and_then(|time| time.duration_since(UNIX_EPOCH).ok());
     Some(Entry {
-        name: path.file_name()?.to_str()?.to_owned(),
+        // A whole drive has no name but its path.
+        name: path.file_name().unwrap_or(path.as_os_str()).to_str()?.to_owned(),
         path: path.to_str()?.to_owned(),
         folder: data.is_dir(),
         size: data.is_file().then_some(data.len()),
@@ -267,6 +268,13 @@ mod tests {
         let at = |name: &str| folder.path().join(name);
         let dropped = [at("film.mov"), at("readme.txt"), folder.path().to_owned(), at("gone.mkv")];
         assert_eq!(names(&videos_in(&dropped)), ["film.mov", "1.mkv", "2.mkv", "x.mp4"]);
+    }
+
+    #[test]
+    fn looks_through_a_whole_drive() {
+        let root = if cfg!(windows) { r"C:\" } else { "/" };
+        let root = read(Path::new(root)).unwrap();
+        assert_eq!((&root.name, root.folder), (&root.path, true));
     }
 
     #[cfg(unix)]
