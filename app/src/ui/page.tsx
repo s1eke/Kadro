@@ -1,4 +1,4 @@
-import { type JSX, platform, safeArea, Text, View } from "nsh";
+import { type JSX, platform, safeArea, safeAreaInsets, Text, View } from "nsh";
 import { NavPage, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import { layout, nav, sideWidth, touch, useCovered, useDeep } from "../nav";
@@ -10,6 +10,9 @@ export const FADED = 14;
 
 /** Android's header keeps clear of a cut-out at the window's side, also when the sidebar is what lies there. */
 const aside = () => platform.os === "android" && layout() !== "narrow";
+
+/** How high the system's header is. A page is told so only a moment after it shows, at which its content would jump. */
+const HEADER = platform.os === "ios" ? 44 : 56;
 
 /**
  * A page of the shell, with its title and the light that its picture throws behind all of it. On desktops the title
@@ -55,7 +58,8 @@ export function Page(props: {
       title={props.title}
       class="flex-1 bg-background"
       headerVisible={!own()}
-      headerClass="bg-background text-foreground tint-foreground"
+      headerTransparent
+      headerClass="text-foreground tint-foreground"
       headerRight={props.actions && <View class="flex-row items-center gap-1">{props.actions()}</View>}
     >
       <Light left={sideWidth()} top={safeArea().top} />
@@ -66,11 +70,25 @@ export function Page(props: {
           </View>
         </If>
       </If>
-      {/* NSH hides covered pages from Android's screen readers, but only until the player over all of them closes. */}
-      <View class="min-h-0 flex-1" accessibilityElementsHidden={covered()}>
+      <Body under={!own()} hidden={covered()}>
         {props.children}
-      </View>
+      </Body>
     </NavPage>
+  );
+}
+
+/** What there is on a page. The system's header lies over the page, and so is in the same light: this begins below it. */
+function Body(props: { under: boolean; hidden: boolean; children: JSX.Element }) {
+  const insets = safeAreaInsets();
+  return (
+    // NSH hides covered pages from Android's screen readers, but only until the player over all of them closes.
+    <View
+      class="min-h-0 flex-1"
+      style={{ paddingTop: props.under ? Math.max(HEADER, insets().top) : 0 }}
+      accessibilityElementsHidden={props.hidden}
+    >
+      {props.children}
+    </View>
   );
 }
 
