@@ -1,11 +1,11 @@
-import { cleanup, computed, effect, Overlay, safeArea, signal, Text, View, type ViewRef, windowSize } from "nsh";
+import { cleanup, computed, effect, Overlay, safeArea, signal, Text, untracked, View, type ViewRef, windowSize } from "nsh";
 import { Toast, type ToastEntry, ToastManager, ToastStack } from "nsh/base";
 import { layout } from "../nav";
 import { playerShown } from "../player/queue";
 import { Button } from "./button";
 import { Icon, type IconName } from "./icon";
 import { SURFACE } from "./menu";
-import { fromBelow, MS, SETTLE } from "./motion";
+import { FADE, fromBelow, MS, SETTLE } from "./motion";
 
 interface Notice {
   text: string;
@@ -66,9 +66,9 @@ export function Notices() {
 /** Those that are there, at the lower edge. */
 function Stack() {
   // Nothing tells that the last one went from under the pointer: the next stack begins anew.
-  let open = false;
+  const open = signal(false);
   const timer = setInterval(() => {
-    if (manager.advance(open).changed) sync();
+    if (manager.advance(untracked(open)).changed) sync();
   }, 50);
   cleanup(() => clearInterval(timer));
 
@@ -98,7 +98,7 @@ function Stack() {
       <ToastStack
         placement="bottomCenter"
         class="w-[420px] max-w-full"
-        onExpandedChange={(event) => (open = event.expanded)}
+        onExpandedChange={(event) => open.set(event.expanded)}
         // In front of a film Escape is the player's.
         closeOnEscape={!playerShown()}
         onCancel={() => {
@@ -107,9 +107,11 @@ function Stack() {
         }}
       >
         <Each of={shown()} key={(entry) => entry.id}>
-          {(entry) => {
+          {(entry, index) => {
             const notice = notices.get(entry().id);
             if (!notice) return undefined;
+            /** Of one that lies behind another, only the upper edge is in view. Words would be cut in half there. */
+            const behind = () => !open() && shown().slice(index() + 1).some(({ status }) => status !== "ending");
             return (
               <Toast
                 role={notice.bad ? "alert" : "status"}
@@ -120,27 +122,29 @@ function Stack() {
               >
                 {/* It moves within its root, which the finger moves. */}
                 <View
-                  class={`min-h-11 flex-row items-center gap-3 py-2 pl-4 pr-2 ${SURFACE}`}
+                  class={`min-h-[calc(var(--control-sm)+18px)] justify-center py-2 pl-4 pr-2 ${SURFACE}`}
                   style={fromBelow(() => entry().status === "ending")}
                 >
-                  <If when={notice.icon ?? (notice.bad ? "triangle-alert" : null)}>
-                    {(name) => (
-                      <Icon name={name()} class={notice.bad ? "tint-destructive" : "tint-muted-foreground"} />
-                    )}
-                  </If>
-                  <Text class="min-w-0 flex-1 text-body text-popover-foreground">{notice.text}</Text>
-                  <If when={notice.action}>
-                    {(action) => (
-                      <Button
-                        size="sm"
-                        text={action().text}
-                        onPress={() => {
-                          action().run();
-                          dismiss(entry().id);
-                        }}
-                      />
-                    )}
-                  </If>
+                  <View class={`flex-row items-center gap-3 ${FADE} ${behind() ? "opacity-0" : ""}`}>
+                    <If when={notice.icon ?? (notice.bad ? "triangle-alert" : null)}>
+                      {(name) => (
+                        <Icon name={name()} class={notice.bad ? "tint-destructive" : "tint-muted-foreground"} />
+                      )}
+                    </If>
+                    <Text class="min-w-0 flex-1 text-body text-popover-foreground">{notice.text}</Text>
+                    <If when={notice.action}>
+                      {(action) => (
+                        <Button
+                          size="sm"
+                          text={action().text}
+                          onPress={() => {
+                            action().run();
+                            dismiss(entry().id);
+                          }}
+                        />
+                      )}
+                    </If>
+                  </View>
                 </View>
               </Toast>
             );
