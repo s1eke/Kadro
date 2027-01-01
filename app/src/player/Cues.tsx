@@ -5,6 +5,7 @@ import { computed, Image, Text, View } from "nsh";
 import { touch } from "../nav";
 import { settings } from "../store/settings";
 import { fontsOf } from "../ui/fonts";
+import { stepAside } from "../ui/motion";
 import { type Box, seen } from "./picture";
 
 /** Where the copies of a text lie that make up its outline. */
@@ -152,7 +153,7 @@ export function CueLayer(props: {
           const where = height(first);
           return (
             <View
-              class={`absolute inset-y-0 transition-transform duration-150 ease-settle ${
+              class={`absolute inset-y-0 ${stepAside(aside(where) !== 0)} ${
                 where === 0 ? "justify-end" : where === 1 ? "justify-center" : "justify-start"
               } ${side(first) === "left" ? "items-start" : side(first) === "right" ? "items-end" : "items-center"}`}
               style={{
@@ -241,7 +242,7 @@ function Painted(props: {
   return (
     <View
       testID={props.due ? "painted" : undefined}
-      class="absolute transition-transform duration-150 ease-settle"
+      class={`absolute ${stepAside(aside() !== 0)}`}
       style={{ ...box(), opacity: props.due ? 1 : 0, transform: [{ translateY: aside() }] }}
     >
       <Each of={props.pictures} key={(picture) => picture.path}>

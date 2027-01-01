@@ -73,6 +73,13 @@ export const onFilm = (shown: boolean, way = "") =>
     shown ? `duration-${MS.show} ease-settle` : `pointer-events-none opacity-0 ${way} duration-${MS.hide} ease-leave`
   }`;
 
+/**
+ * Lines make way as the controls come. They go back slowly, or they would stand on what is not gone yet. (Not after a
+ * delay: on Android they jump to the end of their way, and begin it when the delay is over.)
+ */
+export const stepAside = (away: boolean) =>
+  `transition-transform ${still} ${away ? `duration-${MS.show} ease-settle` : `duration-${MS.come} ease-in-out`}`;
+
 /** Whether to move at all: some ask their system for less. Motions and `animateLayout` ask by themselves. */
 export const moves = () => !reduceMotion();
 
