@@ -406,6 +406,9 @@ struct State {
     torn: bool,
 }
 
+// SAFETY: what Media Foundation hands out may be used from any thread.
+unsafe impl Send for State {}
+
 impl State {
     fn new(kind: &IMFMediaType) -> Option<State> {
         let Some(theirs) = theirs(kind) else {
