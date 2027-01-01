@@ -18,6 +18,7 @@ import { settings } from "./src/store/settings";
 import { Questions } from "./src/ui/dialog";
 import { useFonts } from "./src/ui/fonts";
 import { led } from "./src/ui/picture";
+import { pointerAt } from "./src/ui/pointer";
 import { Failed } from "./src/ui/state";
 import { Notices, say } from "./src/ui/toast";
 import { useTouchSizes } from "./src/ui/touch";
@@ -95,7 +96,10 @@ function App() {
     if (given() > 0 && lifecycle() === "active" && started()) void playHandedOver();
   });
   return (
-    <View class="flex-1 bg-background text-body text-foreground">
+    <View
+      class="flex-1 bg-background text-body text-foreground"
+      onMouseMove={({ pagePosition }) => pointerAt(pagePosition)}
+    >
       <If when={started() && !opening()} else={<Beginning />}>
         <NavStack state={root} class={`flex-1 ${waits() ? "opacity-0" : ""}`}>
           {(route) => (route.name === "player" ? <PlayerPage /> : <Shell />)}

@@ -1,9 +1,10 @@
-import { cleanup, type JSX, Text, View, type ViewRef } from "nsh";
+import { cleanup, type JSX, type MouseEvent, Text, View, type ViewRef } from "nsh";
 import { keyboardOn } from "../nav";
 import { labelOf } from "../store/format";
 import { Icon } from "./icon";
 import { GROUP_PRESS, MS } from "./motion";
 import { Seen, Shade, Still } from "./picture";
+import { broughtTo } from "./pointer";
 import { Viewfinder } from "./viewfinder";
 
 export interface CardProps {
@@ -48,7 +49,14 @@ function Pressed(props: { card: CardProps; width: number; children: JSX.Element 
   const { card } = props;
   let view: ViewRef | undefined;
   let rest: ReturnType<typeof setTimeout> | undefined;
-  cleanup(() => clearTimeout(rest));
+  const begin = ({ pagePosition }: MouseEvent) => {
+    if (rest === undefined && broughtTo(pagePosition)) rest = setTimeout(() => card.onRest?.(), MS.rest);
+  };
+  const end = () => {
+    clearTimeout(rest);
+    rest = undefined;
+  };
+  cleanup(end);
   return (
     <View
       ref={(node) => {
@@ -64,8 +72,9 @@ function Pressed(props: { card: CardProps; width: number; children: JSX.Element 
         card.onFocus?.();
         card.onRest?.();
       }}
-      onMouseEnter={() => (rest = setTimeout(() => card.onRest?.(), MS.rest))}
-      onMouseLeave={() => clearTimeout(rest)}
+      onMouseEnter={begin}
+      onMouseMove={begin}
+      onMouseLeave={end}
       onPress={() => {
         keyboardOn(view);
         card.onPress?.();

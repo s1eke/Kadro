@@ -3,6 +3,7 @@
 import { type App, expect, open, test } from "nsh/test";
 import { around, fitted } from "../src/player/picture";
 import { MS } from "../src/ui/motion";
+import { broughtTo, pointerAt } from "../src/ui/pointer";
 
 /** Milliseconds: how long the picture flies. */
 const FLIGHT = 300;
@@ -27,6 +28,17 @@ async function pressed() {
   await app.press("Long");
   return app;
 }
+
+test("a pointer that rests points at nothing that comes beneath it", async () => {
+  const place = { x: 40, y: 60 };
+  pointerAt(place);
+  // Who hears of the same move first is not known.
+  expect(broughtTo(place)).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  pointerAt(place);
+  expect(broughtTo(place)).toBe(false);
+  expect(broughtTo({ x: 41, y: 60 })).toBe(true);
+});
 
 type Views = ReturnType<App["layoutTree"]>;
 
