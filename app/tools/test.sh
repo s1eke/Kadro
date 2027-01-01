@@ -35,7 +35,8 @@ if [ "$(uname -s)" = Linux ]; then
 fi
 if [ "${1:-}" != --desktop ]; then
   [ $# -gt 0 ] || set -- tests/*.test.ts* tests/cloud/*.test.ts*
-  LANG=en_US.UTF-8 nsh test "$@"
+  # Nothing is kept: the system has one place for passwords, and those of the user's own Kadro are in it.
+  KADRO_FORGETFUL=1 LANG=en_US.UTF-8 nsh test "$@"
   exit
 fi
 shift

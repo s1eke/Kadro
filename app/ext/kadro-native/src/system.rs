@@ -71,8 +71,10 @@ impl System {
     /// here works before it resolved, and a `Video` mounted earlier plays
     /// without the backend.
     pub async fn start() -> Result<Started, JsError> {
-        // Other threads do not know them.
-        let (data, cache) = (nsh_core::data_dir(), nsh_core::cache_dir());
+        // Other threads do not know them. Tests without a window have nothing kept: the passwords
+        // of their servers would take the place of those that the user's own Kadro has.
+        let data = nsh_core::data_dir().filter(|_| std::env::var_os("KADRO_FORGETFUL").is_none());
+        let cache = nsh_core::cache_dir();
         let opened = blocking(move || {
             let core = core::start(data, cache)?;
             let settings = core.library.settings()?.into_iter().collect();
