@@ -1,0 +1,230 @@
+# Makes the packages for every system. nightly.yml calls it once a day; run by
+# hand it leaves them with the run, and publishes nothing.
+name: Package
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: What the packages are called, as nsh.json says when empty
+        type: string
+        default: ""
+      build:
+        description: The build number that goes with it
+        type: string
+        default: "1"
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: always
+
+# Nothing here starts from a cache: what people install is built from its
+# sources alone.
+jobs:
+  # A package runs on the system it was made on and on later ones, so it is made
+  # on the oldest that has GTK 4.14 and GStreamer 1.24.
+  linux:
+    name: Linux (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+        with:
+          cache: false
+          version: ${{ inputs.version }}
+          build: ${{ inputs.build }}
+      - name: Package
+        working-directory: app
+        env:
+          NAME: Kadro-linux-${{ matrix.arch }}
+        run: |
+          tools/linux.py
+          mkdir ../dist
+          mv .nsh/out/kadro_*.deb "../dist/$NAME.deb"
+          mv .nsh/out/kadro-*.tar.gz "../dist/$NAME.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Kadro-linux-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+
+  windows:
+    name: Windows (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      # The compiler needs more than usual for the `windows` crate.
+      RUST_MIN_STACK: "268435456"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+        with:
+          cache: false
+          version: ${{ inputs.version }}
+          build: ${{ inputs.build }}
+      # Inno Setup, which the image has, makes the installer.
+      - name: Package
+        working-directory: app
+        shell: bash
+        env:
+          NAME: Kadro-windows-${{ matrix.arch }}
+        run: |
+          nsh package App.tsx --target windows
+          mkdir ../dist
+          mv .nsh/out/Kadro-setup.exe "../dist/$NAME-setup.exe"
+          mv .nsh/out/Kadro.zip "../dist/$NAME.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Kadro-windows-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+
+  # One package for each kind of processor. Together they would be three times
+  # the size, and take three times as long.
+  android:
+    name: Android (${{ matrix.abi }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+          - abi: armeabi-v7a
+            target: armv7-linux-androideabi
+          - abi: x86_64
+            target: x86_64-linux-android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      # The one Kadro is built with elsewhere. Which ones the image has, and
+      # which of them it takes by itself, changes.
+      NDK: 29.0.14206865
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install the Android platform and the NDK
+        run: |
+          sdkmanager=$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -n 1)
+          yes | "$sdkmanager" "platforms;android-36" "build-tools;35.0.1" "platform-tools" "ndk;$NDK" > /dev/null || true
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
+          test -d "$ANDROID_HOME/ndk/$NDK/toolchains/llvm"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> "$GITHUB_ENV"
+      - uses: $/.github/actions/setup
+        with:
+          targets: ${{ matrix.target }}
+          components: android
+          cache: false
+          version: ${{ inputs.version }}
+          build: ${{ inputs.build }}
+      # Without the key, as in a fork, NSH signs with one it makes up. Phones
+      # take no update from one key to another.
+      - name: Package
+        working-directory: app
+        env:
+          ABI: ${{ matrix.abi }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          NSH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          signing=()
+          if [ -n "$KEYSTORE" ]; then
+            base64 --decode <<< "$KEYSTORE" > "$RUNNER_TEMP/release.jks"
+            signing=(--keystore "$RUNNER_TEMP/release.jks" --key-alias kadro)
+          fi
+          tools/android.sh
+          nsh package App.tsx --target android --abi "$ABI" "${signing[@]}"
+          mkdir ../dist
+          mv .nsh/out/Kadro.apk "../dist/Kadro-android-$ABI.apk"
+      - name: Put the key away
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Kadro-android-${{ matrix.abi }}
+          path: dist/
+          if-no-files-found: error
+
+  # Apple's certificates take a paid account. Without one the Mac app is signed
+  # with no name, which lets other Macs open it after a question, and the one for
+  # phones not at all: the tools that install it there sign it.
+  apple:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            system: macos
+            targets: x86_64-apple-darwin
+          - name: iOS
+            system: ios
+            targets: aarch64-apple-ios
+            components: ios
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+        with:
+          targets: ${{ matrix.targets }}
+          components: ${{ matrix.components }}
+          cache: false
+          version: ${{ inputs.version }}
+          build: ${{ inputs.build }}
+      - name: Package for macOS
+        if: matrix.system == 'macos'
+        working-directory: app
+        run: |
+          nsh package App.tsx --target macos --arch universal --sign -
+          mkdir ../dist
+          ditto -c -k --keepParent .nsh/out/Kadro.app ../dist/Kadro-macos-universal.zip
+      - name: Package for iOS
+        if: matrix.system == 'ios'
+        working-directory: app
+        run: |
+          nsh package App.tsx --target ios
+          mkdir -p ../dist Payload
+          mv .nsh/out/Kadro.app Payload/
+          zip --quiet --recurse-paths --symlinks ../dist/Kadro-ios-arm64-unsigned.ipa Payload
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Kadro-${{ matrix.system }}
+          path: dist/
+          if-no-files-found: error
