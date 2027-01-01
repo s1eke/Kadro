@@ -869,7 +869,8 @@ async fn cover_of(
         #[cfg(windows)]
         let look: Vec<_> = wrapped.iter().filter_map(|film| film.look.clone()).chain(look).collect();
         look.iter().find_map(|address| {
-            let taken = Stills::open(address, Some(stills::WIDTH)).and_then(|video| video.telling());
+            let taken = Stills::open(address, Some(stills::WIDTH));
+            let taken = taken.and_then(|video| video.telling(stills::is_empty));
             taken.inspect_err(|error| log::debug!("no picture of a video: {error}")).ok()
         })
     });

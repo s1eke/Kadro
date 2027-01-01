@@ -41,7 +41,7 @@ impl Stills {
         match self.0 {}
     }
 
-    pub fn telling(&self) -> Result<Vec<u8>, NoStill> {
+    pub fn telling(&self, _is_empty: impl Fn(&[u8]) -> bool) -> Result<Vec<u8>, NoStill> {
         match self.0 {}
     }
 
@@ -70,16 +70,15 @@ impl Shown {
     }
 }
 
-/// The width of a picture for a list, on a display of twice the density.
-pub const WIDTH: u32 = 640;
+/// The most a picture of a film is wide. The first page shows one over its whole
+/// width. Lists show the same, much smaller: that costs them a few milliseconds
+/// each, and no memory, since what they keep is shrunk.
+pub const WIDTH: u32 = 1280;
 /// The width of a picture over the seek bar.
 const PREVIEW_WIDTH: u32 = 400;
 
 /// A picture as old as that is not one that is about to be remembered.
 const AN_HOUR: Duration = Duration::from_secs(3600);
-
-/// Below this many bytes for each 1000 pixels a JPEG shows next to nothing.
-const EMPTY: usize = 40;
 
 /// Opens the video at an address for the pictures over the seek bar: small ones,
 /// from near the moments asked for.
@@ -93,7 +92,10 @@ pub fn glimpses(address: &str) -> Result<Stills, NoStill> {
 
 /// Whether a JPEG is a black or white frame, or nearly.
 pub fn is_empty(jpeg: &[u8]) -> bool {
-    pixels(jpeg).is_some_and(|pixels| jpeg.len() < pixels * EMPTY / 1000)
+    // A larger picture of the same scene takes more bytes, but fewer for each pixel.
+    // This tells the same scenes at 640 and at 1280 wide.
+    let least = |pixels: usize| 0.88 * (pixels as f64).powf(0.75);
+    pixels(jpeg).is_some_and(|pixels| (jpeg.len() as f64) < least(pixels))
 }
 
 /// How many pixels a JPEG has, by its header.
@@ -266,8 +268,13 @@ mod tests {
 
     /// The head of a JPEG of 640 × 360 pixels, and `bytes` of picture.
     fn jpeg(bytes: usize) -> Vec<u8> {
-        let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2];
-        jpeg.extend([0xff, 0xc0, 0, 11, 8, 1, 104, 2, 128, 1, 1, 0x11, 0]);
+        jpeg_of(640, 360, bytes)
+    }
+
+    fn jpeg_of(width: u16, height: u16, bytes: usize) -> Vec<u8> {
+        let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc0, 0, 11, 8];
+        jpeg.extend([height.to_be_bytes(), width.to_be_bytes()].concat());
+        jpeg.extend([1, 1, 0x11, 0]);
         jpeg.resize(jpeg.len() + bytes, 0x55);
         jpeg
     }
@@ -275,8 +282,16 @@ mod tests {
     #[test]
     fn tells_black_from_a_picture() {
         assert_eq!(pixels(&jpeg(0)), Some(640 * 360));
-        assert!(is_empty(&jpeg(3_000)));
-        assert!(!is_empty(&jpeg(20_000)));
+        // What black takes at each size, and a dark scene of a film.
+        for (width, height, black, dark) in [
+            (192, 108, 963, 1_900),
+            (640, 360, 4_307, 11_000),
+            (1280, 720, 15_027, 30_000),
+            (1280, 2276, 46_387, 75_000),
+        ] {
+            assert!(is_empty(&jpeg_of(width, height, black)), "{width}");
+            assert!(!is_empty(&jpeg_of(width, height, dark)), "{width}");
+        }
         // What is no JPEG, or only half of one, is left to who shows it.
         assert!(!is_empty(b"RIFF"));
         assert!(!is_empty(&jpeg(0)[..12]));

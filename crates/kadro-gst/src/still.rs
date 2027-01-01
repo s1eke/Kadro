@@ -19,10 +19,6 @@ use crate::{
 /// is not worth a longer wait.
 const PATIENCE: gst::ClockTime = gst::ClockTime::from_seconds(12);
 
-/// Below this many bytes for each 1000 pixels a JPEG shows next to nothing:
-/// a black or white frame.
-const EMPTY: usize = 40;
-
 /// The videos open for pictures.
 static OPEN: Mutex<Open> = Mutex::new(Open { playbins: Vec::new(), left: false });
 
@@ -105,8 +101,8 @@ pub struct Stills {
 }
 
 impl Stills {
-    /// Opens the video at `uri`. Its pictures are `width` wide, or as large
-    /// as the video when `None`.
+    /// Opens the video at `uri`. Its pictures are as large as the video, but at
+    /// most `width` wide.
     pub fn open(uri: &str, width: Option<u32>) -> Result<Self, StillError> {
         let stills = Self::build(uri, width)?;
         let Err(error) = stills.start() else {
@@ -197,15 +193,15 @@ impl Stills {
     }
 
     /// A picture that says something about the video: not the black or the
-    /// logos most begin with.
-    pub fn telling(&self) -> Result<Vec<u8>, StillError> {
+    /// logos most begin with, which `is_empty` knows.
+    pub fn telling(&self, is_empty: impl Fn(&[u8]) -> bool) -> Result<Vec<u8>, StillError> {
         let Some(duration) = self.duration() else {
             return self.picture();
         };
         let mut best = Vec::new();
         for part in [0.12, 0.3, 0.55] {
             match self.at(duration * part, false) {
-                Ok(picture) if !self.is_empty(&picture) => return Ok(picture),
+                Ok(picture) if !is_empty(&picture) => return Ok(picture),
                 Ok(picture) if picture.len() > best.len() => best = picture,
                 Ok(_) => {}
                 Err(error) if best.is_empty() => return Err(error),
@@ -213,17 +209,6 @@ impl Stills {
             }
         }
         Ok(best)
-    }
-
-    fn is_empty(&self, picture: &[u8]) -> bool {
-        let caps = self.sink.static_pad("sink").and_then(|pad| pad.current_caps());
-        let pixels = caps.and_then(|caps| {
-            let picture = caps.structure(0)?;
-            let width: i32 = picture.get("width").ok()?;
-            let height: i32 = picture.get("height").ok()?;
-            Some((width * height) as usize)
-        });
-        pixels.is_some_and(|pixels| picture.len() < pixels * EMPTY / 1000)
     }
 
     fn picture(&self) -> Result<Vec<u8>, StillError> {
@@ -280,7 +265,7 @@ fn taker(width: Option<u32>) -> Result<(gst::Bin, gst_app::AppSink), StillError>
     let mut size =
         gst::Caps::builder("video/x-raw").field("pixel-aspect-ratio", gst::Fraction::new(1, 1)).build();
     if let Some(width) = width {
-        size.make_mut().set("width", width.max(16) as i32);
+        size.make_mut().set("width", gst::IntRange::new(1, width.max(16) as i32));
     }
     let quality = if width.is_some() { 82 } else { 95 };
     // The first element takes all kinds of pictures. Without it what comes
@@ -410,8 +395,11 @@ mod tests {
         let second = stills.at(8.0, true).unwrap();
         assert_eq!(size_of(&first), (320, 180));
         assert_ne!(first, second);
-        let whole = Stills::open(&uri, None).unwrap();
-        assert_eq!(size_of(&whole.at(2.0, true).unwrap()), (640, 360));
+        // And never larger than the film.
+        for width in [None, Some(1280)] {
+            let whole = Stills::open(&uri, width).unwrap();
+            assert_eq!(size_of(&whole.at(2.0, true).unwrap()), (640, 360));
+        }
     }
 
     /// GStreamer would find nothing in these films: it gives up on their sounds.
@@ -472,9 +460,8 @@ mod tests {
         let (_film, uri) = film(2);
         let stills = Stills::open(&uri, Some(320)).unwrap();
         let black = stills.at(0.5, false).unwrap();
-        assert!(stills.is_empty(&black), "{} bytes", black.len());
-        let telling = stills.telling().unwrap();
-        assert!(!stills.is_empty(&telling), "{} bytes", telling.len());
+        let telling = stills.telling(|picture| picture.len() <= black.len()).unwrap();
+        assert!(telling.len() > 4 * black.len(), "{} and {} bytes", telling.len(), black.len());
     }
 
     /// What a still shows of a film that is grey all over, `value` of 255.

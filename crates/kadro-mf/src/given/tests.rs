@@ -487,7 +487,7 @@ fn pictures_are_taken_out_of_films_it_gives() {
         for exact in [false, true] {
             assert!(stills.at(0.75, exact).unwrap().starts_with(&[0xff, 0xd8]));
         }
-        assert!(!stills.telling().unwrap().is_empty());
+        assert!(!stills.telling(<[u8]>::is_empty).unwrap().is_empty());
     }
     let recording = Stills::open(&unpacked("cut.mkv"), None).unwrap();
     let at = |time, exact| recording.at(time, exact).unwrap();

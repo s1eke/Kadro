@@ -44,10 +44,6 @@ use crate::{
 /// longer wait.
 const PATIENCE: Duration = Duration::from_secs(12);
 
-/// Below this many bytes for each 1000 pixels a JPEG shows next to nothing: a
-/// black or white frame.
-const EMPTY: usize = 40;
-
 /// The first track of a film with a picture, and all of its tracks.
 const PICTURE: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 const ALL: u32 = MF_SOURCE_READER_ALL_STREAMS.0 as u32;
@@ -163,8 +159,8 @@ pub struct Stills {
 unsafe impl Send for Stills {}
 
 impl Stills {
-    /// Opens the film at `address`, or at a path. Its pictures are `width` wide,
-    /// or as large as the film when `None`.
+    /// Opens the film at `address`, or at a path. Its pictures are as large as the
+    /// film, but at most `width` wide.
     pub fn open(address: &str, width: Option<u32>) -> Result<Self, StillError> {
         start()?;
         let (tell, told) = mpsc::channel();
@@ -290,16 +286,15 @@ impl Stills {
     }
 
     /// A picture that says something about the film: not the black or the logos
-    /// most begin with.
-    pub fn telling(&self) -> Result<Vec<u8>, StillError> {
+    /// most begin with, which `is_empty` knows.
+    pub fn telling(&self, is_empty: impl Fn(&[u8]) -> bool) -> Result<Vec<u8>, StillError> {
         let Some(duration) = self.duration() else {
             return self.at(0.0, false);
         };
-        let telling = EMPTY * self.size.0 as usize * self.size.1 as usize / 1000;
         let mut best = Vec::new();
         for part in [0.12, 0.3, 0.55] {
             match self.at(duration * part, false) {
-                Ok(picture) if picture.len() >= telling => return Ok(picture),
+                Ok(picture) if !is_empty(&picture) => return Ok(picture),
                 Ok(picture) if picture.len() > best.len() => best = picture,
                 Ok(_) => {}
                 Err(error) if best.is_empty() => return Err(error),
@@ -394,7 +389,7 @@ fn fitting(
         (across, down) = (down, across);
     }
     let (width, height) = (f64::from(given.0) * across, f64::from(given.1) * down);
-    let by = wanted.map_or(1.0, |wanted| f64::from(wanted) / width);
+    let by = wanted.map_or(1.0, |wanted| (f64::from(wanted) / width).min(1.0));
     let size = ((width * by).round() as u32, (height * by).round() as u32);
     (size.0 > 0 && size.1 > 0).then_some(size)
 }
@@ -479,7 +474,7 @@ mod tests {
                 let picture = stills.at(length / 2.0, exact).unwrap();
                 assert_eq!(size(&picture), (96, 54));
             }
-            let whole = Stills::open(&film(name), None).unwrap().telling().unwrap();
+            let whole = Stills::open(&film(name), Some(1280)).unwrap().telling(<[u8]>::is_empty).unwrap();
             assert_eq!(size(&whole), (192, 108));
             // The end is as good a place as any.
             assert!(stills.at(length + 10.0, true).is_ok());
@@ -502,6 +497,8 @@ mod tests {
         // A DVD for a wide screen, and what a phone took that was held upright.
         assert_eq!(fitting((720, 576), None, 0, (1024, 576), Some(640)), Some((640, 360)));
         assert_eq!(fitting((1920, 1080), None, 90, (1080, 1920), Some(640)), Some((640, 1138)));
+        // Nothing is made larger than it is.
+        assert_eq!(fitting((854, 480), None, 0, (854, 480), Some(1280)), Some((854, 480)));
         // Blocks that reach over an edge, wherever that comes to lie.
         let hd = |turned, given| fitting((1920, 1088), Some((1920, 1080)), turned, given, None);
         assert_eq!(hd(0, (1920, 1088)), Some((1920, 1080)));

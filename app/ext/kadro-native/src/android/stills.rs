@@ -16,8 +16,6 @@ use super::{
     films::{Cut, Stopper, Wrapped},
     parse, text,
 };
-use crate::stills;
-
 /// Why there is no picture.
 #[derive(Debug)]
 pub enum NoStill {
@@ -56,8 +54,8 @@ enum Film {
 }
 
 impl Stills {
-    /// Opens the video at `address`. Its pictures are `width` wide, or as
-    /// large as the video when `None`.
+    /// Opens the video at `address`. Its pictures are as large as the video, but
+    /// at most `width` wide.
     pub fn open(address: &str, width: Option<u32>) -> Result<Self, NoStill> {
         let stopper = Stopper::default();
         let film = match Cut::of(address, &stopper) {
@@ -95,8 +93,8 @@ impl Stills {
     }
 
     /// A picture that says something about the video: not the black or the
-    /// logos most begin with.
-    pub fn telling(&self) -> Result<Vec<u8>, NoStill> {
+    /// logos most begin with, which `is_empty` knows.
+    pub fn telling(&self, is_empty: impl Fn(&[u8]) -> bool) -> Result<Vec<u8>, NoStill> {
         let duration = match &self.film {
             Film::Whole { retriever, .. } => retriever.duration(),
             Film::Cut(cut) => Some(cut.duration),
@@ -107,7 +105,7 @@ impl Stills {
         let mut best = Vec::new();
         for part in [0.12, 0.3, 0.55] {
             match self.at(duration * part, false) {
-                Ok(picture) if !stills::is_empty(&picture) => return Ok(picture),
+                Ok(picture) if !is_empty(&picture) => return Ok(picture),
                 Ok(picture) if picture.len() > best.len() => best = picture,
                 Ok(_) => {}
                 Err(error) if best.is_empty() => return Err(error),
@@ -165,14 +163,26 @@ impl Retriever {
 
     /// In seconds.
     fn duration(&self) -> Option<f64> {
+        // `METADATA_KEY_DURATION`, in milliseconds.
+        Some(self.told(9)? / 1000.0).filter(|length| *length > 0.0)
+    }
+
+    /// Of the film as it is shown, in pixels.
+    fn width(&self) -> Option<u32> {
+        // `METADATA_KEY_VIDEO_ROTATION`, `…_HEIGHT`, `…_WIDTH`: what a phone took that
+        // was held upright lies on its side in the file.
+        let lies = self.told(24).is_some_and(|degrees| degrees % 180.0 == 90.0);
+        Some(self.told(if lies { 19 } else { 18 })? as u32).filter(|width| *width > 0)
+    }
+
+    /// A number that the film says of itself.
+    fn told(&self, what: i32) -> Option<f64> {
         let told = with_env(|env| {
-            // `METADATA_KEY_DURATION`, in milliseconds.
-            let what = "(I)Ljava/lang/String;";
-            let length = env.call_method(&self.0, "extractMetadata", what, &[9.into()])?.l()?;
-            text(env, length)
+            let how = "(I)Ljava/lang/String;";
+            let told = env.call_method(&self.0, "extractMetadata", how, &[what.into()])?.l()?;
+            text(env, told)
         });
-        let ms = told.ok()??.parse::<f64>().ok()?;
-        Some(ms / 1000.0).filter(|length| *length > 0.0)
+        told.ok()??.parse().ok()
     }
 
     /// See [`Stills::at`].
@@ -181,6 +191,8 @@ impl Retriever {
         let how = if exact { 3 } else { 0 };
         let at = (time.max(0.0) * 1e6) as i64;
         let quality = if width.is_some() { 82 } else { 95 };
+        // It would make a small one larger.
+        let width = width.map(|most| self.width().map_or(most, |width| width.min(most)));
         with_env(|env| {
             let picture = match width {
                 Some(width) => {

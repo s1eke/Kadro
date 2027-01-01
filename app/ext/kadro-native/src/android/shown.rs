@@ -20,8 +20,8 @@ const SOON: i64 = 1000;
 
 impl Shown {
     /// Has the picture taken that is shown by the player of one of these
-    /// addresses. The player may end right after that. It is `width` wide, or as
-    /// large as the video when `None`.
+    /// addresses. The player may end right after that. It is as large as the video,
+    /// but at most `width` wide.
     pub fn of(sources: &[String], width: Option<u32>) -> Option<Self> {
         let asked = with_env(|env| {
             let (front, shown) = (front(env)?, class(env, "app.kadro.Shown")?);

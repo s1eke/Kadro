@@ -17,16 +17,16 @@ public final class Shown {
 
     /**
      * Has the interface's thread take the picture shown by the player that has one of these addresses. That comes
-     * before all that is asked of the interface from now on, such as to end the player. The picture is so many pixels
-     * wide, or as large as the film for 0, and {@code null} where there is none.
+     * before all that is asked of the interface from now on, such as to end the player. The picture is as large as the
+     * film, but at most so many pixels wide if that is not 0, and {@code null} where there is none.
      */
-    public static Future<Bitmap> picture(Activity front, String[] sources, int width) {
-        FutureTask<Bitmap> picture = new FutureTask<>(() -> take(front, sources, width));
+    public static Future<Bitmap> picture(Activity front, String[] sources, int most) {
+        FutureTask<Bitmap> picture = new FutureTask<>(() -> take(front, sources, most));
         new Handler(Looper.getMainLooper()).post(picture);
         return picture;
     }
 
-    private static Bitmap take(Activity front, String[] sources, int width) {
+    private static Bitmap take(Activity front, String[] sources, int most) {
         for (String source : sources) {
             ViewGroup video = Facts.video(front, source);
             MediaPlayer player = Facts.player(front, source);
@@ -42,7 +42,7 @@ public final class Shown {
                 View view = video.getChildAt(at);
                 if (!(view instanceof TextureView) || wide <= 0 || high <= 0) continue;
                 // The texture holds the film's own pixels, however large it is shown.
-                if (width <= 0) return ((TextureView) view).getBitmap(wide, high);
+                int width = most > 0 ? Math.min(most, wide) : wide;
                 return ((TextureView) view).getBitmap(width, Math.max(1, Math.round((float) width * high / wide)));
             }
         }
