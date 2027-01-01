@@ -84,6 +84,9 @@ export function pageAt<T>(index: () => number, make: () => T): T {
   }
 }
 
+/** For a page: whether another one lies below it, to which it leads back. */
+export const useDeep = () => untracked(inStack) > 0;
+
 /** For a page: whether another one lies over it. */
 export function useCovered() {
   const mine = inStack;

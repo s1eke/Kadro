@@ -1,7 +1,7 @@
 import { type JSX, platform, safeArea, Text, View } from "nsh";
 import { NavPage, TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
-import { layout, nav, sideWidth, touch, useCovered } from "../nav";
+import { layout, nav, sideWidth, touch, useCovered, useDeep } from "../nav";
 import { Button } from "./button";
 import { Light } from "./light";
 
@@ -25,7 +25,7 @@ export function Page(props: {
   testID?: string;
   children: JSX.Element;
 }) {
-  const deep = nav.routes().length > 1;
+  const deep = useDeep();
   const covered = useCovered();
   const own = () => !touch || !deep || aside();
   const large = () => touch && !deep && layout() === "narrow";

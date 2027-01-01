@@ -349,6 +349,18 @@ describe("on a phone", () => {
     await app.waitFor("id:library");
   });
 
+  test("a tab begins with a title of its own, also when it was left further in", async () => {
+    const app = await phone();
+    await app.press("role:tab[Library]");
+    await app.press("History");
+    await app.waitFor("id:history");
+    await app.press("role:tab[Files]");
+    await app.waitFor("role:header[Files]");
+    await app.press("role:tab[Library]");
+    await app.back();
+    await app.waitFor("role:header[Library]");
+  });
+
   test("the player closes a panel first, then itself", async () => {
     const app = await phone();
     await opensAddress(app);
