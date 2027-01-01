@@ -23,11 +23,30 @@ fn store() -> Result<&'static Arc<CredentialStore>, String> {
     #[cfg(target_os = "windows")]
     let opened = windows_native_keyring_store::Store::new();
     #[cfg(target_os = "android")]
-    let opened = android_native_keyring_store::Store::new();
+    let opened = on_android();
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
     let opened = zbus_secret_service_keyring_store::Store::new();
     let opened = opened.map_err(|error| error.to_string())?;
     Ok(STORE.get_or_init(|| opened))
+}
+
+/// The one on Android. Its key never leaves the phone, and goes when the app goes. A backup
+/// brings the passwords back without it, here or on another phone: nobody can read them any
+/// more, and the store does not open as long as they are there. So they are deleted, and the
+/// servers ask for them once more.
+#[cfg(target_os = "android")]
+fn on_android() -> Result<Arc<android_native_keyring_store::Store>, Error> {
+    use std::collections::HashMap;
+
+    use android_native_keyring_store::Store;
+
+    match Store::new() {
+        Err(Error::BadStoreFormat(why)) if Store::delete(&HashMap::new())? => {
+            log::warn!("the passwords are lost: {why}");
+            Store::new()
+        }
+        opened => opened,
+    }
 }
 
 fn entry(name: &str) -> Result<Entry, String> {
