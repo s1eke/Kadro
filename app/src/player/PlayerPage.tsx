@@ -27,7 +27,7 @@ import { KEYS } from "./keys";
 import { lines, remedy } from "./lacks";
 import { around, fitted } from "./picture";
 import { QueuePanel } from "./QueuePanel";
-import { leave, origin, playerShown, setsOut, useNews } from "./queue";
+import { current, leave, origin, playerShown, setsOut, useNews } from "./queue";
 import { createSession, playerIsOurs, type Session } from "./session";
 import { createSounds } from "./sounds";
 import { createStage } from "./stage";
@@ -180,7 +180,7 @@ export function PlayerPage() {
             <Still
               src={null}
               // The one that its card has, or the colour would change when its server tells another.
-              title={session.item()?.title ?? ""}
+              title={filmIn(session)?.title ?? ""}
               loading={!session.rolling() && !session.failure()}
               plain
               class="flex-1"
@@ -216,9 +216,12 @@ export function PlayerPage() {
   );
 }
 
+/** The film that is on. While the page is made, the session has not taken it up yet. */
+const filmIn = (session: Session) => session.item() ?? current();
+
 /** What is known of its picture. */
 function stillIn(session: Session) {
-  const item = session.item();
+  const item = filmIn(session);
   return item ? stillOf({ ...item, media: session.opened()?.media ?? item.media }) : null;
 }
 
@@ -251,8 +254,9 @@ function Picture(props: { session: Session; arrival: ReturnType<typeof useArriva
   const { session } = props;
   const { landed, seen } = props.arrival;
   const still = () => stillIn(session);
+  const film = () => filmIn(session);
   return (
-    <View {...flying(session.item() ? keyOf(session.item()!.place) : undefined)} class="flex-1 bg-black">
+    <View {...flying(film() ? keyOf(film()!.place) : undefined)} class="flex-1 bg-black">
       <Each of={session.opened() ? [session.opened()!] : []} key={(opened) => opened.src}>
         {(opened) => (
           <Video
@@ -277,7 +281,7 @@ function Picture(props: { session: Session; arrival: ReturnType<typeof useArriva
         )}
       </Each>
       <View class={`absolute inset-0 ${CLEARS} ${seen() ? "opacity-0" : "opacity-100"}`}>
-        <Still src={still()} title={session.item()?.title ?? ""} plain class="flex-1" />
+        <Still leads src={still()} title={film()?.title ?? ""} plain class="flex-1" />
       </View>
     </View>
   );
