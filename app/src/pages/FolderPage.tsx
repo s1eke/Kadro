@@ -324,8 +324,8 @@ function Heads(props: { order: Order }) {
     <View class="px-[calc(var(--page)-10px)]">
       <View class="h-8 flex-row items-center gap-3 px-2.5">
         <Head by="name" text={t("sort.name")} class="flex-1" />
-        <Head text="" class={LANES.seen} />
-        <Head text={t("column.length")} class={LANES.length} />
+        {/* Over the lane of what was seen as well, which has no name: some languages have a long word for it. */}
+        <Head text={t("column.length")} class="w-43" />
         <Head by="size" text={t("sort.size")} class={`justify-end ${LANES.size}`} />
         <Head by="modified" text={t("sort.modified")} class={`justify-end ${LANES.modified}`} />
       </View>
