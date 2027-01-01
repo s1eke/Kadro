@@ -2,7 +2,7 @@
 import "./assets/fonts/MartianMono-CnMd.ttf";
 import "./assets/fonts/MartianMono-CnRg.ttf";
 import { Player, System } from "kadro-native";
-import { effect, lifecycle, mount, platform, setColorScheme, View } from "nsh";
+import { effect, lifecycle, mount, platform, setColorScheme, signal, View } from "nsh";
 import { NavStack } from "nsh/base";
 import { Application, Window } from "nsh/desktop";
 import { setLocale, t } from "nsh/i18n";
@@ -12,11 +12,12 @@ import { playerShown } from "./src/player/queue";
 import { Forms } from "./src/shell/Forms";
 import { Shell } from "./src/shell/Shell";
 import { speaking } from "./src/store/language";
-import { broken, given, start, started } from "./src/store/library";
+import { broken, given, start, started, unfinished } from "./src/store/library";
 import { opening, playArguments, playHandedOver, playPaths } from "./src/store/open";
 import { settings } from "./src/store/settings";
 import { Questions } from "./src/ui/dialog";
 import { useFonts } from "./src/ui/fonts";
+import { led } from "./src/ui/picture";
 import { Failed } from "./src/ui/state";
 import { Notices, say } from "./src/ui/toast";
 import { useTouchSizes } from "./src/ui/touch";
@@ -32,6 +33,8 @@ Application.on("reopen", show);
 
 /** How long the film that Kadro was started for has the window to itself before it is there, in milliseconds. */
 const ALONE = 1000;
+/** How long the first page waits for its large picture, in milliseconds. */
+const PATIENCE = 150;
 
 function App() {
   useFonts();
@@ -49,6 +52,14 @@ function App() {
     const timer = setTimeout(() => opening.set(false), ALONE);
     return () => clearTimeout(timer);
   });
+  // The first page is there with its large picture, not with a dark place for it.
+  const late = signal(false);
+  effect(() => {
+    if (!started()) return;
+    const timer = setTimeout(() => late.set(true), PATIENCE);
+    return () => clearTimeout(timer);
+  });
+  const waits = () => !late() && !led() && !!unfinished()?.length;
   let chosen = false;
   effect(() => {
     const language = speaking();
@@ -86,7 +97,7 @@ function App() {
   return (
     <View class="flex-1 bg-background text-body text-foreground">
       <If when={started() && !opening()} else={<Beginning />}>
-        <NavStack state={root} class="flex-1">
+        <NavStack state={root} class={`flex-1 ${waits() ? "opacity-0" : ""}`}>
           {(route) => (route.name === "player" ? <PlayerPage /> : <Shell />)}
         </NavStack>
         <Forms />

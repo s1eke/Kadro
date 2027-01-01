@@ -28,6 +28,8 @@ export interface CardProps {
   label?: string;
   /** What is around it has a viewfinder for all of its cards. */
   unframed?: boolean;
+  /** It is the large one of a page, there from the start. */
+  leads?: boolean;
   ref?: (view: ViewRef) => void;
   /** The pointer rests on it, or the keyboard came to it. */
   onRest?: () => void;
@@ -157,6 +159,7 @@ export function LargeCard(props: CardProps) {
         <View class={`flex-1 ${GROUP_PRESS}`}>
           <Still
             plain
+            leads={props.leads}
             src={props.still}
             title={props.title}
             loading={props.loading}

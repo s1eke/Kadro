@@ -73,7 +73,9 @@ function Place<T>(props: {
   onRest?: () => void;
 }) {
   const shot = computed(() => props.shotOf(props.item, props.index));
-  const rising = untracked(() => props.coming(props.index));
+  /** The first of the large ones is what its page begins with. */
+  const leads = untracked(() => !!props.large && props.index === 0);
+  const rising = leads ? undefined : untracked(() => props.coming(props.index));
   let card: ViewRef | undefined;
   props.film.lay(() => card, () => props.index);
   const Kind = untracked(() => props.large) ? LargeCard : Card;
@@ -84,6 +86,7 @@ function Place<T>(props: {
           {...shot()}
           width={props.width}
           unframed={!!props.onRest && !props.large}
+          leads={leads}
           ref={(view) => (card = view)}
           onFocus={() => props.onFocus?.()}
           onRest={() => props.onRest?.()}

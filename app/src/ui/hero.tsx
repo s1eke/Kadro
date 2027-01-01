@@ -50,6 +50,7 @@ function Scene(props: { film: HeroFilm; key_: string; first: boolean }) {
     <View class="absolute inset-0" style={motion.style}>
       <Still
         plain
+        leads={first}
         src={film().still}
         title={film().title}
         loading={film().loading}

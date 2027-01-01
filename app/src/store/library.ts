@@ -34,13 +34,20 @@ export const changes = computed(() => watched()());
 /** Android: goes up when other apps give Kadro something to play. */
 export const given = computed(() => changes().given);
 
+const readUnfinished = () => Library.unfinished(24);
+/** What was begun, as it was at the start. */
+let begun: Media[] | undefined;
+
 /** Opens the library. Before it resolved nothing else of the core works. */
 export async function start() {
   broken.set(null);
   try {
     const now = await System.start();
     restore(now.settings);
-    watched.set(await Library.changes());
+    // The first page is there with its large picture, and not a moment before it.
+    const [seen, films] = await Promise.all([Library.changes(), readUnfinished().catch(() => undefined)]);
+    begun = films;
+    watched.set(seen);
     allFiles.set(Browser.allFiles());
     started.set(now);
   } catch (error) {
@@ -56,7 +63,11 @@ const historyKey = when(() => changes().history);
 const playlistsKey = () => (started() ? `${changes().playlists}/${changes().history}` : null);
 const sourcesKey = when(() => changes().sources);
 
-export const unfinished = resource(historyKey, () => Library.unfinished(24));
+export const unfinished = resource(historyKey, () => {
+  const known = begun;
+  begun = undefined;
+  return known ?? readUnfinished();
+});
 export const playlists = resource(playlistsKey, () => Library.playlists(), { initialValue: [] });
 export const servers = resource(sourcesKey, () => Sources.list(), { initialValue: [] });
 

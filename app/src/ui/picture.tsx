@@ -1,8 +1,11 @@
 // Pictures out of videos, and what stands for one that there is none of (DESIGN.md, 没有画面的影片).
-import { Canvas, cleanup, computed, createAnimatedValue, Image, signal, View } from "nsh";
+import { Canvas, cleanup, computed, createAnimatedValue, Image, signal, untracked, View } from "nsh";
 import { markOf, retake } from "../store/library";
 import { oklch } from "./colour";
 import { CLOSER, moves, MS } from "./motion";
+
+/** Since Kadro was started a page had its large picture, or turned out to have none. */
+export const led = signal(false);
 
 /** A picture out of a video. `class` says how large it is and how round its corners are. */
 export function Still(props: {
@@ -20,6 +23,8 @@ export function Still(props: {
   plain?: boolean;
   /** The picture is in, or cannot be read. Who wants to know has it appear: it does not fade in by itself. */
   onSettled?: () => void;
+  /** It is the large one of a page: it is there with the page, and fades in only if that takes longer. */
+  leads?: boolean;
   class?: string;
 }) {
   /** The picture that is in, and the one that cannot be read. */
@@ -29,9 +34,17 @@ export function Still(props: {
   const empty = () => none() || there() !== props.src;
   /** Until a picture has come in, what stood there for it stays. Where nothing did, nothing comes for that moment. */
   const standsIn = computed<boolean>((before) => none() || (before === true && there() !== props.src));
+  const leads = untracked(() => props.leads);
+  const waited = signal(!leads);
+  const soon = leads ? setTimeout(() => waited.set(true), MS.press) : undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  cleanup(() => clearTimeout(timer));
-  const fade = () => (props.onSettled ? 0 : MS.tint);
+  cleanup(() => [soon, timer].forEach(clearTimeout));
+  const settled = () => {
+    if (leads) led.set(true);
+    props.onSettled?.();
+  };
+  if (leads && untracked(none)) queueMicrotask(settled);
+  const fade = () => (props.onSettled || !waited() ? 0 : MS.tint);
   return (
     // No ground under a picture: it would show as a line along the round corners.
     <View sharedElement={props.shared} class={`overflow-hidden ${empty() ? "bg-frame" : ""} ${props.class ?? ""}`}>
@@ -49,12 +62,12 @@ export function Still(props: {
               onLoad={() => {
                 const path = src();
                 timer = setTimeout(() => there.set(path), fade());
-                props.onSettled?.();
+                settled();
               }}
               onError={() => {
                 lost.set(src());
                 retake(src());
-                props.onSettled?.();
+                settled();
               }}
             />
           )}
