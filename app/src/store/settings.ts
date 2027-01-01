@@ -19,6 +19,8 @@ export interface Settings {
   hiddenFolders: string[];
   serverFolders: ServerFolder[];
   browseAs: "list" | "grid";
+  /** Folders of this device that are shown whole: all the videos below them, and not the folders those are in. */
+  wholeFolders: string[];
   sortBy: "name" | "modified" | "size";
   sortDown: boolean;
   /** The same for all the videos of a phone, which are too many to go by name. */
@@ -59,6 +61,7 @@ const DEFAULTS: Settings = {
   serverFolders: [],
   // In a wide window a list shows no pictures. On a phone it does, and more films at once.
   browseAs: platform.desktop ? "grid" : "list",
+  wholeFolders: [],
   sortBy: "name",
   sortDown: false,
   deviceSortBy: "modified",

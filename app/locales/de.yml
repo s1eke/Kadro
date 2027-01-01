@@ -81,8 +81,10 @@ day:
 
 folder:
   card: "Karte %{name}"
+  allVideos: Alle Videos zeigen
   asGrid: Als Bilder zeigen
   asList: Als Liste zeigen
+  byFolder: Nach Ordnern zeigen
   documents: Kadros Ordner
   downloads: Downloads
   empty: Hier sind keine Videos
@@ -105,6 +107,7 @@ sort:
   up: Aufsteigend
 
 column:
+  folder: Ordner
   length: Dauer
 
 open:

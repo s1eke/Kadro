@@ -86,6 +86,16 @@ impl Browser {
         Ok(list(place).await?)
     }
 
+    /// All the videos in a folder on this device, those in the folders below it
+    /// too: first its own, then those of one folder after the other. Rejects for
+    /// one on a server, which would have to be asked about every folder there.
+    pub async fn all(place: Place) -> Result<Listing, JsError> {
+        if place.kind != PlaceKind::File {
+            return Err(Failure::new("unavailable", "it is not on this device").into());
+        }
+        Ok(joined(blocking(move || list_files(&place, true)).await)?)
+    }
+
     /// The videos in the folder a video is in, in order, itself included: to
     /// play on with the next one.
     pub async fn siblings(place: Place) -> Result<Vec<Entry>, JsError> {
@@ -276,21 +286,27 @@ pub fn parent(place: &Place) -> Option<Place> {
 
 async fn list(place: Place) -> Result<Listing, Failure> {
     if place.kind == PlaceKind::File {
-        let listed = blocking(move || {
-            let core = core()?;
-            let folder = PathBuf::from(&place.path);
-            let files = kadro_files::browse(&folder)?.into_iter();
-            let shown = files.filter(|file| file.folder || is_video(&file.name));
-            let entries: Vec<Entry> = shown.map(entry_of_file).collect();
-            core.covers.only(&place, entries.iter().map(|entry| &entry.place));
-            Ok(Listing { way: way_to(&folder), entries: known(&core, entries)? })
-        });
-        return joined(listed.await);
+        return joined(blocking(move || list_files(&place, false)).await);
     }
     match spot(&place).await? {
         Some(folder) => list_server(folder, place.source).await,
         None => Err(Failure::new("address", "this is no folder")),
     }
+}
+
+/// What is in a folder on this device: folders and videos, or `all` the videos in it and below it.
+fn list_files(place: &Place, all: bool) -> Result<Listing, Failure> {
+    let core = core()?;
+    let folder = Path::new(&place.path);
+    let (files, folders) = match all {
+        true => kadro_files::videos_below(folder)?,
+        false => (kadro_files::browse(folder)?, vec![folder.to_owned()]),
+    };
+    let shown = files.into_iter().filter(|file| file.folder || is_video(&file.name));
+    let entries: Vec<Entry> = shown.map(entry_of_file).collect();
+    let folders: Vec<Place> = folders.iter().filter_map(|path| path.to_str()).map(Place::file).collect();
+    core.covers.only(&folders, entries.iter().map(|entry| &entry.place));
+    Ok(Listing { way: way_to(folder), entries: known(&core, entries)? })
 }
 
 /// What is in a folder on a server, `source` if the user added it.
@@ -319,7 +335,7 @@ async fn list_server(folder: Spot, source: Option<i64>) -> Result<Listing, Failu
             })
             .collect();
         entries.sort_by(|a, b| kadro_files::in_order((&a.name, a.folder), (&b.name, b.folder)));
-        core.covers.only(&folder.place(&path), entries.iter().map(|entry| &entry.place));
+        core.covers.only(&[folder.place(&path)], entries.iter().map(|entry| &entry.place));
         let name = name.flatten().map(|source| source.name);
         let name = name.or_else(|| folder.drive.address().host_str().map(str::to_owned));
         Ok(Listing {

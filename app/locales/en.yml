@@ -81,8 +81,10 @@ day:
 
 folder:
   card: "Card %{name}"
+  allVideos: Show all videos
   asGrid: Show pictures
   asList: Show as a list
+  byFolder: Show by folder
   documents: Kadro’s folder
   downloads: Downloads
   empty: No videos here
@@ -105,6 +107,7 @@ sort:
   up: Ascending
 
 column:
+  folder: Folder
   length: Length
 
 open:

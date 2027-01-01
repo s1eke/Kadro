@@ -81,8 +81,10 @@ day:
 
 folder:
   card: "Карта %{name}"
+  allVideos: Показать все видео
   asGrid: Показать кадрами
   asList: Показать списком
+  byFolder: Показать по папкам
   documents: Папка Kadro
   downloads: Загрузки
   empty: Здесь нет видео
@@ -105,6 +107,7 @@ sort:
   up: По возрастанию
 
 column:
+  folder: Папка
   length: Длительность
 
 open:

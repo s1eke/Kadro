@@ -81,8 +81,10 @@ day:
 
 folder:
   card: "記憶卡 %{name}"
+  allVideos: 顯示全部影片
   asGrid: 顯示畫面
   asList: 顯示清單
+  byFolder: 依資料夾顯示
   documents: Kadro 的資料夾
   downloads: 下載項目
   empty: 這裡沒有影片
@@ -105,6 +107,7 @@ sort:
   up: 遞增
 
 column:
+  folder: 資料夾
   length: 長度
 
 open:

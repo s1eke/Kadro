@@ -5,7 +5,7 @@ import { layout, nav } from "../nav";
 import { fromEntry, play } from "../player/queue";
 import { cardOf, entriesOf, noteOf } from "../store/actions";
 import { serverAsk } from "../store/asks";
-import { bytes, clock, date } from "../store/format";
+import { bytes, clock, date, labelOf } from "../store/format";
 import {
   foldersKey,
   isTop,
@@ -17,7 +17,7 @@ import {
   servers,
   stillOf,
 } from "../store/library";
-import { calledAt } from "../store/places";
+import { calledAt, pathBelow, wayBelow } from "../store/places";
 import { change, settings, type Settings } from "../store/settings";
 import { isKept, keepEntry } from "../store/sources";
 import { ofGuest, ofServer } from "../store/words";
@@ -37,10 +37,22 @@ import { useTable } from "../ui/table";
 export function FolderPage(props: { place: Place; title: string; way?: Crumb[] }) {
   // A server that was changed may let Kadro in now.
   const server = () => (props.place.source ? JSON.stringify(servers().find(({ id }) => id === props.place.source)) : "");
+  const { kind, path } = untracked(() => props.place);
+  /** Not one on a server: that would have to be asked about every folder there is below it. */
+  const whole = () => kind === "file" && settings.wholeFolders().includes(path);
+  const turn = () => {
+    const others = settings.wholeFolders().filter((folder) => folder !== path);
+    change("wholeFolders", whole() ? others : [...others, path]);
+  };
   const listing = resource(
-    () => `${foldersKey()} ${server()}`,
-    () => Browser.list(props.place),
+    () => `${foldersKey()} ${server()} ${whole()}`,
+    async () => {
+      const all = whole();
+      return { all, ...(await (all ? Browser.all(props.place) : Browser.list(props.place))) };
+    },
   );
+  /** Nothing is read yet, or not as it is wanted by now. */
+  const waits = () => listing()?.all !== whole();
   const title = () => calledAt(props.place, props.title);
   return (
     <Page
@@ -49,8 +61,19 @@ export function FolderPage(props: { place: Place; title: string; way?: Crumb[] }
       way={layout() === "narrow" ? undefined : () => <Way of={listing()?.way ?? props.way ?? []} title={title()} />}
       actions={isTop(props.place) ? undefined : () => <Pin place={props.place} name={title()} />}
     >
-      <If when={listing()} else={<NotYet error={listing.error()} place={props.place} retry={() => listing.refetch()} />}>
-        {(found) => <Videos name={keyOf(props.place)} entries={found().entries} way={found().way} />}
+      <If when={listing()}>
+        {(found) => (
+          <Videos
+            name={keyOf(props.place)}
+            entries={found().entries}
+            way={found().way}
+            folder={kind === "file" ? { place: props.place, whole: whole(), turn } : undefined}
+            waits={waits()}
+          />
+        )}
+      </If>
+      <If when={waits()}>
+        <NotYet error={listing.error()} place={props.place} retry={() => listing.refetch()} />
       </If>
     </Page>
   );
@@ -148,12 +171,25 @@ const FOLDERS = orderOf("sortBy", "sortDown");
 export const DEVICE = orderOf("deviceSortBy", "deviceSortDown");
 
 /** What a folder holds: as rows, or as cards. */
-export function Videos(props: { name: string; entries: Entry[]; way?: Crumb[]; order?: Order }) {
+export function Videos(props: {
+  name: string;
+  entries: Entry[];
+  way?: Crumb[];
+  order?: Order;
+  /** One that can be shown `whole`: all the videos below it, and no folders. */
+  folder?: { place: Place; whole: boolean; turn: () => void };
+  /** The entries are on their way. Only what can be done with them is there. */
+  waits?: boolean;
+}) {
   const order = untracked(() => props.order) ?? FOLDERS;
+  const whole = () => !!props.folder?.whole;
+  /** The folder a video is in, where they come from several. */
+  const where = (entry: Entry) => (whole() ? wayBelow(props.folder!.place, entry.place) : undefined);
   const search = signal("");
   const shown = computed(() => {
     const words = search().trim().toLowerCase();
-    const found = words ? props.entries.filter((entry) => entry.name.toLowerCase().includes(words)) : [...props.entries];
+    const called = (entry: Entry) => (whole() ? pathBelow(props.folder!.place, entry.place) : entry.name).toLowerCase();
+    const found = words ? props.entries.filter((entry) => called(entry).includes(words)) : [...props.entries];
     const by = order.by();
     const turn = order.down() ? -1 : 1;
     // Those that came at the same time stay in the order of their names.
@@ -207,7 +243,7 @@ export function Videos(props: { name: string; entries: Entry[]; way?: Crumb[]; o
 
   return (
     <>
-      <If when={props.entries.length > 0}>
+      <If when={props.entries.length > 0 || whole() || props.waits}>
         <View class={`flex-row items-center gap-1.5 ${INSET} pb-2 pt-1`}>
           <Search
             value={search()}
@@ -237,6 +273,16 @@ export function Videos(props: { name: string; entries: Entry[]; way?: Crumb[]; o
               ]}
             />
           </If>
+          <If when={whole() || props.waits || props.entries.some((entry) => entry.folder) ? props.folder : null}>
+            {(folder) => (
+              <Button
+                kind="ghost"
+                icon={whole() ? "folder" : "film"}
+                label={whole() ? t("folder.byFolder") : t("folder.allVideos")}
+                onPress={() => folder().turn()}
+              />
+            )}
+          </If>
           <Button
             kind="ghost"
             icon={cards() ? "list" : "layout-grid"}
@@ -248,61 +294,65 @@ export function Videos(props: { name: string; entries: Entry[]; way?: Crumb[]; o
             icon="play"
             text={layout() === "narrow" ? undefined : t("action.playAll")}
             label={t("action.playAll")}
-            disabled={videos().length === 0}
+            disabled={props.waits || videos().length === 0}
             onPress={() => play(videos().map(fromEntry))}
           />
         </View>
       </If>
-      <If
-        when={grid()}
-        else={
-          <>
-            <If when={layout() === "wide" && shown().length > 0}>
-              <Heads order={order} />
-            </If>
-            <Rows
-              each={shown()}
-              keyOf={(entry) => keyOf(entry.place)}
-              rowHeight={layout() === "wide" ? 40 : 60}
-              empty={nothing()}
-            >
-              {(entry, _index, ref) => (
-                <EntryRow
-                  entry={entry()}
-                  pictures={videos().length > 0}
-                  ref={ref}
-                  entries={() => entries(entry())}
-                  onPress={() => press(entry())}
-                />
-              )}
-            </Rows>
-          </>
-        }
-      >
-        <Grid
-          name={props.name}
-          table={table}
-          header={
-            <If when={shown().some((entry) => entry.folder)}>
-              <Folders />
-            </If>
+      <If when={!props.waits}>
+        <If
+          when={grid()}
+          else={
+            <>
+              <If when={layout() === "wide" && shown().length > 0}>
+                <Heads order={order} folder={whole()} />
+              </If>
+              <Rows
+                each={shown()}
+                keyOf={(entry) => keyOf(entry.place)}
+                rowHeight={layout() === "wide" ? 40 : 60}
+                empty={nothing()}
+              >
+                {(entry, _index, ref) => (
+                  <EntryRow
+                    entry={entry()}
+                    where={where(entry())}
+                    pictures={videos().length > 0}
+                    ref={ref}
+                    entries={() => entries(entry())}
+                    onPress={() => press(entry())}
+                  />
+                )}
+              </Rows>
+            </>
           }
-          each={videos()}
-          keyOf={(entry) => keyOf(entry.place)}
-          shotOf={(entry) => {
-            const item = fromEntry(entry);
-            return { ...cardOf(item, bytes(entry.size) || undefined), entries: () => entriesOf(item), onPress: () => press(entry) };
-          }}
-        />
+        >
+          <Grid
+            name={props.name}
+            table={table}
+            header={
+              <If when={shown().some((entry) => entry.folder)}>
+                <Folders />
+              </If>
+            }
+            each={videos()}
+            keyOf={(entry) => keyOf(entry.place)}
+            shotOf={(entry) => {
+              const item = fromEntry(entry);
+              const aside = [where(entry), bytes(entry.size)].filter(Boolean).join(" · ");
+              return { ...cardOf(item, aside || undefined), entries: () => entriesOf(item), onPress: () => press(entry) };
+            }}
+          />
+        </If>
       </If>
     </>
   );
 }
 
-const LANES = { seen: "w-24", length: "w-16", size: "w-20", modified: "w-24" };
+const LANES = { folder: "w-1/4", seen: "w-24", length: "w-16", size: "w-20", modified: "w-24" };
 
 /** The columns' names, which sort by them. */
-function Heads(props: { order: Order }) {
+function Heads(props: { order: Order; folder: boolean }) {
   const Head = (head: { by?: SortBy; text: string; class: string }) => (
     <If
       when={head.by}
@@ -326,6 +376,9 @@ function Heads(props: { order: Order }) {
     <View class="px-[calc(var(--page)-10px)]">
       <View class="h-8 flex-row items-center gap-3 px-2.5">
         <Head by="name" text={t("sort.name")} class="flex-1" />
+        <If when={props.folder}>
+          <Text class={`line-clamp-1 text-label text-muted-foreground ${LANES.folder}`}>{t("column.folder")}</Text>
+        </If>
         {/* Over the lane of what was seen as well, which has no name: some languages have a long word for it. */}
         <Head text={t("column.length")} class="w-43" />
         <Head by="size" text={t("sort.size")} class={`justify-end ${LANES.size}`} />
@@ -337,6 +390,8 @@ function Heads(props: { order: Order }) {
 
 function EntryRow(props: {
   entry: Entry;
+  /** The folder it is in, where there are videos of several. */
+  where?: string;
   /** There are rows with pictures, whose names a folder's lines up with. */
   pictures: boolean;
   entries: () => MenuEntry[];
@@ -350,13 +405,14 @@ function EntryRow(props: {
   const note = () => {
     if (!narrow()) return undefined;
     if (props.entry.folder) return undefined;
-    return [noteOf(item()), bytes(props.entry.size)].filter(Boolean).join(" · ");
+    return [noteOf(item()), props.where, bytes(props.entry.size)].filter(Boolean).join(" · ");
   };
   return (
     <Row
       ref={props.ref}
       title={props.entry.folder ? props.entry.name : item().title}
       note={note()}
+      label={narrow() ? undefined : labelOf(props.entry.folder ? props.entry.name : item().title, props.where)}
       class={narrow() && props.pictures ? "min-h-15" : ""}
       icon={props.entry.folder ? "folder" : "film"}
       lead={
@@ -382,6 +438,9 @@ function EntryRow(props: {
       entries={props.entries}
       onPress={props.onPress}
     >
+      <If when={!narrow() && props.where !== undefined}>
+        <Text class={`line-clamp-1 shrink-0 text-label text-muted-foreground ${LANES.folder}`}>{props.where}</Text>
+      </If>
       <If when={!narrow() && !props.entry.folder}>
         <View class={`${LANES.seen} flex-row items-center justify-end`}>
           <If when={props.entry.media?.finished}>

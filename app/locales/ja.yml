@@ -81,8 +81,10 @@ day:
 
 folder:
   card: "カード %{name}"
+  allVideos: すべての動画を表示
   asGrid: 画像で表示
   asList: リストで表示
+  byFolder: フォルダーごとに表示
   documents: Kadro のフォルダー
   downloads: ダウンロード
   empty: ここに動画はありません
@@ -105,6 +107,7 @@ sort:
   up: 昇順
 
 column:
+  folder: フォルダー
   length: 長さ
 
 open:

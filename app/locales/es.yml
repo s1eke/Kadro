@@ -81,8 +81,10 @@ day:
 
 folder:
   card: "Tarjeta %{name}"
+  allVideos: Ver todos los vídeos
   asGrid: Ver imágenes
   asList: Ver como lista
+  byFolder: Ver por carpetas
   documents: Carpeta de Kadro
   downloads: Descargas
   empty: Aquí no hay vídeos
@@ -105,6 +107,7 @@ sort:
   up: Ascendente
 
 column:
+  folder: Carpeta
   length: Duración
 
 open:

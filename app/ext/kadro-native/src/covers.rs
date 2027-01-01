@@ -198,15 +198,17 @@ impl Covers {
         cover(&path, kind.length, size_of(jpeg))
     }
 
-    /// These are the films in a folder: covers of others there are of no use.
-    pub fn only<'a>(&self, folder: &Place, films: impl IntoIterator<Item = &'a Place>) {
-        let mut kept = self.kept();
-        let below =
-            Place { path: format!("{}/", folder.path.trim_end_matches(['/', '\\'])), ..folder.clone() };
-        let folder = Name::of(&below);
+    /// These are the films in some folders: covers of others there are of no use.
+    pub fn only<'a>(&self, folders: &[Place], films: impl IntoIterator<Item = &'a Place>) {
+        let inside = |folder: &Place| {
+            let path = format!("{}/", folder.path.trim_end_matches(['/', '\\']));
+            let name = Name::of(&Place { path, ..folder.clone() });
+            (name.shelf, name.folder)
+        };
+        let folders: HashSet<(i64, u64)> = folders.iter().map(inside).collect();
         let there: HashSet<Name> = films.into_iter().map(Name::of).collect();
-        let covers =
-            kept.covers.keys().filter(|name| (name.shelf, name.folder) == (folder.shelf, folder.folder));
+        let mut kept = self.kept();
+        let covers = kept.covers.keys().filter(|name| folders.contains(&(name.shelf, name.folder)));
         let gone: Vec<Name> = covers.filter(|name| !there.contains(name)).copied().collect();
         gone.into_iter().for_each(|name| self.delete(&mut kept, name));
     }
@@ -381,12 +383,14 @@ mod tests {
         for place in &places {
             covers.keep(place, None, None, JPEG);
         }
-        covers.only(&film("/f/"), &places[1..2]);
+        covers.only(&[film("/f/")], &places[1..2]);
         let left = |covers: &Covers| places.clone().map(|place| covers.find(&place, None).is_some());
         assert_eq!(left(&covers), [false, true, true, true]);
-        covers.only(&film("/"), []);
+        covers.only(&[film("/")], []);
         assert_eq!(left(&covers), [false, true, true, false]);
         assert_eq!(covers.used(), 8);
+        covers.only(&["/", "/f/", "/f/below"].map(film), &places[2..3]);
+        assert_eq!(left(&covers), [false, false, true, false]);
         covers.forget(3);
         assert_eq!((left(&covers), covers.used()), ([false; 4], 0));
 

@@ -30,6 +30,13 @@ export function calledAt(place: Place, name: string): string {
   return folder ? nameOf(folder) : name;
 }
 
+/** The path of a video from a folder on that it is below. */
+export const pathBelow = (folder: Place, { path }: Place) => path.slice(folder.path.length).replace(/^[\\/]/, "");
+
+/** The folders on that path, in words. None for a video that is right in the folder. */
+export const wayBelow = (folder: Place, place: Place) =>
+  pathBelow(folder, place).split(/[\\/]/).slice(0, -1).join(" / ");
+
 /** Where a video is: its folder, or its server. */
 export function whereOf(place: Place): string {
   if (place.kind === "file") {

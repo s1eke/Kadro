@@ -105,15 +105,25 @@ fn told(entry: &fs::DirEntry) -> Option<(Entry, bool)> {
 /// The videos among files and folders the user opened or dropped, folders
 /// looked through, each video once.
 pub fn videos_in(paths: &[PathBuf]) -> Vec<Entry> {
-    Search { most: MOST, ..Search::default() }.through(paths)
+    Search { deepest: DEEPEST, most: MOST, ..Search::default() }.through(paths)
 }
 
 /// The newest `count` of all the videos among them, the newest first.
 pub fn newest_in(paths: &[PathBuf], count: usize) -> Vec<Entry> {
-    let mut videos = Search { most: usize::MAX, ..Search::default() }.through(paths);
+    let mut videos = Search { deepest: DEEPEST, most: usize::MAX, ..Search::default() }.through(paths);
     videos.sort_by_key(|video| Reverse(video.modified));
     videos.truncate(count);
     videos
+}
+
+/// All the videos in a folder and in those below it, each once: first its own, then those of one
+/// folder after the other. With them come the folders that were looked into.
+pub fn videos_below(folder: &Path) -> io::Result<(Vec<Entry>, Vec<PathBuf>)> {
+    // Only this one has to let Kadro in.
+    fs::read_dir(folder)?;
+    let mut search = Search { deepest: usize::MAX, most: usize::MAX, ..Search::default() };
+    search.look_into(folder, real(folder), 0);
+    Ok((search.videos, search.folders))
 }
 
 /// Where something is, whichever links lead there.
@@ -124,9 +134,11 @@ fn real(path: &Path) -> PathBuf {
 /// A walk through folders.
 #[derive(Default)]
 struct Search {
+    deepest: usize,
     most: usize,
     videos: Vec<Entry>,
-    /// Where they and the folders are. A link may lead back to a folder above it.
+    folders: Vec<PathBuf>,
+    /// Where all of that is. A link may lead back to a folder above it.
     seen: HashSet<PathBuf>,
 }
 
@@ -151,11 +163,12 @@ impl Search {
     }
 
     fn look_into(&mut self, folder: &Path, at: PathBuf, depth: usize) {
-        if depth >= DEEPEST || self.videos.len() >= self.most || !self.seen.insert(at.clone()) {
+        if depth >= self.deepest || self.videos.len() >= self.most || !self.seen.insert(at.clone()) {
             return;
         }
         // It may be closed to the user, or on a drive that is gone. Nobody knows what is in it then.
         let Ok(mut entries) = listed(folder) else { return };
+        self.folders.push(folder.to_owned());
         // A season's episodes before its extras.
         entries.sort_by_key(|(entry, _)| entry.folder);
         for (entry, is_link) in entries {
@@ -300,12 +313,31 @@ mod tests {
         assert_eq!((&root.name, root.folder), (&root.path, true));
     }
 
+    #[test]
+    fn finds_all_videos_below_a_folder() {
+        let deep = "1/2/3/4/5/6/7/8/deep.mkv";
+        let files = ["b.mkv", "a.mkv", "notes.txt", "Show/E10.mkv", "Show/E2.mkv", ".hidden/c.mkv", deep];
+        let folder = folder(&files);
+        let (videos, folders) = videos_below(folder.path()).unwrap();
+        assert_eq!(names(&videos), ["a.mkv", "b.mkv", "deep.mkv", "E2.mkv", "E10.mkv"]);
+        assert_eq!((videos[0].size, videos[0].folder), (Some(1), false));
+        assert_eq!(Path::new(&videos[2].path), folder.path().join(deep));
+        // The folder itself, eight for the deep one, and the show.
+        assert_eq!((folders.len(), &*folders[0]), (10, folder.path()));
+        let gone = folder.path().join("nothing");
+        assert!(videos_below(&gone).is_err());
+        let mut search = Search { deepest: 1, most: 1, ..Search::default() };
+        search.look_into(&gone, gone.clone(), 0);
+        assert!(search.folders.is_empty());
+    }
+
     #[cfg(unix)]
     #[test]
     fn does_not_go_round_in_circles() {
         let folder = folder(&["a/1.mkv"]);
         std::os::unix::fs::symlink(folder.path(), folder.path().join("a/up")).unwrap();
         assert_eq!(names(&videos_in(&[folder.path().to_owned()])), ["1.mkv"]);
+        assert_eq!(names(&videos_below(folder.path()).unwrap().0), ["1.mkv"]);
     }
 
     #[cfg(unix)]
@@ -316,7 +348,7 @@ mod tests {
         link(other.path(), "other");
         link(other.path(), "other again");
         link(&folder.path().join("a.mkv"), "same.mkv");
-        let videos = videos_in(&[folder.path().to_owned()]);
+        let (videos, _) = videos_below(folder.path()).unwrap();
         assert_eq!(names(&videos), ["a.mkv", "b.mkv"]);
         assert_eq!(videos[1].size, Some(1));
         // Nor does it matter in which order they are found.

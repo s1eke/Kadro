@@ -81,8 +81,10 @@ day:
 
 folder:
   card: "카드 %{name}"
+  allVideos: 모든 동영상 보기
   asGrid: 그림으로 보기
   asList: 목록으로 보기
+  byFolder: 폴더별로 보기
   documents: Kadro 폴더
   downloads: 다운로드
   empty: 여기에는 동영상이 없습니다
@@ -105,6 +107,7 @@ sort:
   up: 오름차순
 
 column:
+  folder: 폴더
   length: 길이
 
 open:

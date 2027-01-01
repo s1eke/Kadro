@@ -81,8 +81,10 @@ day:
 
 folder:
   card: "存储卡 %{name}"
+  allVideos: 看全部视频
   asGrid: 看画面
   asList: 看列表
+  byFolder: 按文件夹看
   documents: Kadro 的文件夹
   downloads: 下载
   empty: 这里没有视频
@@ -105,6 +107,7 @@ sort:
   up: 升序
 
 column:
+  folder: 文件夹
   length: 时长
 
 open:

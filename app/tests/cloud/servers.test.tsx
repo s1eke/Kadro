@@ -50,6 +50,8 @@ describe("a server", () => {
 
   test("shows its folders, and plays one as a queue", async () => {
     const app = await added(LOCKED, "Attic", true);
+    // To show all videos at once it would have to be asked about each of its folders.
+    expect(app.shows("label:Show all videos")).toBe(false);
     await app.press("Lighthouse");
     await app.waitFor("Lighthouse E10");
     expect(app.texts()).not.toContain("notes.txt");
