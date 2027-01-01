@@ -332,7 +332,8 @@ export function ThumbControls(props: PlayerParts & { up: number }) {
       <View class={beside()}>
         <Button kind="shade" size="lg" icon="rewind" label={t("command.back")} onPress={commands.run.back} />
       </View>
-      <Play commands={commands} />
+      {/* Seen on white too. */}
+      <Play commands={commands} class="shadow-[0_0_20px_rgba(0,0,0,0.35)]" />
       <View class={beside()}>
         <Button kind="shade" size="lg" icon="fast-forward" label={t("command.ahead")} onPress={commands.run.ahead} />
       </View>
