@@ -1,7 +1,7 @@
 // What the player's buttons say, on films that a player of the test plays.
 import { type App, describe, expect, open, test } from "nsh/test";
 
-async function start(platform: "linux" | "android", more: { clock?: {} } = {}) {
+async function start(platform: "linux" | "android", more: { clock?: {}; width?: number } = {}) {
   const app = await open("./parts/controls.tsx", { platform, width: 1180, height: 760, locale: "en-US", network: "live", ...more });
   await app.waitFor("text:1, on", { timeout: 10_000 });
   return app;
@@ -87,6 +87,36 @@ describe("the button that plays stands in the middle of the window", () => {
       expect(app.texts("id:speed-open")).toEqual(["2×"]);
     });
   }
+});
+
+describe("a panel whose button goes", () => {
+  const controls = (app: App) => app.texts("id:controls")[0];
+
+  test("goes with it, and the keys it had", async () => {
+    const app = await start("linux");
+    const speed = () => app.texts("id:speed-open")[0];
+    await app.press("id:speed-open");
+    for (let n = 0; n < 24 && speed() === "1×"; n++) {
+      await app.keyboard.press("tab");
+      await app.keyboard.press("right");
+    }
+    expect(speed()).toBe("1.05×");
+    // Too narrow for the button of the speed.
+    await app.setViewport(380, 760);
+    await app.waitUntil(() => controls(app) === "away");
+    await app.keyboard.press("right");
+    await app.setViewport(1180, 760);
+    expect([speed(), app.shows("id:speed")]).toEqual(["1.05×", false]);
+  });
+
+  test("lets go of the controls on a phone", async () => {
+    const app = await start("android", { width: 411 });
+    await app.press("label:Queue");
+    await app.longPress("role:button[Second]");
+    await app.press("role:menuitem[Remove from the queue]");
+    await app.waitFor("label:Queue", { state: "gone" });
+    await app.waitUntil(() => controls(app) === "away");
+  });
 });
 
 describe("when a film is over", () => {

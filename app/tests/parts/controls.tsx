@@ -57,12 +57,14 @@ function Films() {
         <Button label="There is a third" onPress={() => queue.update((now) => [...now, fromAddress(THIRD)])} />
         <Text testID="film">{`${at() + 1}, ${session.rolling() ? "on" : "not yet"}`}</Text>
         <Text testID="icon">{iconOf(commands.menu()[0])}</Text>
+        <Text testID="controls">{stage.shown() ? "there" : "away"}</Text>
       </View>
       <ContextMenu entries={commands.menu} disabled={touch}>
         <View testID="picture" class="h-40" />
       </ContextMenu>
       <View class="flex-1">
-        <If when={touch} else={<LowerBand {...parts} />}>
+        <LowerBand {...parts} />
+        <If when={touch}>
           <ThumbControls {...parts} up={0} />
         </If>
       </View>

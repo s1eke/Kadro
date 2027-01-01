@@ -44,6 +44,8 @@ export function SpeedPanel(props: { session: Session; commands: Commands }) {
   const { Seat, lay } = useSeat(() => session.rate());
   let rolled = 0;
   let unbind: (() => void) | undefined;
+  // The tape hears of no blur when it goes with the focus on it.
+  cleanup(() => unbind?.());
 
   return (
     <View class="gap-3">

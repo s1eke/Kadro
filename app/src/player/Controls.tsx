@@ -1,6 +1,6 @@
 // The controls, on the picture itself: the way back and the title along the top, the seek bar and the buttons along the
 // bottom. They come and go together.
-import { type JSX, Text, View, windowSize } from "nsh";
+import { effect, type JSX, Text, View, windowSize } from "nsh";
 import { TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
 import { roomy, touch } from "../nav";
@@ -135,6 +135,12 @@ export function LowerBand(props: PlayerParts) {
   const length = () => clock(session.duration() || null);
   const row = () =>
     fitting(windowSize().width, { others: queue().length > 1, loop: !!session.loop(), digits: length().length });
+  // A panel whose button goes has nothing to hang on. Open all the same, it would hold the controls, and take Back.
+  effect(() => {
+    const name = stage.panel();
+    const gone = name === "speed" ? !touch && !row().speed : name === "queue" && !roomy() && queue().length < 2;
+    if (gone) queueMicrotask(() => stage.panel.set(null));
+  });
   /** What its panel is for. */
   const tracks = () => t(sounds.tracks().length > 1 ? "player.tracks" : "settings.subtitles");
   const Tool = (tool: { command: Command; icon: IconName; disabled?: boolean; on?: boolean }) => (
