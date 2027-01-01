@@ -13,6 +13,8 @@ export const MS = {
   come: 360,
   /** Something small goes. */
   go: 120,
+  /** What was seen of a film makes way for the film. */
+  clear: 200,
   /** The player's controls come, and go: slower than they came, for the eye is on the film. */
   show: 180,
   hide: 260,
@@ -49,6 +51,8 @@ export const CLOSER = `transition-transform duration-${MS.scene} ease-settle mot
 export const WITH_POINTER = `transition duration-${MS.press} ease-settle ${still}`;
 /** For what is taken away once it is out of sight. */
 export const FADE_AWAY = `transition-opacity duration-${MS.go} ease-leave ${still}`;
+/** For what was seen of a film, as the film itself is there. */
+export const CLEARS = `transition-opacity duration-${MS.clear} ${still}`;
 export const SWAP = `transition duration-${MS.swap} ease-settle ${still}`;
 export const COME = `transition duration-${MS.come} ease-settle ${still}`;
 /** What pops up starts a little smaller, and is out of the way before it is small again. */

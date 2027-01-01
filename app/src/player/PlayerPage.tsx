@@ -11,7 +11,7 @@ import { whereOf } from "../store/places";
 import { settings } from "../store/settings";
 import { flying } from "../ui/flight";
 import { ContextMenu } from "../ui/menu";
-import { MS } from "../ui/motion";
+import { CLEARS, MS } from "../ui/motion";
 import { Still } from "../ui/picture";
 import { clearInPlayer, say, TALL } from "../ui/toast";
 import { beforeClosing } from "../ui/window";
@@ -65,6 +65,7 @@ export function PlayerPage() {
   });
   useMediaKeys(session);
   useNews();
+  const arrival = useArrival(session);
 
   // Where it goes on, and the way back to the start: once it does, and as long as it is this film.
   let takeBack: (() => void) | undefined;
@@ -89,8 +90,6 @@ export function PlayerPage() {
   const title = () => session.opened()?.media.title ?? session.item()?.title ?? "";
   const picture = computed(() => fitted(session.size() ?? { width: 16, height: 9 }, windowSize(), stage.filling()));
   const room = () => ({ left: 0, top: 0, ...windowSize() });
-  /** A film with nothing to show has no shape to keep: the ground in its place takes all of the window. */
-  const blind = () => (!session.pictured() || !!session.lacking()?.picture) && !stillIn(session);
   /** How high the card over the controls is, while there is one, and the one with the facts. */
   const card = signal(0);
   const facts = signal(0);
@@ -172,9 +171,22 @@ export function PlayerPage() {
         <ContextMenu entries={commands.menu} disabled={touch} fill>
           <Surface {...parts} />
         </ContextMenu>
-        <View class="pointer-events-none absolute" style={around(blind() ? room() : picture(), windowSize())}>
-          <Picture session={session} />
+        <View class="pointer-events-none absolute" style={around(picture(), windowSize())}>
+          <Picture session={session} arrival={arrival} />
         </View>
+        <If when={!stillIn(session)}>
+          {/* Nothing tells its shape: the ground has none that would have to change. */}
+          <View class={`pointer-events-none absolute inset-0 ${CLEARS} ${arrival.seen() ? "opacity-0" : ""}`}>
+            <Still
+              src={null}
+              // The one that its card has, or the colour would change when its server tells another.
+              title={session.item()?.title ?? ""}
+              loading={!session.rolling() && !session.failure()}
+              plain
+              class="flex-1"
+            />
+          </View>
+        </If>
         <Grounds {...parts} />
         <Countdown {...parts} />
         <CueLayer
@@ -210,15 +222,8 @@ function stillIn(session: Session) {
   return item ? stillOf({ ...item, media: session.opened()?.media ?? item.media }) : null;
 }
 
-/**
- * The picture, and until there is one what is known of it. While it flies in from a list, NSH has it over what stands
- * beside it, and what it flies out of too, then puts them back, or before that if they get another style. On Android a
- * film that is moved so loses its surface, and often shows nothing after. So nothing stands beside it, what it is in is
- * large enough for the way, and its own style stays as it is.
- */
-function Picture(props: { session: Session }) {
-  const { session } = props;
-  const still = () => stillIn(session);
+/** When the film takes over from what is known of it. */
+function useArrival(session: Session) {
   /**
    * The still is where it belongs. A film that is in before that would be seen beside it: it is put in while the still
    * grows, so it does not grow with it. Phones move the two as one.
@@ -233,6 +238,19 @@ function Picture(props: { session: Session }) {
   });
   /** The film's own picture is there. */
   const seen = () => landed() && session.rolling() && session.pictured() && !session.lacking()?.picture;
+  return { landed, seen };
+}
+
+/**
+ * The picture, and until there is one what is known of it. While it flies in from a list, NSH has it over what stands
+ * beside it, and what it flies out of too, then puts them back, or before that if they get another style. On Android a
+ * film that is moved so loses its surface, and often shows nothing after. So nothing stands beside it, what it is in is
+ * large enough for the way, and its own style stays as it is.
+ */
+function Picture(props: { session: Session; arrival: ReturnType<typeof useArrival> }) {
+  const { session } = props;
+  const { landed, seen } = props.arrival;
+  const still = () => stillIn(session);
   return (
     <View {...flying(session.item() ? keyOf(session.item()!.place) : undefined)} class="flex-1 bg-black">
       <Each of={session.opened() ? [session.opened()!] : []} key={(opened) => opened.src}>
@@ -258,15 +276,8 @@ function Picture(props: { session: Session }) {
           />
         )}
       </Each>
-      <View class={`absolute inset-0 transition-opacity duration-200 ${seen() ? "opacity-0" : "opacity-100"}`}>
-        <Still
-          src={still()}
-          title={session.item()?.title ?? ""}
-          loading={!session.rolling() && !session.failure()}
-          // The title has its place above.
-          plain
-          class="flex-1"
-        />
+      <View class={`absolute inset-0 ${CLEARS} ${seen() ? "opacity-0" : "opacity-100"}`}>
+        <Still src={still()} title={session.item()?.title ?? ""} plain class="flex-1" />
       </View>
     </View>
   );
