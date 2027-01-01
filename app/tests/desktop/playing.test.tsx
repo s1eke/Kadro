@@ -52,14 +52,19 @@ describe("a film", () => {
   test("runs at the speed it is told", async () => {
     const app = await plays("Harbour (2019).mp4");
     expect(clock(app).length).toBe(5400);
-    // The clock shows whole seconds.
-    expect(Math.abs((await gone(app, 5000)) - 5)).toBeLessThanOrEqual(1.2);
     await controls(app);
     await app.press("id:speed-open");
-    await app.press("role:button[3×]");
+    // That is the fastest, and more than Windows' decoders say they can do.
+    await app.drag("id:speed", { x: -600 });
+    await app.waitFor("text:4.00×");
+    await app.wait(500);
+    // The clock shows whole seconds.
+    expect(Math.abs((await gone(app, 5000)) - 20)).toBeLessThanOrEqual(2.4);
+    await controls(app);
+    await app.press("role:button[1×]");
     await app.keyboard.press("escape");
     await app.wait(500);
-    expect(Math.abs((await gone(app, 5000)) - 15)).toBeLessThanOrEqual(1.8);
+    expect(Math.abs((await gone(app, 5000)) - 5)).toBeLessThanOrEqual(1.2);
     await app.keyboard.press("space");
     await app.wait(300);
     expect(await gone(app, 1500)).toBe(0);

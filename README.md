@@ -360,7 +360,7 @@ nsh package App.tsx --target ios                                # 同上，没�
 | `crates/kadro-files/` | 本地文件夹：浏览、排序 |
 | `crates/kadro-subtitle/` | 字幕：各种格式、编码识别、和影片配对 |
 | `crates/kadro-gst/` | Linux 的播放后端 |
-| `crates/kadro-mf/` | Windows 的播放后端：把影片交给 Media Foundation，补上它缺的声音、选音轨和取画面 |
+| `crates/kadro-mf/` | Windows 的播放后端：把影片交给 Media Foundation，补上它缺的声音和 3 倍以上的速度，选音轨和取画面 |
 | `crates/kadro-sound/` | 声音解码：AC-3、DTS、TrueHD、AAC、MP2、ALAC、FLAC、Opus、Vorbis、PCM |
 | `crates/kadro-aac/` | 读 AAC 的头：声道怎么排 |
 | `crates/kadro-origin/` | 测试用的服务器：可以限速、断线、不响应 |

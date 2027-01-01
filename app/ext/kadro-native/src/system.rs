@@ -285,8 +285,8 @@ async fn install_backend() -> (bool, Option<String>) {
     }
 }
 
-/// The system's player stays the one that plays. It learns a few sounds, Kadro gets to know
-/// it, and it gets films from Kadro.
+/// The system's player stays the one that plays. It learns a few sounds and every speed, Kadro
+/// gets to know it, and it gets films from Kadro.
 #[cfg(windows)]
 async fn install_backend() -> (bool, Option<String>) {
     fn failed<T: std::fmt::Display, E: std::fmt::Display>(
@@ -296,6 +296,9 @@ async fn install_backend() -> (bool, Option<String>) {
     }
     if let Some(error) = failed(blocking(kadro_mf::decode_sounds).await) {
         log::warn!("films with Dolby's sounds or DTS do not play: {error}");
+    }
+    if let Some(error) = failed(blocking(kadro_mf::decode_at_any_speed).await) {
+        log::warn!("films stand still above 2× or 3×: {error}");
     }
     kadro_mf::give(crate::films::given);
     if let Some(error) = failed(run_on_main_thread(kadro_mf::watch).await) {

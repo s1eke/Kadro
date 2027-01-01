@@ -1,7 +1,7 @@
 #!/bin/sh
 # Makes the films the tests play, with FFmpeg: two seconds with five sounds, one as most
-# films are, some with a single sound that Windows does not know, or not well, and recordings
-# that were cut short.
+# films are, a longer one without a sound, some with a single sound that Windows does not
+# know, or not well, and recordings that were cut short.
 set -eu
 cd "$(dirname "$0")"
 
@@ -20,6 +20,9 @@ ffmpeg -v error -y -f lavfi -i testsrc2=s=96x54:r=10:d=2 -f lavfi -i "$six" -f l
 ffmpeg -v error -y -f lavfi -i testsrc2=s=96x54:r=10:d=1 -f lavfi -i "$two" -t 1 \
 	-c:v libx264 -crf 40 -pix_fmt yuv420p -c:a aac -b:a 32k \
 	-fflags +bitexact -flags:v +bitexact -flags:a +bitexact usual.mp4
+
+ffmpeg -v error -y -f lavfi -i testsrc2=s=96x54:r=10:d=20 -c:v libx264 -crf 40 -g 50 -pix_fmt yuv420p \
+	-fflags +bitexact -flags:v +bitexact long.mp4
 
 single() { # file, sound, FFmpeg's options
 	file=$1

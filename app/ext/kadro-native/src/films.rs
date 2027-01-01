@@ -272,6 +272,7 @@ mod tests {
         engine::begin();
         kadro_mf::watch().unwrap();
         kadro_mf::decode_sounds().unwrap();
+        kadro_mf::decode_at_any_speed().unwrap();
         kadro_mf::give(given);
         let core = start(None, None).unwrap();
         compare(&core.streams, |url, watched| {

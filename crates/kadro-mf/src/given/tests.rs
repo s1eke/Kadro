@@ -22,7 +22,7 @@ use windows::Win32::Media::MediaFoundation::{
 use windows::core::HSTRING;
 
 use super::*;
-use crate::{Stills, choose_sound, decode_sounds, film, watch};
+use crate::{Stills, choose_sound, decode_at_any_speed, decode_sounds, film, watch};
 
 fn runtime() -> &'static Runtime {
     static RUNTIME: OnceLock<Runtime> = OnceLock::new();
@@ -295,6 +295,7 @@ impl Playing {
         engine::begin();
         watch().unwrap();
         decode_sounds().unwrap();
+        decode_at_any_speed().unwrap();
         let alone = (!can_be_heard()).then(|| lock(&ALONE));
         let (engine, heard) = engine::player();
         unsafe { engine.SetSource(&BSTR::from(address)).unwrap() };
@@ -335,11 +336,20 @@ impl Playing {
 
     /// By how much its clock goes on in a while.
     fn goes_on_for(&self, wait: Duration) -> f64 {
-        let (before, end) = (self.time(), Instant::now() + wait);
-        while Instant::now() < end {
-            engine::turn(&self.engine);
-        }
+        let before = self.time();
+        self.shows_for(wait);
         self.time() - before
+    }
+
+    /// The times of the pictures that it shows in a while.
+    fn shows_for(&self, wait: Duration) -> Vec<f64> {
+        let (mut shown, end) = (Vec::new(), Instant::now() + wait);
+        while Instant::now() < end {
+            shown.extend(engine::turn(&self.engine));
+        }
+        // Without a graphics card it takes each one for new every time it is asked.
+        shown.dedup();
+        shown
     }
 
     fn goes_to(&self, time: f64) {
@@ -430,6 +440,31 @@ fn a_film_without_a_sound_waits_when_it_is_told_to() {
     playing.until(MF_MEDIA_ENGINE_EVENT_ENDED);
 }
 
+/// Windows' decoder says that it does no more than 3×. By itself a player shows only the keyframes
+/// of the first film beyond that, one in five seconds. The second one, which comes from Kadro, goes
+/// on at 3×.
+#[test]
+fn every_picture_is_shown_at_any_speed() {
+    let file = format!("file:///{}", path("long.mp4").display()).replace('\\', "/");
+    // With so many pictures in a second of the film.
+    for (address, rate, speeds) in [(file, 10.0, [4.0, 1.0].as_slice()), (unpacked("mute.mkv"), 25.0, &[4.0])]
+    {
+        let playing = Playing::of(&address);
+        playing.plays();
+        for &speed in speeds {
+            unsafe { playing.engine.SetPlaybackRate(speed).unwrap() };
+            // It takes a moment until that is so.
+            playing.goes_on_for(Duration::from_millis(400));
+            let (before, began) = (playing.time(), Instant::now());
+            let shown = playing.shows_for(Duration::from_secs(1));
+            let went = playing.time() - before;
+            let goes = went / began.elapsed().as_secs_f64();
+            assert!((goes / speed - 1.0).abs() < 0.1, "{address} goes at {goes}× in place of {speed}×");
+            assert!(shown.len() as f64 > went * rate / 2.0, "at {speed}× {address} shows {shown:?}");
+        }
+    }
+}
+
 #[test]
 fn windows_reads_other_films_as_files() {
     let playing = Playing::of(&whole("usual.mp4", usize::MAX));
@@ -471,6 +506,7 @@ fn a_film_that_is_lost_on_the_way_fails() {
 
 #[test]
 fn pictures_are_taken_out_of_films_it_gives() {
+    decode_at_any_speed().unwrap();
     for address in [unpacked("cut.mkv"), whole("usual.mp4", usize::MAX)] {
         let stills = Stills::open(&address, None).unwrap();
         for exact in [false, true] {

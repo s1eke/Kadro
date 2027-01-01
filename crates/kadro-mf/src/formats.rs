@@ -3,7 +3,7 @@
 
 use std::{
     collections::HashSet,
-    ptr,
+    ptr, slice,
     sync::{Mutex, PoisonError},
 };
 
@@ -130,7 +130,7 @@ fn has_decoder(category: GUID, kind: GUID, format: GUID) -> bool {
     }
     let all =
         MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_ASYNCMFT | MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_LOCALMFT;
-    let has = !decoders(category, kind, format, all).is_empty();
+    let has = !decoders(category, Some((kind, format)), all).is_empty();
     if has {
         found().get_or_insert_default().insert(format);
     }
@@ -139,15 +139,35 @@ fn has_decoder(category: GUID, kind: GUID, format: GUID) -> bool {
 
 /// Windows' own decoders for a format, the best one first.
 pub fn theirs(category: GUID, kind: GUID, format: GUID) -> Vec<IMFActivate> {
-    decoders(category, kind, format, MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER)
+    decoders(category, Some((kind, format)), MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER)
 }
 
-fn decoders(category: GUID, kind: GUID, format: GUID, flags: MFT_ENUM_FLAG) -> Vec<IMFActivate> {
-    let wanted = MFT_REGISTER_TYPE_INFO { guidMajorType: kind, guidSubtype: format };
+/// All formats that Windows' own decoders take.
+pub fn taken(category: GUID) -> HashSet<GUID> {
+    let all = decoders(category, None, MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER);
+    let formats = |one: &IMFActivate| {
+        // SAFETY: it is an array of such types, and these can be made of any bytes.
+        let types = unsafe {
+            let size = one.GetBlobSize(&MFT_INPUT_TYPES_Attributes).unwrap_or(0) as usize;
+            let mut types =
+                vec![MFT_REGISTER_TYPE_INFO::default(); size / size_of::<MFT_REGISTER_TYPE_INFO>()];
+            let bytes = slice::from_raw_parts_mut(types.as_mut_ptr().cast(), size_of_val(types.as_slice()));
+            one.GetBlob(&MFT_INPUT_TYPES_Attributes, bytes, None).map(|()| types)
+        };
+        types.unwrap_or_default().into_iter().map(|one| one.guidSubtype)
+    };
+    all.iter().flat_map(formats).collect()
+}
+
+/// Those for a format of some kind, or all.
+pub fn decoders(category: GUID, format: Option<(GUID, GUID)>, flags: MFT_ENUM_FLAG) -> Vec<IMFActivate> {
+    let wanted =
+        format.map(|(kind, format)| MFT_REGISTER_TYPE_INFO { guidMajorType: kind, guidSubtype: format });
+    let wanted = wanted.as_ref().map(ptr::from_ref);
     let (mut found, mut count) = (ptr::null_mut::<Option<IMFActivate>>(), 0);
     // SAFETY: it gives an array of so many. What is in it is ours, as is the array.
     unsafe {
-        let listed = MFTEnumEx(category, flags, Some(&wanted), None, &mut found, &mut count);
+        let listed = MFTEnumEx(category, flags, wanted, None, &mut found, &mut count);
         if listed.is_err() || found.is_null() {
             return Vec::new();
         }
@@ -173,6 +193,7 @@ mod tests {
     #[test]
     fn knows_what_there_is_a_decoder_for() {
         crate::decode_sounds().unwrap();
+        crate::decode_at_any_speed().unwrap();
         for name in ["H.264", "MPEG-4", "AAC", "AC-3", "DTS", "DTS-HD", "TrueHD", "PCM"] {
             assert!(decodes(name), "{name}");
         }

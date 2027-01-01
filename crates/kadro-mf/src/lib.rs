@@ -2,9 +2,10 @@
 //!
 //! NSH's `Video` plays through that on Windows, and stays the component that
 //! plays. [`give`] has it play films that come from Kadro itself, and [`decode_sounds`]
-//! those with sounds the system has no decoder for. [`watch`] lets the user choose
-//! between the sounds of a film and know what it is, and [`Stills`] takes pictures out
-//! of one, for lists and the seek bar.
+//! those with sounds the system has no decoder for. With [`decode_at_any_speed`] it shows
+//! every picture however fast it plays. [`watch`] lets the user choose between the sounds
+//! of a film and know what it is, and [`Stills`] takes pictures out of one, for lists and
+//! the seek bar.
 //!
 //! The crate is empty on other systems.
 
@@ -12,6 +13,7 @@
 
 mod formats;
 mod given;
+mod pictures;
 mod player;
 mod sound;
 mod still;
@@ -30,6 +32,7 @@ pub use formats::decodes;
 pub use given::{
     File, Give, Given, Gone, Packet, Packets, SCHEME, Wait, can_be_heard, give, hold, left, needs,
 };
+pub use pictures::register as decode_at_any_speed;
 pub use player::{Film, Picture, Sound, choose_sound, film, on_card, watch};
 pub use sound::register as decode_sounds;
 pub use still::{StillError, Stills, Stopper};

@@ -467,6 +467,7 @@ mod tests {
 
     #[test]
     fn takes_pictures_out_of_films() {
+        crate::decode_at_any_speed().unwrap();
         for (name, length) in [("Harbour (2019).mp4", 5400.0), ("Lighthouse/Lighthouse E01.mkv", 1440.0)] {
             let stills = Stills::open(&film(name), Some(96)).unwrap();
             assert!((stills.duration().unwrap() - length).abs() < 1.0);
