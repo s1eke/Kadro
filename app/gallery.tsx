@@ -257,6 +257,7 @@ function Large(props: { film: CardProps; row: Omit<Parameters<typeof Strip<CardP
     <View class="gap-4">
       <View class={INSET}>
         <Hero
+          table={props.row.table}
           film={{ ...props.film, key: props.film.title }}
           head={t("library.begun")}
           action={t("action.resume")}

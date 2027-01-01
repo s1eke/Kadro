@@ -1,5 +1,17 @@
 // Cards side by side: one row of them to pull, and a grid. Both keep to the same columns, so that cards stand above cards.
-import { computed, type JSX, List, type ListRef, Scroll, type ScrollRef, signal, untracked, View, type ViewRef } from "nsh";
+import {
+  computed,
+  effect,
+  type JSX,
+  List,
+  type ListRef,
+  Scroll,
+  type ScrollRef,
+  signal,
+  untracked,
+  View,
+  type ViewRef,
+} from "nsh";
 import { layout, touch } from "../nav";
 import { Button } from "./button";
 import { Card, type CardProps, LargeCard, largeHeight, pictureHeight } from "./card";
@@ -104,6 +116,12 @@ export function Strip<T>(
   const coming = useComing(untracked(() => props.name));
   const film = untracked(() => props.table)(() => props.each.length);
   let scroll: ScrollRef | undefined;
+  /** What was watched last comes first. It is to be seen there. */
+  const head = computed(() => props.each[0] && props.keyOf(props.each[0]));
+  effect(() => {
+    head();
+    untracked(() => scroll?.scrollTo({ x: 0, animated: false }));
+  });
 
   const end = () => props.each.length * grid().pitch - grid().gap + 2 * inset() - width();
   /** The last of the large cards stands at the right, with the edge of the one before it at the left. */

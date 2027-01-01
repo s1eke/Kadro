@@ -65,14 +65,14 @@ export function addTo(items: () => readonly Item[]): Entry[] {
   ];
 }
 
-/** What a video's context menu offers. `more` goes before what takes it away. */
-export function entriesOf(item: Item, more: Entry[] = []): Entry[] {
+/** What a video's context menu offers. `more` goes before what takes it away. `origin` is the group its picture is in. */
+export function entriesOf(item: Item, more: Entry[] = [], origin?: string): Entry[] {
   const { place, media } = item;
   const address = addressOf(place);
   const begun = !!media && media.position > 0;
   return [
-    { label: begun ? t("action.resume") : t("action.play"), icon: "play", run: () => void playAmong(item) },
-    begun && { label: t("action.restart"), icon: "rotate-ccw", run: () => void playAmong(item, { from: 0 }) },
+    { label: begun ? t("action.resume") : t("action.play"), icon: "play", run: () => void playAmong(item, { origin }) },
+    begun && { label: t("action.restart"), icon: "rotate-ccw", run: () => void playAmong(item, { from: 0, origin }) },
     playerShown() && { label: t("action.playNext"), icon: "corner-down-left", run: () => playNext([item]) },
     { label: t("playlist.addTo"), icon: "list-plus", more: () => addTo(() => [item]) },
     "-",

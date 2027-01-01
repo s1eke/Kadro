@@ -65,7 +65,12 @@ export const playerShown = () => root.routes().length > 1;
 export interface How {
   /** Seconds. */
   from?: number;
+  /** The group of pictures it was pressed in, on a page with several that may have it. */
+  origin?: string;
 }
+
+/** Out of which group of pictures the film flew into the player, and into which it goes back (their `sharedScope`). */
+export const origin = signal<string | undefined>(undefined);
 
 /** Plays `items`, from the one at `index` on. */
 export function play(items: readonly Item[], index = 0, how: How = {}) {
@@ -77,6 +82,7 @@ export function play(items: readonly Item[], index = 0, how: How = {}) {
     at.set(index);
     beginning.set(how.from ?? null);
     turn.update((now) => now + 1);
+    if (!playerShown()) origin.set(how.origin);
   });
   if (!playerShown()) root.push({ name: "player" });
 }

@@ -1,25 +1,27 @@
 // The film that was left last, large, with the way back into it (DESIGN.md, 横幅).
-import { computed, createMotion, effect, signal, Text, untracked, View, windowSize } from "nsh";
+import { computed, createMotion, effect, signal, Text, untracked, View, type ViewRef, windowSize } from "nsh";
 import { t } from "nsh/i18n";
 import { touch } from "../nav";
 import { labelOf } from "../store/format";
 import { Button } from "./button";
 import { type CardProps, Note } from "./card";
+import { ContextMenu, type Entry } from "./menu";
 import { come, MS, SCENE_COMES, useTurns } from "./motion";
 import { Seen, Still } from "./picture";
+import type { Table } from "./table";
 
 export interface HeroFilm extends Pick<CardProps, "still" | "title" | "loading" | "shared" | "note" | "seen" | "remote"> {
   key: string;
 }
 
-/** As high as 0.36 of its width, within these, and never more than half of the window. */
+/** As high as 0.36 of its width, within these, and never more than half of the window, if its words fit in there. */
 const PART = 0.36;
-const LEAST = 220;
+const LEAST = 232;
 const MOST = 380;
 
 /** From the left for the words, and from below, where they are. Small ones are covered with words further to the right. */
 const shadeOf = (small: boolean) => {
-  const [dark, half, none] = small ? [52, 78, 100] : [40, 64, 88];
+  const [dark, half, none] = small ? [62, 84, 100] : [40, 64, 88];
   return [
     `linear-gradient(90deg, rgba(0,0,0,0.74), rgba(0,0,0,0.6) ${dark}%, rgba(0,0,0,0.3) ${half}%, rgba(0,0,0,0) ${none}%)`,
     "linear-gradient(0deg, rgba(0,0,0,0.36), rgba(0,0,0,0) 50%)",
@@ -85,10 +87,14 @@ function Words(props: { film: HeroFilm; key_: string; head: string; low: boolean
 
 export function Hero(props: {
   film: HeroFilm;
+  /** What the arrow keys walk through: its buttons are a row of it. */
+  table: Table;
   /** What part of the library it stands at the head of. */
   head: string;
   /** What its button says. */
   action: string;
+  /** What a secondary click on it offers. */
+  entries?: () => Entry[];
   onPlay: () => void;
   onRestart?: () => void;
 }) {
@@ -96,70 +102,81 @@ export function Hero(props: {
   // A picture may take a moment to come in: until then the one before stays.
   const scenes = useTurns(key, 2 * MS.scene, () => true);
   const words = useTurns(key, MS.scene);
+  const buttons = untracked(() => props.table)(() => (props.onRestart ? 2 : 1));
+  let play: ViewRef | undefined;
+  buttons.lay(() => play, () => 0);
   const size = signal({ width: 0, height: 0 });
   const small = () => size().width < 700;
   /** On a phone on its side there is no room for a second line of the name. */
   const low = () => touch && size().height < 260;
   return (
-    <View
-      class="overflow-hidden rounded-hero shadow-[0_12px_28px_var(--umbra)]"
-      style={{ minHeight: LEAST, maxHeight: Math.max(LEAST, Math.min(MOST, windowSize().height / 2)) }}
-      onLayout={({ bounds }) => size.set(bounds.size)}
-    >
-      {/* It gives the height. A limit of its own height would take its width down with it. */}
-      <View style={{ aspectRatio: 1 / PART }} />
-      <View sharedElement={props.film.shared} class="absolute inset-0 overflow-hidden rounded-hero">
-        <Each of={scenes()} key={({ turn }) => turn}>
-          {(scene) => <Scene film={props.film} key_={scene().it} first={scene().turn === 0} />}
-        </Each>
-      </View>
-      {/* The picture is for the mouse. The keyboard and screen readers have the button. */}
+    <ContextMenu entries={() => props.entries?.() ?? []} disabled={!props.entries} of={() => play}>
       <View
-        class="absolute inset-0"
-        style={{ backgroundImage: shadeOf(small()) }}
-        focusable={false}
-        accessibilityElementsHidden
-        onPress={() => props.onPlay()}
-      />
-      <View class={`pointer-events-box-none absolute ${small() || low() ? "inset-x-6 bottom-6" : "inset-x-10 bottom-10"}`}>
-        <View class="pointer-events-none w-[56%]">
-          <Each of={words()} key={({ turn }) => turn}>
-            {(one, index) => (
-              <Words
-                film={props.film}
-                key_={one().it}
-                head={props.head}
-                low={low()}
-                first={one().turn === 0}
-                last={index() === words().length - 1}
-              />
-            )}
+        class="overflow-hidden rounded-hero shadow-[0_16px_28px_-12px_var(--umbra)]"
+        style={{ minHeight: LEAST, maxHeight: Math.max(LEAST, Math.min(MOST, windowSize().height / 2)) }}
+        onLayout={({ bounds }) => size.set(bounds.size)}
+      >
+        {/* It gives the height. A limit of its own height would take its width down with it. */}
+        <View style={{ aspectRatio: 1 / PART }} />
+        <View sharedElement={props.film.shared} class="absolute inset-0 overflow-hidden rounded-hero">
+          <Each of={scenes()} key={({ turn }) => turn}>
+            {(scene) => <Scene film={props.film} key_={scene().it} first={scene().turn === 0} />}
           </Each>
         </View>
-        <View class="pointer-events-box-none flex-row items-center gap-2 pt-4">
-          <Button
-            leads
-            kind="white"
-            size="lg"
-            icon="play"
-            text={props.action}
-            label={labelOf(props.action, props.film.title)}
-            onPress={() => props.onPlay()}
-          />
-          <If when={props.onRestart}>
-            {(restart) => (
-              <Button
-                leads
-                kind="veil"
-                size="lg"
-                icon="rotate-ccw"
-                label={t("action.restart")}
-                onPress={() => restart()()}
-              />
-            )}
-          </If>
+        {/* The picture is for the mouse. The keyboard and screen readers have the button. */}
+        <View
+          class="absolute inset-0"
+          style={{ backgroundImage: shadeOf(small()) }}
+          focusable={false}
+          accessibilityElementsHidden
+          onPress={() => props.onPlay()}
+        />
+        <View class={`pointer-events-box-none absolute ${small() || low() ? "inset-x-6 bottom-6" : "inset-x-10 bottom-10"}`}>
+          <View class={`pointer-events-none ${small() ? "w-[66%]" : "w-[56%]"}`}>
+            <Each of={words()} key={({ turn }) => turn}>
+              {(one, index) => (
+                <Words
+                  film={props.film}
+                  key_={one().it}
+                  head={props.head}
+                  low={low()}
+                  first={one().turn === 0}
+                  last={index() === words().length - 1}
+                />
+              )}
+            </Each>
+          </View>
+          <View {...buttons.keys} class="pointer-events-box-none flex-row items-center gap-2 pt-4">
+            <Button
+              ref={(view) => (play = view)}
+              leads
+              kind="white"
+              size="lg"
+              icon="play"
+              text={props.action}
+              label={labelOf(props.action, props.film.title)}
+              onPress={() => props.onPlay()}
+            />
+            <If when={props.onRestart}>
+              {(restart) => {
+                let again: ViewRef | undefined;
+                buttons.lay(() => again, () => 1);
+                return (
+                  <Button
+                    ref={(view) => (again = view)}
+                    leads
+                    kind="veil"
+                    size="lg"
+                    icon="rotate-ccw"
+                    label={t("action.restart")}
+                    onPress={() => restart()()}
+                  />
+                );
+              }}
+            </If>
+          </View>
         </View>
       </View>
-    </View>
+    </ContextMenu>
   );
 }

@@ -46,7 +46,7 @@ import { FilmFacts } from "./FilmFacts";
 import { KEYS } from "./keys";
 import { around, fitted } from "./picture";
 import { QueueStrip } from "./QueuePanel";
-import { at, following, jump, playerShown, queue } from "./queue";
+import { at, following, jump, origin, playerShown, queue } from "./queue";
 import { createSession, playerIsOurs, type Session } from "./session";
 import { createSounds } from "./sounds";
 import { createStage } from "./stage";
@@ -141,6 +141,7 @@ export function PlayerPage() {
       testID="player"
       headerVisible={false}
       animation="shared"
+      sharedScope={origin()}
       class="flex-1 bg-black"
       statusBar={{ hidden: touch && !stage.shown(), foreground: "light" }}
       ios={{ supportedOrientations: stage.turned() ? ["landscape"] : undefined }}
