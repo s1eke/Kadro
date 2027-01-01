@@ -41,6 +41,10 @@ export function usePlace(film: () => string | undefined, group: () => string | u
   return (node: ViewRef) => void (view = node);
 }
 
+/** Whether a page below has a picture of that film, at which its way into the player starts. */
+export const hasPlace = (film: string | undefined, group: string | undefined) =>
+  !!film && moves() && places.has(nameOf(film, group));
+
 /** The picture on its way back. */
 export interface Homing {
   film: string;

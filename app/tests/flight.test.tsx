@@ -48,6 +48,34 @@ test("on its way back it is over all of the page, where the film is in the list"
   expect(app.count("id:homing")).toBe(0);
 });
 
+/** The library in a window, with the one film that the tests have in the folder for videos. */
+async function library() {
+  const app = await open("../App.tsx", { ...WINDOW, locale: "en-US", clock: {} });
+  await app.waitFor("role:button[Play, Island]");
+  await app.clock!.runFor(1000);
+  return app;
+}
+
+test("a film that is in before its picture has grown to its place waits behind it", async () => {
+  const app = await library();
+  app.clock!.pause();
+  await app.press("role:button[Play, Island]");
+  await app.waitFor("id:video");
+  expect(app.viewStyle("id:video")!.opacity).toBe(0);
+  await app.clock!.runFor(FLIGHT);
+  expect(app.viewStyle("id:video")!.opacity).toBe(0);
+  await app.clock!.runFor(MS.come - FLIGHT + 50);
+  expect(app.viewStyle("id:video")!.opacity).toBe(1);
+});
+
+test("a film that comes from nowhere on the page waits for nothing", async () => {
+  const app = await library();
+  app.clock!.pause();
+  await app.dropFiles("id:library", [new URL("./films/Lighthouse/Lighthouse%20E01.mkv", import.meta.url).href]);
+  await app.waitFor("id:video");
+  expect(app.viewStyle("id:video")!.opacity).toBe(1);
+});
+
 test("without motion there is no picture on its way", async () => {
   const app = await pressed({ ...WINDOW, reducedMotion: true });
   await app.waitFor("id:video");

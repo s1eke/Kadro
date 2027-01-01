@@ -1,6 +1,6 @@
 // The dark room: the picture on the whole window, the rest over it only while it is needed.
 import { Subtitles } from "kadro-native";
-import { cleanup, computed, effect, keymap, MediaSession, platform, signal, Video, View, windowSize } from "nsh";
+import { cleanup, computed, effect, keymap, MediaSession, platform, signal, untracked, Video, View, windowSize } from "nsh";
 import { NavPage } from "nsh/base";
 import { t } from "nsh/i18n";
 import { roomy, touch } from "../nav";
@@ -10,6 +10,7 @@ import { type Dropped, filesOf, playDropped } from "../store/open";
 import { whereOf } from "../store/places";
 import { settings } from "../store/settings";
 import { ContextMenu } from "../ui/menu";
+import { MS } from "../ui/motion";
 import { Still } from "../ui/picture";
 import { clearInPlayer, say, TALL } from "../ui/toast";
 import { beforeClosing } from "../ui/window";
@@ -25,7 +26,7 @@ import { KEYS } from "./keys";
 import { lines, remedy } from "./lacks";
 import { around, fitted } from "./picture";
 import { QueuePanel } from "./QueuePanel";
-import { leave, origin, playerShown } from "./queue";
+import { leave, origin, playerShown, setsOut } from "./queue";
 import { createSession, playerIsOurs, type Session } from "./session";
 import { createSounds } from "./sounds";
 import { createStage } from "./stage";
@@ -206,8 +207,20 @@ function Picture(props: { session: Session }) {
     const item = session.item();
     return item ? stillOf({ ...item, media: session.opened()?.media ?? item.media }) : null;
   };
+  /**
+   * The still is where it belongs. A film that is in before that would be seen beside it: it is put in while the still
+   * grows, so it does not grow with it. Phones move the two as one.
+   */
+  const landed = signal(touch || !untracked(setsOut));
+  let landing: ReturnType<typeof setTimeout> | undefined;
+  // Its way begins with the first frame, and until that is drawn some time may pass.
+  const first = requestAnimationFrame(() => (landing = setTimeout(() => landed.set(true), MS.come)));
+  cleanup(() => {
+    cancelAnimationFrame(first);
+    clearTimeout(landing);
+  });
   /** The film's own picture is there. */
-  const seen = () => session.rolling() && session.pictured() && !session.lacking()?.picture;
+  const seen = () => landed() && session.rolling() && session.pictured() && !session.lacking()?.picture;
   return (
     <View sharedElement={session.item() ? keyOf(session.item()!.place) : undefined} class="flex-1 bg-black">
       <Each of={session.opened() ? [session.opened()!] : []} key={(opened) => opened.src}>
@@ -215,7 +228,7 @@ function Picture(props: { session: Session }) {
           <Video
             testID="video"
             ref={session.attach}
-            class="absolute inset-0 object-contain"
+            class={`absolute inset-0 object-contain ${landed() ? "" : "opacity-0"}`}
             src={opened().src}
             // The system's players tell that they play before they show anything: it would be dark for a moment.
             poster={playerIsOurs ? undefined : (still() ?? undefined)}
