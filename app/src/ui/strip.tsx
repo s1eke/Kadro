@@ -65,7 +65,7 @@ function Place<T>(props: {
   const Kind = untracked(() => props.large) ? LargeCard : Card;
   return (
     <View style={rising}>
-      <ContextMenu entries={() => shot().entries?.() ?? []} of={() => card}>
+      <ContextMenu entries={() => shot().entries?.() ?? []} disabled={!shot().entries} of={() => card}>
         <Kind
           {...shot()}
           width={props.width}
