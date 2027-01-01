@@ -189,6 +189,27 @@ describe("a playlist", () => {
     expect(titles(app)).toEqual(EPISODES);
   });
 
+  test("has its name in the bar as soon as the large one is out of sight", async () => {
+    const app = await start({ width: 412, height: 500 });
+    await app.press("role:tab[Playlists]");
+    await app.press("role:button[New playlist…] >> nth=0");
+    await app.type("label:Name", "Evenings");
+    await app.submit("label:Name");
+    await app.waitFor("id:playlist");
+    for (const count of [4, 8]) {
+      await app.dropFiles("id:playlist", [film("Lighthouse")]);
+      await app.waitUntil(() => app.texts().some((text) => text.startsWith(`${count} videos`)));
+    }
+    const bar = "role:header[Evenings] >> nth=0";
+    const name = () => app.layout("role:header[Evenings] >> nth=1")!;
+    const { y, height } = app.layout(bar)!;
+    const upTo = (edge: number) => app.scroll("text:/^8 videos/", edge - (y + height));
+    await upTo(name().y);
+    expect(app.viewStyle(bar)!.opacity).toBe(0);
+    await upTo(name().y + name().height);
+    expect(app.viewStyle(bar)!.opacity).toBe(1);
+  });
+
   test("loses a film, its name, and is gone after a question", async () => {
     const app = await filled();
     await choose(app, "Lighthouse E02", "Remove from playlist");

@@ -15,7 +15,7 @@ import { useLight } from "../ui/light";
 import { type Entry, Menu } from "../ui/menu";
 import { rearrange } from "../ui/motion";
 import { Movable } from "../ui/movable";
-import { Middle, Page } from "../ui/page";
+import { FADED, Middle, Page } from "../ui/page";
 import { Cell, Row, Thumb } from "../ui/row";
 import { Rows } from "../ui/rows";
 import { Stack, STACKED } from "../ui/stack";
@@ -68,7 +68,7 @@ export function PlaylistPage(props: { id: number }) {
 
   const scrolled = createAnimatedValue(0);
   useLight(() => (films()[0] ? stillOf({ place: films()[0]!.place, media: films()[0] }) : null), scrolled);
-  /** How far the page is scrolled, and where the large name ends on it. */
+  /** How far the page is scrolled, and how far when the large name is out of sight. */
   const [top, end] = [signal(0), signal(0)];
   let button: ViewRef | undefined;
   return (
@@ -170,16 +170,17 @@ function Head(props: {
   films: readonly Media[];
   /** Its button. */
   ref: (view: ViewRef) => void;
-  /** Where its name ends, from the top of the page. */
+  /** Where its name is out of sight, or nearly so: how far the page is scrolled then. */
   onName: (y: number) => void;
   onPlay: () => void;
 }) {
   const narrow = () => layout() === "narrow";
   let [height, below] = [0, 0];
-  const tell = () => props.onName(height - below);
+  const tell = () => props.onName(height - GAP - below - FADED);
   return (
     <View
-      class={`px-2.5 pb-6 ${narrow() ? "gap-4" : "flex-row items-end gap-7"}`}
+      class={`px-2.5 ${narrow() ? "gap-4" : "flex-row items-end gap-7"}`}
+      style={{ paddingBottom: GAP }}
       onLayout={({ bounds }) => {
         height = bounds.size.height;
         tell();
@@ -226,6 +227,9 @@ function Head(props: {
     </View>
   );
 }
+
+/** Between its button and the first row. */
+const GAP = 24;
 
 function ItemRow(props: {
   item: PlaylistItem;
