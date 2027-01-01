@@ -29,5 +29,8 @@ export function broughtTo({ x, y }: Point) {
   return x !== last.x || y !== last.y || (now - moved < JUST && moved > open);
 }
 
+/** As long as the second click of two may come after the first, in milliseconds. */
+export const TWICE = 500;
+
 /** Whether a press is the second of a double click. It falls on what lies there since the first: that was not meant. */
 export const isSecond = ({ clickCount }: PressEvent) => clickCount > 1;

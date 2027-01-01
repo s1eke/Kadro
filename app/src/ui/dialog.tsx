@@ -19,6 +19,7 @@ import { Button, type ButtonKind } from "./button";
 import { SURFACE } from "./menu";
 import { FADE_AWAY, moves, MS, rise } from "./motion";
 import { FADED } from "./page";
+import { TWICE } from "./pointer";
 
 /** Where a dialog may stand: below the status bar, and above the keyboard while there is one. */
 const room = computed(() => {
@@ -79,6 +80,16 @@ export function Dialog(props: {
   const shown = () => !!asked();
   const leaving = () => (shown() && !props.open ? "pointer-events-none opacity-0" : "");
   const heights = linkedSignal(() => (shown(), { first: 0, now: 0 }));
+  /** Where two clicks ask for it, the second falls beside it, and would close it at once. */
+  const stays = signal(true);
+  effect(() => {
+    if (!props.open) return;
+    const timer = setTimeout(() => stays.set(false), TWICE);
+    return () => {
+      clearTimeout(timer);
+      queueMicrotask(() => stays.set(true));
+    };
+  });
   const buttons = () => (
     <>
       <Button size={low() ? "sm" : undefined} text={t("action.cancel")} onPress={() => props.onClose()} />
@@ -138,7 +149,7 @@ export function Dialog(props: {
       style={room().style(heights().first, heights().now)}
       android={{ statusBarTranslucent: true }}
       closeOnEscape={!fades}
-      closeOnBackdropPress={!fades}
+      closeOnBackdropPress={!fades && !stays()}
       onCancel={() => fades && props.onClose()}
       onOpenChange={(event) => {
         if (!event.open) props.onClose();
