@@ -111,7 +111,7 @@ export function Line(props: {
   return (
     <View
       class={`min-h-(--row) gap-x-6 gap-y-2 py-2 ${props.stacked ? "" : "flex-row items-center"} ${
-        props.wraps ? "flex-wrap justify-end" : ""
+        props.wraps ? "flex-wrap content-center justify-end" : ""
       } ${props.class ?? ""}`}
       focusable={props.onPress ? false : undefined}
       onPress={props.onPress && (() => props.onPress!())}
