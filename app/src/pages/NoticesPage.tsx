@@ -3,6 +3,7 @@ import { List, resource, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 // Written by tools/notices.py.
 import NOTICES from "../../assets/NOTICES.txt?url";
+import { CARD } from "../ui/group";
 import { INSET, Middle, Page, scrolls } from "../ui/page";
 import { Failed, Waiting } from "../ui/state";
 
@@ -45,9 +46,9 @@ export function NoticesPage() {
           empty={<Waiting />}
         >
           {(notice) => (
-            <View selectable class="w-full max-w-[640px] gap-3 border-b border-line py-5">
-              <Text class="text-label text-foreground">{notice().of}</Text>
-              <Text class="text-label text-muted-foreground">{notice().text}</Text>
+            <View selectable class={`mb-4 w-full max-w-[640px] ${CARD}`}>
+              <Text class="px-4 py-3 text-label text-foreground">{notice().of}</Text>
+              <Text class="border-t border-line px-4 py-3 text-label text-muted-foreground">{notice().text}</Text>
             </View>
           )}
         </List>

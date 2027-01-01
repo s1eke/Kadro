@@ -3,6 +3,9 @@ import { type JSX, Text, View } from "nsh";
 import { Line } from "./control";
 import { TINT } from "./motion";
 
+/** The card itself. Its edge keeps it whole where a row under the pointer is as grey as the page. */
+export const CARD = "overflow-hidden rounded-panel border border-line bg-card";
+
 export function Group(props: { title: string; aside?: JSX.Element; children: JSX.Element }) {
   return (
     <View class="gap-2">
@@ -12,7 +15,7 @@ export function Group(props: { title: string; aside?: JSX.Element; children: JSX
         </Text>
         {props.aside}
       </View>
-      <View class="overflow-hidden rounded-panel border border-line bg-card">{props.children}</View>
+      <View class={CARD}>{props.children}</View>
     </View>
   );
 }
