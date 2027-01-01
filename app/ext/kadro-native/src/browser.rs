@@ -100,16 +100,13 @@ impl Browser {
     /// The videos among files and folders the user opened or dropped, folders
     /// looked through. Rejects if there is none and one of them is gone.
     pub async fn videos(paths: Vec<String>) -> Result<Vec<Entry>, JsError> {
-        let found = blocking(move || {
-            let core = core()?;
-            let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
-            let videos = kadro_files::videos_in(&paths);
-            if videos.is_empty() {
-                paths.iter().try_for_each(|path| path.metadata().map(drop))?;
-            }
-            known(&core, videos.into_iter().map(entry_of_file).collect())
-        });
-        Ok(joined(found.await)?)
+        found(paths, kadro_files::videos_in).await
+    }
+
+    /// The newest of the videos in these folders and in those below them, no more than `count`.
+    /// Rejects if there is none and one of the folders is gone.
+    pub async fn newest(folders: Vec<String>, count: u32) -> Result<Vec<Entry>, JsError> {
+        found(folders, move |paths| kadro_files::newest_in(paths, count as usize)).await
     }
 
     /// Which of these paths are folders.
@@ -225,6 +222,23 @@ impl Browser {
         #[cfg(not(target_os = "android"))]
         Ok(None)
     }
+}
+
+/// What a `search` finds among these paths. If that is nothing, one of them may be gone.
+async fn found(
+    paths: Vec<String>,
+    search: impl FnOnce(&[PathBuf]) -> Vec<kadro_files::Entry> + Send + 'static,
+) -> Result<Vec<Entry>, JsError> {
+    let found = blocking(move || {
+        let core = core()?;
+        let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+        let videos = search(&paths);
+        if videos.is_empty() {
+            paths.iter().try_for_each(|path| path.metadata().map(drop))?;
+        }
+        known(&core, videos.into_iter().map(entry_of_file).collect())
+    });
+    Ok(joined(found.await)?)
 }
 
 /// iOS shows the app's Documents folder in Files and in the Finder.

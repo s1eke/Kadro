@@ -3,7 +3,7 @@
 mod natural;
 
 use std::{
-    cmp::Ordering,
+    cmp::{Ordering, Reverse},
     collections::HashSet,
     fs, io,
     path::{Path, PathBuf},
@@ -105,7 +105,15 @@ fn told(entry: &fs::DirEntry) -> Option<(Entry, bool)> {
 /// The videos among files and folders the user opened or dropped, folders
 /// looked through, each video once.
 pub fn videos_in(paths: &[PathBuf]) -> Vec<Entry> {
-    Search::default().through(paths)
+    Search { most: MOST, ..Search::default() }.through(paths)
+}
+
+/// The newest `count` of all the videos among them, the newest first.
+pub fn newest_in(paths: &[PathBuf], count: usize) -> Vec<Entry> {
+    let mut videos = Search { most: usize::MAX, ..Search::default() }.through(paths);
+    videos.sort_by_key(|video| Reverse(video.modified));
+    videos.truncate(count);
+    videos
 }
 
 /// Where something is, whichever links lead there.
@@ -116,6 +124,7 @@ fn real(path: &Path) -> PathBuf {
 /// A walk through folders.
 #[derive(Default)]
 struct Search {
+    most: usize,
     videos: Vec<Entry>,
     /// Where they and the folders are. A link may lead back to a folder above it.
     seen: HashSet<PathBuf>,
@@ -136,13 +145,13 @@ impl Search {
     fn take(&mut self, entry: Entry, real: PathBuf, depth: usize) {
         if entry.folder {
             self.look_into(Path::new(&entry.path), real, depth);
-        } else if is_video(&entry.name) && self.videos.len() < MOST && self.seen.insert(real) {
+        } else if is_video(&entry.name) && self.videos.len() < self.most && self.seen.insert(real) {
             self.videos.push(entry);
         }
     }
 
     fn look_into(&mut self, folder: &Path, at: PathBuf, depth: usize) {
-        if depth >= DEEPEST || self.videos.len() >= MOST || !self.seen.insert(at.clone()) {
+        if depth >= DEEPEST || self.videos.len() >= self.most || !self.seen.insert(at.clone()) {
             return;
         }
         // It may be closed to the user, or on a drive that is gone. Nobody knows what is in it then.
@@ -212,6 +221,8 @@ pub fn usual_folders() -> Vec<(Usual, PathBuf)> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, SystemTime};
+
     use tempfile::{TempDir, tempdir};
 
     use super::*;
@@ -268,6 +279,18 @@ mod tests {
         let at = |name: &str| folder.path().join(name);
         let dropped = [at("film.mov"), at("readme.txt"), folder.path().to_owned(), at("gone.mkv")];
         assert_eq!(names(&videos_in(&dropped)), ["film.mov", "1.mkv", "2.mkv", "x.mp4"]);
+    }
+
+    #[test]
+    fn finds_the_newest_videos() {
+        let folder = folder(&["a.mkv", "b/b.mkv", "b/c/c.mkv", "d.mkv", "e.txt"]);
+        for (name, age) in [("a.mkv", 30), ("b/b.mkv", 10), ("b/c/c.mkv", 20), ("d.mkv", 10), ("e.txt", 0)] {
+            let file = fs::File::options().write(true).open(folder.path().join(name)).unwrap();
+            file.set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+        }
+        let newest = |count| newest_in(&[folder.path().to_owned()], count);
+        assert_eq!(names(&newest(3)), ["d.mkv", "b.mkv", "c.mkv"]);
+        assert_eq!(newest(9).len(), 4);
     }
 
     #[test]

@@ -134,13 +134,12 @@ export const arrivals = resource(
     return `${foldersKey()}\n${where}`;
   },
   async () => {
+    const most = 60;
     const paths = untracked(() => folders().map((folder) => folder.place.path));
-    const found =
-      platform.os === "android"
-        ? // Whoever opens the app for the first time is not asked for anything yet.
-          await Browser.deviceVideos("never").then(({ entries }) => entries, () => [])
-        : await Browser.videos(paths);
-    return found.sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0)).slice(0, 60);
+    if (platform.os !== "android") return Browser.newest(paths, most);
+    // Whoever opens the app for the first time is not asked for anything yet.
+    const found = await Browser.deviceVideos("never").then(({ entries }) => entries, () => []);
+    return found.sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0)).slice(0, most);
   },
 );
 
