@@ -4,6 +4,7 @@ import { cleanup, computed, effect, linkedSignal, platform, screenReaderEnabled,
 import { currentWindow, windowState } from "nsh/desktop";
 import { touch } from "../nav";
 import type { IconName } from "../ui/icon";
+import { MS } from "../ui/motion";
 import { modeBefore, onButtons, titleBar } from "../ui/window";
 import type { Session } from "./session";
 
@@ -120,7 +121,7 @@ export function createStage(session: Session, isOnButtons: () => boolean | Promi
       buttons(true);
       return;
     }
-    const timer = setTimeout(() => buttons(false), 200);
+    const timer = setTimeout(() => buttons(false), MS.hide);
     return () => clearTimeout(timer);
   });
 

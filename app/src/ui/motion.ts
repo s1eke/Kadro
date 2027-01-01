@@ -13,6 +13,9 @@ export const MS = {
   come: 360,
   /** Something small goes. */
   go: 120,
+  /** The player's controls come, and go: slower than they came, for the eye is on the film. */
+  show: 180,
+  hide: 260,
   /** One film takes the place of another: the large picture and its light. */
   scene: 700,
   /** From one card that rises to the next. */
@@ -59,6 +62,12 @@ export const FRAMED = [
     (when) => `${when}scale-100 ${when}opacity-100 ${when}ease-spring-[${FRAMING.stiffness},${FRAMING.damping}]`,
   ),
 ].join(" ");
+
+/** What stands on a film comes and goes. The controls do so with a short `way` from their edge: `-translate-y-2`. */
+export const onFilm = (shown: boolean, way = "") =>
+  `transition ${still} ${
+    shown ? `duration-${MS.show} ease-settle` : `pointer-events-none opacity-0 ${way} duration-${MS.hide} ease-leave`
+  }`;
 
 /** Whether to move at all: some ask their system for less. Motions and `animateLayout` ask by themselves. */
 export const moves = () => !reduceMotion();

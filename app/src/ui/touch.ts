@@ -21,8 +21,10 @@ const TOUCH = {
   "control": platform.os === "android" ? "48px" : "44px",
   "control-sm": "36px",
   "control-lg": platform.os === "android" ? "56px" : "52px",
+  "control-xl": "72px",
   "row": "60px",
   "icon": "22px",
+  "icon-xl": "32px",
   "page": "16px",
 };
 

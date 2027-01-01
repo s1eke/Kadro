@@ -24,6 +24,8 @@ export function Switch(props: { on: boolean; onChange: (on: boolean) => void; la
   );
 }
 
+const UNSEEN = `scale-0 ${["group-hover:", "group-active:", "focus-visible:"].map((when) => `${when}scale-100`).join(" ")}`;
+
 export function Slider(props: {
   value: number;
   min: number;
@@ -31,6 +33,8 @@ export function Slider(props: {
   step?: number;
   label: string;
   disabled?: boolean;
+  /** On a film: white, and without its thumb until it is pointed at. */
+  quiet?: boolean;
   class?: string;
   onChange: (value: number) => void;
   onEnd?: (value: number) => void;
@@ -45,11 +49,11 @@ export function Slider(props: {
       accessibilityLabel={props.label}
       class={`disabled:opacity-45 ${props.class ?? ""}`}
       trackClass="h-(--control-sm) justify-center"
-      indicatorClass="h-1 rounded-full bg-track"
-      rangeClass="rounded-full bg-foreground"
-      thumbClass={`rounded-full bg-foreground shadow-sm motion-safe:hover:scale-115 motion-safe:active:scale-125 ${SWAP} ${RING} ${
+      indicatorClass={`h-1 rounded-full ${props.quiet ? "bg-white/30" : "bg-track"}`}
+      rangeClass={`rounded-full ${props.quiet ? "bg-white" : "bg-foreground"}`}
+      thumbClass={`rounded-full shadow-sm motion-safe:hover:scale-115 motion-safe:active:scale-125 ${SWAP} ${RING} ${
         platform.desktop ? "size-3.5" : "size-6"
-      }`}
+      } ${props.quiet ? `bg-white ${UNSEEN}` : "bg-foreground"}`}
       onChange={(event) => props.onChange(event.value as number)}
       onChangeEnd={(event) => props.onEnd?.(event.value as number)}
     />

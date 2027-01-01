@@ -206,6 +206,9 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
   const speeds = (): Entry[] =>
     SPEEDS.map((rate) => ({ label: speed(rate), checked: rate === session.rate(), run: () => setRate(rate) }));
 
+  /** The speeds within a menu of other things. */
+  const pace = (): Entry => ({ label: `${t("keys.speed")} ${speed(session.rate())}`, icon: "gauge", more: speeds });
+
   /** The sounds there are to choose from. */
   const voices = (): Entry[] =>
     sounds.tracks().map((track) => ({
@@ -257,11 +260,7 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
     can("previous") && action("previous", "skip-back"),
     can("next") && action("next", "skip-forward"),
     "-",
-    {
-      label: `${t("keys.speed")} ${speed(session.rate())}`,
-      icon: "gauge",
-      more: speeds,
-    },
+    pace(),
     { label: t("settings.subtitles"), icon: "captions", more: tracks },
     can("sound") && { label: t("player.sounds"), icon: "audio-lines", more: voices },
     "-",
@@ -270,7 +269,7 @@ export function createCommands(session: Session, stage: Stage, sounds: SoundStat
     !touch && action("fullScreen", stage.full() ? "minimize" : "maximize"),
   ];
 
-  const lists = { more, menu, speeds, voices, tracks, toggles };
+  const lists = { more, menu, pace, speeds, voices, tracks, toggles };
   return { run, can, playButton, ...lists, setRate, setVolume, fill, chooseSound, takeSubtitles };
 }
 

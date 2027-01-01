@@ -6,11 +6,12 @@ import { Keys } from "./keys";
 import { FADE, PRESS, PRESS_ROUND } from "./motion";
 
 /**
- * `white` and `veil` stand on a picture, whatever the theme: the one thing to do there, and the rest. `shade` does too,
- * where nothing darkens the picture beneath it.
+ * `white`, `veil` and `bare` stand on a picture, whatever the theme: the one thing to do there, the rest, and what has
+ * no ground until it is pointed at. `shade` does too, where nothing darkens the picture beneath it.
  */
-export type ButtonKind = "primary" | "secondary" | "ghost" | "danger" | "white" | "veil" | "shade";
-export type ButtonSize = "sm" | "md" | "lg";
+export type ButtonKind = "primary" | "secondary" | "ghost" | "danger" | "white" | "veil" | "bare" | "shade";
+/** `xl` is the one that plays, over a film. */
+export type ButtonSize = "sm" | "md" | "lg" | "xl";
 
 const KINDS: Record<ButtonKind, string> = {
   primary: "bg-primary text-primary-foreground hover:bg-primary-hover active:bg-primary-press",
@@ -20,6 +21,7 @@ const KINDS: Record<ButtonKind, string> = {
   danger: "bg-danger-tint text-destructive hover:bg-danger-press active:bg-danger-press",
   white: "bg-white text-black hover:bg-white/90 active:bg-white/80",
   veil: "bg-white/20 text-white hover:bg-white/30 active:bg-white/40 aria-expanded:bg-white/40",
+  bare: "text-white hover:bg-white/12 active:bg-white/20 aria-expanded:bg-white/14",
   shade: "border border-white/15 bg-shade text-white hover:bg-black active:bg-black",
 };
 
@@ -52,17 +54,19 @@ const SIZES: Record<ButtonSize, { round: string; pill: string; icon: string }> =
     pill: "h-(--control-lg) px-[calc(var(--control-lg)*0.5)] text-body font-semibold",
     icon: "size-[calc(var(--icon)+2px)]",
   },
+  xl: { round: "size-(--control-xl)", pill: "h-(--control-xl) px-8 text-heading font-semibold", icon: "size-(--icon-xl)" },
 };
 
 function look(props: ButtonLook): string {
   const size = SIZES[props.size ?? "md"];
-  const onPicture = props.kind === "white" || props.kind === "veil" || props.kind === "shade";
+  const kind = props.kind ?? "secondary";
+  const onPicture = kind === "white" || kind === "veil" || kind === "bare" || kind === "shade";
   return [
     "shrink-0 flex-row items-center justify-center gap-1.5 rounded-full disabled:opacity-45",
     onPicture ? RING_ON_PICTURE : RING,
     props.text ? `${size.pill} ${PRESS}` : `${size.round} ${PRESS_ROUND}`,
-    KINDS[props.kind ?? "secondary"],
-    props.on ? "bg-accent" : "",
+    KINDS[kind],
+    props.on ? (onPicture ? "bg-white/14 hover:bg-white/20" : "bg-accent") : "",
     props.class ?? "",
   ].join(" ");
 }

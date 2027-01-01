@@ -1,5 +1,5 @@
-// The controls: a band along the top with the way back, one along the bottom
-// with the seek bar and the buttons. They come and go together.
+// The controls, on the picture itself: the way back and the title along the top, the seek bar and the buttons along the
+// bottom. They come and go together.
 import { type JSX, safeArea, Text, View, windowSize } from "nsh";
 import { TitleBar } from "nsh/base";
 import { t } from "nsh/i18n";
@@ -8,10 +8,12 @@ import { clock, pace, speed } from "../store/format";
 import { settings } from "../store/settings";
 import { Button, Trigger } from "../ui/button";
 import { Slider } from "../ui/control";
-import { Icon } from "../ui/icon";
+import { Icon, type IconName } from "../ui/icon";
 import { Menu } from "../ui/menu";
+import { onFilm } from "../ui/motion";
 import { Panel } from "../ui/panel";
 import type { Commands } from "./commands";
+import { edge, fitting } from "./fits";
 import { type Command, keyFor } from "./keys";
 import { QueueStrip } from "./QueuePanel";
 import { at, following, queue } from "./queue";
@@ -31,51 +33,84 @@ export interface PlayerParts {
   subtitles: SubtitleState;
 }
 
-/** How high the bands are, without what the system keeps for itself. */
+/** How much of the picture's edges they take, without what the system keeps for itself. */
 export const TOP = 52;
-export const BOTTOM = touch ? 104 : 88;
+export const BOTTOM = touch ? 104 : 100;
 
-/** Shown and hidden with the rest. */
-export const fade = (shown: boolean) =>
-  `transition-opacity ease-settle ${shown ? "opacity-100 duration-150" : "pointer-events-none opacity-0 duration-250"}`;
+/** What they have from the system. A window has no such edges. */
+const kept = () => (touch ? safeArea() : { top: 0, bottom: 0, left: 0, right: 0 });
 
 /** From the sides, which a phone on its side has cut-outs and round corners at. The same at both. */
-const edges = () => {
-  const least = touch || windowSize().width < 640 ? 16 : 28;
-  return { paddingHorizontal: touch ? Math.max(least, safeArea().left, safeArea().right) : least };
-};
+const edges = () => ({
+  paddingHorizontal: touch ? Math.max(16, kept().left, kept().right) : edge(windowSize().width),
+});
+
+/** How dark it is on the way in from an edge, up to where nothing darkens it any more. */
+const DARK = [[0, 0.78], [0.36, 0.6], [0.46, 0.56], [0.56, 0.46], [0.68, 0.3], [0.8, 0.14], [0.9, 0.04], [1, 0]] as const;
+const dark = (angle: number, height: number, kept: number) => ({
+  height: height + kept,
+  backgroundImage: `linear-gradient(${angle}deg, ${DARK.map(([at, black]) => `rgba(0,0,0,${black}) ${Math.round(kept + at * height)}px`).join(", ")})`,
+});
+
+const shownBelow = ({ session, stage }: PlayerParts) => stage.shown() && !session.failure();
+
+/** Beneath them the picture gets dark enough for white words on white. It does so over a long way: no edge is to be seen. */
+export function Grounds(props: PlayerParts) {
+  return (
+    <>
+      <View
+        class={`absolute inset-x-0 top-0 ${onFilm(props.stage.shown())} pointer-events-none`}
+        style={dark(180, 130, kept().top)}
+      />
+      <View
+        class={`absolute inset-x-0 bottom-0 ${onFilm(shownBelow(props))} pointer-events-none`}
+        style={dark(0, 190, kept().bottom)}
+      />
+    </>
+  );
+}
+
+/** With a mouse one aims at them from the film: they are a little larger than elsewhere. */
+const TOOL = touch ? ({ size: "md", class: "" } as const) : ({ size: "lg", class: "size-9" } as const);
+/** The icon at the end of a row stands on the edge, and the ground around it reaches over. */
+const OVER = touch ? { left: "-ml-3", right: "-mr-3" } : { left: "-ml-2", right: "-mr-2" };
+/** Small words beside the title and the time. */
+const ASIDE = "text-white/75";
 
 export function UpperBand(props: PlayerParts & { title: string }) {
   const { session, stage } = props;
   const row = () => (
-    <View class="h-full min-w-0 flex-1 flex-row items-center gap-3" style={edges()}>
+    <View class="h-full min-w-0 flex-1 flex-row items-center gap-2" style={edges()}>
       <Button
-        kind="ghost"
+        kind="bare"
+        size={TOOL.size}
         icon={touch ? "chevron-down" : "arrow-left"}
         label={t("action.back")}
         keys="escape"
-        class="-ml-2"
+        class={`${OVER.left} ${TOOL.class}`}
         onPress={() => root.pop()}
       />
-      <Text role="header" class="line-clamp-1 min-w-0 shrink text-heading font-semibold text-foreground">
+      <Text role="header" class="line-clamp-1 min-w-0 shrink text-heading font-semibold text-white">
         {props.title}
       </Text>
       <If when={queue().length > 1}>
-        <Text allowFontScaling={false} class="font-mono text-code text-muted-foreground">
+        <Text allowFontScaling={false} class={`font-mono text-code ${ASIDE}`}>
           {`${at() + 1}/${queue().length}`}
         </Text>
       </If>
       <View class="flex-1" />
       <CloudState session={session} />
       <If when={touch}>
-        <More {...props} />
+        <View class={OVER.right}>
+          <More {...props} />
+        </View>
       </If>
     </View>
   );
   return (
     <View
-      class={`absolute inset-x-0 top-0 bg-band ${fade(stage.shown())}`}
-      style={{ paddingTop: touch ? safeArea().top : 0 }}
+      class={`absolute inset-x-0 top-0 ${onFilm(stage.shown(), "-translate-y-2")}`}
+      style={{ paddingTop: kept().top }}
     >
       <If when={!touch} else={<View style={{ height: TOP }}>{row()}</View>}>
         <TitleBar class="h-13">{row()}</TitleBar>
@@ -92,7 +127,7 @@ function CloudState(props: { session: Session }) {
     <If when={session.opened()?.cached ? net() : null}>
       <View class="flex-row items-center gap-1.5">
         <Icon name={net()?.trouble ? "cloud-off" : "cloud"} class="size-3.5 tint-cloud" />
-        <Text allowFontScaling={false} class="font-mono text-code text-cloud">
+        <Text allowFontScaling={false} class={`font-mono text-code ${ASIDE}`}>
           {(net()?.speed ?? 0) > 0 ? pace(net()!.speed) : ""}
         </Text>
       </View>
@@ -102,12 +137,15 @@ function CloudState(props: { session: Session }) {
 
 export function LowerBand(props: PlayerParts) {
   const { session, stage, commands, sounds, subtitles } = props;
-  const wide = () => windowSize().width;
+  const length = () => clock(session.duration() || null);
+  const row = () =>
+    fitting(windowSize().width, { others: queue().length > 1, loop: !!session.loop(), digits: length().length });
   /** What its panel is for. */
   const tracks = () => t(sounds.tracks().length > 1 ? "player.tracks" : "settings.subtitles");
-  const Tool = (tool: { command: Command; icon: Parameters<typeof Icon>[0]["name"]; disabled?: boolean; on?: boolean }) => (
+  const Tool = (tool: { command: Command; icon: IconName; disabled?: boolean; on?: boolean }) => (
     <Button
-      kind="ghost"
+      kind="bare"
+      {...TOOL}
       icon={tool.icon}
       label={t(`command.${tool.command}`)}
       keys={keyFor(tool.command)}
@@ -118,67 +156,67 @@ export function LowerBand(props: PlayerParts) {
   );
   return (
     <View
-      class={`absolute inset-x-0 bottom-0 bg-band ${fade(stage.shown() && !session.failure())}`}
-      style={{ ...edges(), paddingBottom: safeArea().bottom }}
+      class={`absolute inset-x-0 bottom-0 ${onFilm(shownBelow(props), "translate-y-2")}`}
+      style={{ ...edges(), paddingBottom: kept().bottom }}
     >
       <SeekBar session={session} stage={stage} />
-      <View class={`flex-row items-center gap-1 ${touch ? "h-14" : "h-13 pb-1"}`}>
+      <View
+        class={`flex-row items-center ${OVER.right} ${touch ? "h-14 gap-1" : `mb-3 h-13 ${OVER.left} ${row().speed ? "gap-1" : "gap-0.5"}`}`}
+      >
         <If when={!touch}>
-          <View class="-ml-2 flex-row items-center gap-1">
-            <Button
-              testID="play"
-              kind="ghost"
-              size="lg"
-              icon={commands.playButton().icon}
-              label={commands.playButton().label}
-              keys={keyFor("toggle")}
-              onPress={commands.run.toggle}
-            />
-            <If when={queue().length > 1 && wide() >= 560}>
+          <Volume commands={commands} slider={row().slider} />
+        </If>
+        <Text
+          testID="time"
+          allowFontScaling={false}
+          class={`font-mono text-label text-white ${touch ? "" : row().slider ? "ml-3" : row().speed ? "ml-1" : "ml-1.5"}`}
+        >
+          {clock(session.scrub() ?? session.time(), session.duration())}
+          <If when={touch || row().total}>
+            <Text class={ASIDE}>{` / ${length()}`}</Text>
+          </If>
+        </Text>
+        <If when={!touch}>
+          <View class="pointer-events-box-none absolute inset-0 flex-row items-center justify-center gap-2">
+            <If when={row().around}>
               <Tool command="previous" icon="skip-back" disabled={at() === 0} />
-              <Tool command="next" icon="skip-forward" disabled={!following()} />
             </If>
-            <If when={wide() >= 640}>
+            <If when={row().skip}>
               <Tool command="back" icon="rewind" />
+            </If>
+            <Play commands={commands} class="mx-1" />
+            <If when={row().skip}>
               <Tool command="ahead" icon="fast-forward" />
             </If>
-            <If when={wide() >= 500}>
-              <Volume commands={commands} slider={wide() >= 820} />
+            <If when={row().around}>
+              <Tool command="next" icon="skip-forward" disabled={!following()} />
             </If>
           </View>
         </If>
-        <Text allowFontScaling={false} class={`font-mono text-label text-foreground ${touch ? "" : "ml-2"}`}>
-          {clock(session.scrub() ?? session.time(), session.duration())}
-          <Text class="text-muted-foreground">{` / ${clock(session.duration() || null)}`}</Text>
-        </Text>
-        <If when={session.loop()}>
-          <Button
-            size="sm"
-            icon="repeat"
-            text={t("command.loopOff")}
-            class="ml-3"
-            onPress={commands.run.loopOff}
-          />
-        </If>
         <View class="flex-1" />
-        <Panel
-          open={stage.panel() === "speed"}
-          onChange={(open) => stage.panel.set(open ? "speed" : null)}
-          title={t("keys.speed")}
-          placement="top"
-          trigger={
-            <Trigger
-              testID="speed-open"
-              kind="ghost"
-              text={speed(session.speed())}
-              label={t("keys.speed")}
-              on={session.rate() !== 1}
-              class="px-2 font-mono"
-            />
-          }
-        >
-          <SpeedPanel session={session} commands={commands} />
-        </Panel>
+        <If when={session.loop() && (touch || row().speed)}>
+          <Tool command="loopOff" icon="repeat" on />
+        </If>
+        <If when={touch || row().speed}>
+          <Panel
+            open={stage.panel() === "speed"}
+            onChange={(open) => stage.panel.set(open ? "speed" : null)}
+            title={t("keys.speed")}
+            placement="top"
+            trigger={
+              <Trigger
+                testID="speed-open"
+                kind="bare"
+                text={speed(session.speed())}
+                label={t("keys.speed")}
+                on={session.rate() !== 1}
+                class={`px-2.5 font-mono text-label ${touch ? "" : "h-9 min-w-9"}`}
+              />
+            }
+          >
+            <SpeedPanel session={session} commands={commands} />
+          </Panel>
+        </If>
         <Panel
           open={stage.panel() === "subtitles"}
           onChange={(open) => stage.panel.set(open ? "subtitles" : null)}
@@ -187,7 +225,8 @@ export function LowerBand(props: PlayerParts) {
           trigger={
             <Trigger
               testID="subtitles-open"
-              kind="ghost"
+              kind="bare"
+              {...TOOL}
               icon={subtitles.track() ? "captions" : "captions-off"}
               label={tracks()}
             />
@@ -201,7 +240,7 @@ export function LowerBand(props: PlayerParts) {
               open={stage.panel() === "queue"}
               onChange={(open) => stage.panel.set(open ? "queue" : null)}
               title={t("command.queue")}
-              trigger={<Trigger kind="ghost" icon="list-video" label={t("command.queue")} />}
+              trigger={<Trigger kind="bare" {...TOOL} icon="list-video" label={t("command.queue")} />}
             >
               <View class="-mx-4 h-[420px] shrink">
                 <QueueStrip />
@@ -210,12 +249,12 @@ export function LowerBand(props: PlayerParts) {
           </If>
         </If>
         <If when={!touch}>
-          <More {...props} />
+          <More {...props} speed={!row().speed} />
           <Tool command="fullScreen" icon={stage.full() ? "minimize" : "maximize"} />
         </If>
         <If when={touch}>
           <Button
-            kind="ghost"
+            kind="bare"
             icon="rotate-cw-square"
             label={t("player.rotate")}
             onPress={() => stage.turned.set(!stage.turned())}
@@ -226,14 +265,31 @@ export function LowerBand(props: PlayerParts) {
   );
 }
 
-/** Its menu holds the controls open. */
-function More(props: PlayerParts): JSX.Element {
+/** The one that plays and pauses. */
+function Play(props: { commands: Commands; class?: string }) {
+  const now = () => props.commands.playButton();
+  return (
+    <Button
+      testID="play"
+      kind="white"
+      size="xl"
+      icon={now().icon}
+      label={now().label}
+      keys={keyFor("toggle")}
+      class={props.class}
+      onPress={props.commands.run.toggle}
+    />
+  );
+}
+
+/** Its menu holds the controls open. `speed`: where that has no button of its own. */
+function More(props: PlayerParts & { speed?: boolean }): JSX.Element {
   return (
     <Menu
       placement={touch ? "bottom" : "top"}
       align="end"
-      trigger={<Trigger kind="ghost" icon="ellipsis" label={t("action.more")} />}
-      entries={() => props.commands.more()}
+      trigger={<Trigger kind="bare" {...TOOL} icon="ellipsis" label={t("action.more")} />}
+      entries={() => [props.speed && props.commands.pace(), ...props.commands.more()]}
     />
   );
 }
@@ -243,7 +299,8 @@ function Volume(props: { commands: Commands; slider: boolean }) {
   return (
     <View class="flex-row items-center">
       <Button
-        kind="ghost"
+        kind="bare"
+        {...TOOL}
         icon={silent() ? "volume-x" : settings.volume() < 0.5 ? "volume-1" : "volume-2"}
         label={t("command.mute")}
         keys={keyFor("mute")}
@@ -251,7 +308,8 @@ function Volume(props: { commands: Commands; slider: boolean }) {
       />
       <If when={props.slider}>
         <Slider
-          class="w-20"
+          quiet
+          class="ml-1 w-20"
           label={t("player.volumeLabel")}
           value={silent() ? 0 : settings.volume()}
           min={0}
@@ -266,24 +324,13 @@ function Volume(props: { commands: Commands; slider: boolean }) {
 /** Phones: what a thumb finds without looking. */
 export function ThumbControls(props: PlayerParts) {
   const { stage, commands } = props;
-  const big = "rounded-full bg-band items-center justify-center active:bg-secondary";
   return (
-    <View class={`pointer-events-box-none absolute inset-0 flex-row items-center justify-center gap-9 ${fade(stage.shown())}`}>
-      <View role="button" accessibilityLabel={t("command.back")} class={`${big} size-14`} onPress={commands.run.back}>
-        <Icon name="rewind" />
-      </View>
-      <View
-        testID="play"
-        role="button"
-        accessibilityLabel={commands.playButton().label}
-        class={`${big} size-18`}
-        onPress={commands.run.toggle}
-      >
-        <Icon name={commands.playButton().icon} class="size-8" />
-      </View>
-      <View role="button" accessibilityLabel={t("command.ahead")} class={`${big} size-14`} onPress={commands.run.ahead}>
-        <Icon name="fast-forward" />
-      </View>
+    <View
+      class={`pointer-events-box-none absolute inset-0 flex-row items-center justify-center gap-9 ${onFilm(stage.shown())}`}
+    >
+      <Button kind="shade" size="lg" icon="rewind" label={t("command.back")} onPress={commands.run.back} />
+      <Play commands={commands} />
+      <Button kind="shade" size="lg" icon="fast-forward" label={t("command.ahead")} onPress={commands.run.ahead} />
     </View>
   );
 }

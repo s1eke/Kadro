@@ -1,4 +1,6 @@
 // The player's controls and its menu over films without a `Video`: the test says what their player would.
+import "../../assets/fonts/MartianMono-CnMd.ttf";
+import "../../assets/fonts/MartianMono-CnRg.ttf";
 import { effect, mount, Text, View } from "nsh";
 import { touch } from "../../src/nav";
 import { createCommands } from "../../src/player/commands";
@@ -15,6 +17,8 @@ import { ContextMenu, type Entry } from "../../src/ui/menu";
 /** With nothing in them, nothing is decoded: a run that ends while NVIDIA's decoder is at work crashes. */
 const FILMS = ["First", "Second"].map((name) => `http://127.0.0.1:18393/${name}.mp4`);
 const LENGTH = 1440;
+/** Longer than any film: no time takes more room. */
+const LONGEST = 36_000;
 
 void start();
 
@@ -37,10 +41,18 @@ function Films() {
       plays(1);
     });
   });
+  /** As much as there can be in the row of buttons. */
+  const most = () => {
+    session.onLoad({ duration: LONGEST, size: { width: 1280, height: 720 } });
+    session.onProgress({ currentTime: LONGEST - 1, duration: LONGEST });
+    session.loopFrom();
+    commands.setRate(1.25);
+  };
   return (
     <View class="flex-1">
       <View class="gap-2 p-4">
         <Button label="It ends" onPress={session.onEnd} />
+        <Button label="It is long, fast and repeats" onPress={most} />
         <Text testID="film">{`${at() + 1}, ${session.rolling() ? "on" : "not yet"}`}</Text>
         <Text testID="icon">{iconOf(commands.menu()[0])}</Text>
       </View>

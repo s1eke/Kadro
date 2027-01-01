@@ -34,11 +34,12 @@ import { Busy } from "../ui/busy";
 import { Button } from "../ui/button";
 import { Icon } from "../ui/icon";
 import { ContextMenu } from "../ui/menu";
+import { onFilm } from "../ui/motion";
 import { Still } from "../ui/picture";
 import { Failed } from "../ui/state";
 import { clearInPlayer, say, TALL } from "../ui/toast";
 import { beforeClosing } from "../ui/window";
-import { BOTTOM, fade, LowerBand, type PlayerParts, ThumbControls, TOP, UpperBand } from "./Controls";
+import { BOTTOM, Grounds, LowerBand, type PlayerParts, ThumbControls, TOP, UpperBand } from "./Controls";
 import { clearOf, CueLayer, isLow, standing } from "./Cues";
 import { createCommands, inPlayer } from "./commands";
 import { FilmFacts } from "./FilmFacts";
@@ -167,6 +168,7 @@ export function PlayerPage() {
         <View class="pointer-events-none absolute" style={around(picture(), windowSize())}>
           <Picture session={session} />
         </View>
+        <Grounds {...parts} />
         <CueLayer
           cues={subtitles.shown()}
           coming={subtitles.coming()}
@@ -474,7 +476,7 @@ function Said(props: PlayerParts) {
     >
       <View
         accessibilityLiveRegion="polite"
-        class={`h-9 flex-row items-center gap-2 rounded-control bg-band px-3 ${fade(now() !== null)}`}
+        class={`h-9 flex-row items-center gap-2 rounded-control bg-band px-3 ${onFilm(now() !== null)}`}
       >
         <If when={last()?.icon}>{(name) => <Icon name={name()} />}</If>
         <Text allowFontScaling={false} class="font-mono text-label text-foreground">

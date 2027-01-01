@@ -8,8 +8,9 @@ import { plainAddress } from "../store/address";
 import { bytes, clock, pace, speed } from "../store/format";
 import { addressOf } from "../store/library";
 import { Button } from "../ui/button";
+import { onFilm } from "../ui/motion";
 import { say } from "../ui/toast";
-import { fade, type PlayerParts, TOP } from "./Controls";
+import { type PlayerParts, TOP } from "./Controls";
 import { keyFor } from "./keys";
 import { FASTEST } from "./session";
 import { channelsName } from "./tracks";
@@ -131,7 +132,7 @@ export function FilmFacts(props: PlayerParts) {
           <Text role="header" class="pointer-events-none flex-1 text-label font-semibold text-foreground">
             {t("command.facts")}
           </Text>
-          <View class={`-mr-2 flex-row gap-1 ${fade(stage.shown())}`}>
+          <View class={`-mr-2 flex-row gap-1 ${onFilm(stage.shown())}`}>
             <Button kind="ghost" size="sm" icon="copy" label={t("action.copy")} onPress={copy} />
             <Button
               kind="ghost"

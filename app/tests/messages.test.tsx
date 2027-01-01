@@ -72,15 +72,15 @@ describe("over a film", () => {
     const app = await plays();
     await says(app);
     const free = above(app);
-    expect(free).toBe(128);
-    // With the controls lines begin 100 points above the edge. The message goes up for them, and never down.
+    expect(free).toBe(140);
+    // With the controls lines begin 112 points above the edge. The message goes up for them, and never down.
     let up = free;
     for (const text of LINES) {
       // They come half a second earlier.
       await app.keyboard.press(",");
       await app.waitFor(`text:${text}`);
       await app.waitUntil(() => above(app) > up);
-      up = 100 + high(app, text) + 12;
+      up = 112 + high(app, text) + 12;
       expect(above(app)).toBe(up);
       await app.keyboard.press(",");
       await app.waitFor(`text:${text}`, { state: "gone" });

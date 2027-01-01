@@ -128,6 +128,17 @@ function Gallery() {
             <Button kind="veil" size="lg" icon="rotate-ccw" label="disabled" disabled />
             <Button kind="shade" size="lg" icon="chevron-right" label="disabled" disabled />
           </View>
+          {/* As over a film, whose edges are dark */}
+          <View class="self-start overflow-hidden rounded-hero bg-linear-to-br from-sky-800 to-amber-700">
+            <View class="flex-row flex-wrap items-center gap-2 bg-black/60 p-5">
+              <Slider quiet label="quiet" class="w-20" value={value()} min={0} max={1} onChange={(next) => value.set(next)} />
+              <Each of={SIZES}>{(size) => <Button kind="bare" size={size()} icon="rewind" label="bare" />}</Each>
+              <Turning kind="white" size="xl" />
+              <Button kind="bare" text="bare" />
+              <Button kind="bare" icon="repeat" label="on" on />
+              <Button kind="bare" icon="skip-forward" label="disabled" disabled />
+            </View>
+          </View>
         </Block>
         <Block title="Menu, Panel, Dialog, Toast">
           <View class="flex-row flex-wrap gap-2">

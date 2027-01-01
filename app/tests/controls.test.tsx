@@ -47,3 +47,44 @@ describe("the button that plays and pauses says what it does", () => {
     });
   }
 });
+
+describe("the button that plays stands in the middle of the window", () => {
+  const NAMES = [
+    "Mute", "Volume", "Previous video", "Skip back", "Skip ahead", "Next video", "Stop looping", "Subtitles", "Queue", "More",
+    "Full screen",
+  ];
+  const ROW = ["id:play", "id:speed-open", "id:time", ...NAMES.map((name) => `label:${name}`)];
+
+  for (const most of [false, true]) {
+    test(`whatever there is at its sides${most ? ", and that is as much as there can be" : ""}`, async () => {
+      const app = await start("linux");
+      if (most) await app.press("label:It is long, fast and repeats");
+      // Nothing repeats, so there is nothing to stop.
+      let before = ROW.length - (most ? 0 : 1);
+      await app.setViewport(1600, 760);
+      expect(ROW.filter((name) => app.shows(name))).toHaveLength(before);
+      for (let width = 1600; width >= 380; width -= 7) {
+        await app.setViewport(width, 760);
+        const there = ROW.flatMap((name) => app.layout(name) ?? []).sort((one, other) => one.x - other.x);
+        const play = app.layout("id:play")!;
+        expect(Math.abs(play.x + play.width / 2 - width / 2)).toBeLessThanOrEqual(0.5);
+        // No two touch, and none leaves the window.
+        let end = 0;
+        for (const { x, width } of there) {
+          expect(x).toBeGreaterThanOrEqual(end);
+          end = x + width;
+        }
+        expect(end).toBeLessThanOrEqual(width);
+        // What has gone does not come back in a window that is narrower still.
+        expect(there.length).toBeLessThanOrEqual(before);
+        before = there.length;
+      }
+      expect(app.shows("id:speed-open")).toBe(false);
+      await app.press("label:More");
+      await app.press("role:menuitem[/^Speed/]");
+      await app.press("role:menuitemradio[2×]");
+      await app.setViewport(1180, 760);
+      expect(app.texts("id:speed-open")).toEqual(["2×"]);
+    });
+  }
+});
