@@ -5,7 +5,7 @@ import { Button } from "./button";
 import { Card, type CardProps, LargeCard, largeHeight, pictureHeight } from "./card";
 import { FOUND } from "./field";
 import { ContextMenu, type Entry } from "./menu";
-import { moves, ON_FRAMING, RISE, SWAP, useComing } from "./motion";
+import { moves, ON_FRAMING, RISE, useComing, WITH_POINTER } from "./motion";
 import { inset } from "./page";
 import type { Film, Table } from "./table";
 import { Viewfinder } from "./viewfinder";
@@ -136,34 +136,24 @@ export function Strip<T>(
       </View>
     );
   };
-  /** Over the picture at an end of the row, while there is more beyond it. Fingers pull the row itself. */
-  const Arrow = (arrow: { by: 1 | -1; shown: boolean }) => {
-    const rising = untracked(() => coming(grid().columns - 1));
-    return (
-      <View
-        class={`absolute justify-center ${SWAP} ${arrow.shown ? "" : "pointer-events-none scale-90 opacity-0"}`}
-        style={{
-          top: ABOVE,
-          // On a large card the lower part is for its words.
-          height: height() * (large ? 0.7 : 1),
-          ...(arrow.by < 0 ? { left: inset() + 10 + ending() } : { right: inset() + 10 + (large ? EDGE : 0) }),
-        }}
-      >
-        <View style={rising}>
-          <Button
-            aside
-            kind="shade"
-            icon={arrow.by < 0 ? "chevron-left" : "chevron-right"}
-            onPress={() => pull(arrow.by)}
-          />
-        </View>
-      </View>
-    );
-  };
+  /** Over the picture at an end of the row, while the pointer is on the row and there is more. Fingers pull the row itself. */
+  const Arrow = (arrow: { by: 1 | -1; shown: boolean }) => (
+    <View
+      class={`absolute scale-90 justify-center opacity-0 ${WITH_POINTER} ${arrow.shown ? "group-hover/row:scale-100 group-hover/row:opacity-100" : "pointer-events-none"}`}
+      style={{
+        top: ABOVE,
+        // On a large card the lower part is for its words.
+        height: height() * (large ? 0.7 : 1),
+        ...(arrow.by < 0 ? { left: inset() + 10 + ending() } : { right: inset() + 10 + (large ? EDGE : 0) }),
+      }}
+    >
+      <Button aside kind="shade" icon={arrow.by < 0 ? "chevron-left" : "chevron-right"} onPress={() => pull(arrow.by)} />
+    </View>
+  );
 
   return (
     // What is not in the row it cuts off: cards that rise start a little below it.
-    <View style={{ marginBottom: -RISE }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
+    <View class="group/row" style={{ marginBottom: -RISE }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
       <If when={width() > 0}>
         <Scroll
           {...film.keys}
