@@ -77,6 +77,7 @@ function Film(props: { address: string }) {
       <Text testID="state">{session.failure() ?? (session.ended() ? "ended" : "going on")}</Text>
       <Text testID="playing">{session.playing() ? "playing" : "paused"}</Text>
       <Text testID="picture">{session.rolling() ? "its own" : "none yet"}</Text>
+      <Text testID="waits">{session.waiting() ? "yes" : "no"}</Text>
       <Text testID="resumed">{session.resumed()?.toFixed(0) ?? "no"}</Text>
       <Text testID="speed">{session.speed()}</Text>
       <Text testID="opened">{session.opened()?.id ?? ""}</Text>

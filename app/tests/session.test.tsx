@@ -29,6 +29,26 @@ test("what goes by while a film waits for data is not played", async () => {
   expect(after).toBeLessThan(11.4);
 });
 
+test("a film on its way to another place waits until it goes on there", async () => {
+  const app = await plays("A long film");
+  const waits = () => app.texts("id:waits")[0];
+  await app.press("label:It plays at ten seconds");
+  await app.press("label:Far on");
+  await app.press("label:It waits for data");
+  expect(waits()).toBe("yes");
+  // Its player has what it asked for, and no picture yet.
+  await app.press("label:It goes on");
+  await app.wait(500);
+  expect(waits()).toBe("yes");
+  await app.press("label:It plays far on");
+  await app.waitUntil(() => waits() === "no");
+  // Nor does one wait that is paused on the spot.
+  await app.press("label:It waits for data");
+  expect(waits()).toBe("yes");
+  await app.press("label:Play or pause");
+  expect(waits()).toBe("no");
+});
+
 test("the pages know what is watched while it plays", async () => {
   const app = await plays("A long film");
   expect(app.texts("id:begun")).toEqual(["none"]);

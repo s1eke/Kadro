@@ -103,9 +103,12 @@ export function createSession(shown: () => boolean) {
   const paused = () => !playing() || follows() || dry() || due() !== null || tuning();
   /** It lacks what it is to show. Data may be late for the player and not for the viewer: it has some in hand. */
   const starved = () => dry() || buffering() || ((still() || going()) && !!net()?.waiting);
-  const waiting = computed(
-    () => !ended() && !failure() && !follows() && (playing() ? !rolling() || starved() : going() && starved()),
-  );
+  /** Once it waits, it does until its clock goes on: now and then its player has what it asked for, and no picture yet. */
+  const waiting = computed<boolean>((before) => {
+    if (ended() || failure() || follows()) return false;
+    const lacks = starved() || (!!before && (still() || going()));
+    return playing() ? !rolling() || lacks : going() && lacks;
+  });
   const running = computed(() => rolling() && !paused() && !ended() && !failure() && !waiting());
   /** Since when. */
   const since = computed(() => (running() ? performance.now() : 0));
