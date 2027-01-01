@@ -49,8 +49,8 @@ test("on its way back it is over all of the page, where the film is in the list"
 });
 
 /** The library in a window, with the one film that the tests have in the folder for videos. */
-async function library() {
-  const app = await open("../App.tsx", { ...WINDOW, locale: "en-US", clock: {} });
+async function library(more: OpenOptions = {}) {
+  const app = await open("../App.tsx", { ...WINDOW, locale: "en-US", clock: {}, ...more });
   await app.waitFor("role:button[Play, Island]");
   await app.clock!.runFor(1000);
   return app;
@@ -82,6 +82,35 @@ test("a film that is in before its picture has grown to its place waits behind i
   expect(app.viewStyle("id:video")!.opacity).toBe(0);
   await app.clock!.runFor(MS.come - FLIGHT + 50);
   expect(app.viewStyle("id:video")!.opacity).toBe(1);
+});
+
+test("the page does not get dark before the player covers it", async () => {
+  const app = await library({ colorScheme: "light" });
+  const light = app.spanStyle("text:Library >> nth=0").color;
+  app.clock!.pause();
+  await app.press("role:button[Play, Island]");
+  await app.waitFor("id:video");
+  // The page is out of sight for a test. The panel with the queue, which is not open, has the colours of the same look.
+  const colour = () => app.spanStyle("text:Queue").color;
+  await app.clock!.runFor(FLIGHT);
+  expect(colour()).toBe(light);
+  await app.clock!.runFor(MS.come - FLIGHT + 50);
+  expect(colour()).not.toBe(light);
+  app.clock!.resume();
+  await app.keyboard.press("escape");
+  await app.waitFor("id:player", { state: "gone" });
+  expect(app.spanStyle("text:Library >> nth=0").color).toBe(light);
+});
+
+test("why a film does not play is told in the dark from the first moment on", async () => {
+  const app = await library({ colorScheme: "light" });
+  const light = app.spanStyle("text:Library >> nth=0").color;
+  await app.keyboard.press("mod+u");
+  await app.type("label:Address", "http://127.0.0.1:18391/Nowhere.mp4");
+  app.clock!.pause();
+  await app.submit("label:Address");
+  await app.waitFor("Try again");
+  expect(app.spanStyle("text:Try again").color).not.toBe(light);
 });
 
 test("a film that comes from nowhere on the page waits for nothing", async () => {

@@ -5,7 +5,7 @@ import { playerShown } from "../player/queue";
 import { Button } from "./button";
 import { Icon, type IconName } from "./icon";
 import { SURFACE } from "./menu";
-import { FADE, fromEdge, MS, SETTLE, useStay } from "./motion";
+import { FADE, fromEdge, MS, SETTLE, TINT, useStay } from "./motion";
 import { BAR } from "./page";
 
 interface Notice {
@@ -131,18 +131,19 @@ function Stack() {
                 swipeDirection={upper() ? "up" : "down"}
                 onDismissRequest={() => dismiss(entry().id)}
               >
-                {/* It moves within its root, which the finger moves. */}
+                {/* It moves within its root, which the finger moves. The look may change while it is there: a film is
+                    shown in the dark. */}
                 <View
-                  class={`min-h-[calc(var(--control-sm)+18px)] justify-center py-2 pl-4 pr-2 ${SURFACE}`}
+                  class={`min-h-[calc(var(--control-sm)+18px)] justify-center py-2 pl-4 pr-2 ${SURFACE} ${TINT}`}
                   style={fromEdge(() => entry().status === "ending", upper)}
                 >
                   <View class={`flex-row items-center gap-3 ${FADE} ${behind() ? "opacity-0" : ""}`}>
                     <If when={notice.icon ?? (notice.bad ? "triangle-alert" : null)}>
                       {(name) => (
-                        <Icon name={name()} class={notice.bad ? "tint-destructive" : "tint-muted-foreground"} />
+                        <Icon name={name()} class={`${TINT} ${notice.bad ? "tint-destructive" : "tint-muted-foreground"}`} />
                       )}
                     </If>
-                    <Text class="min-w-0 flex-1 text-body text-popover-foreground">{notice.text}</Text>
+                    <Text class={`min-w-0 flex-1 text-body text-popover-foreground ${TINT}`}>{notice.text}</Text>
                     <If when={notice.action}>
                       {(action) => (
                         <Button

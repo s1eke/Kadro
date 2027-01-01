@@ -1,8 +1,8 @@
 // What is seen of a film until the film itself is there: its still, or the ground of one that there is no picture of.
-import { cleanup, computed, effect, signal, untracked, View } from "nsh";
+import { batch, cleanup, computed, effect, signal, untracked, View } from "nsh";
 import { touch } from "../nav";
 import { keyOf, knownStill, samePlace, stillOf } from "../store/library";
-import { CLEARS, MS } from "../ui/motion";
+import { afterwards, CLEARS, MS } from "../ui/motion";
 import { Still } from "../ui/picture";
 import { at, current, type Item, queue, setsOut } from "./queue";
 import type { Session } from "./session";
@@ -24,14 +24,19 @@ export function useArrival(session: Session) {
    * The still is where it belongs. A film that is in before that would be seen beside it: it is put in while the still
    * grows, so it does not grow with it. Phones move the two as one.
    */
-  const landed = signal(touch || !untracked(setsOut));
-  let landing: ReturnType<typeof setTimeout> | undefined;
-  // Its way begins with the first frame, and until that is drawn some time may pass.
-  const first = requestAnimationFrame(() => (landing = setTimeout(() => landed.set(true), MS.come)));
-  cleanup(() => {
-    cancelAnimationFrame(first);
-    clearTimeout(landing);
-  });
+  const flies = !touch && untracked(setsOut);
+  const landed = signal(!flies);
+  /**
+   * The page below is out of sight, and nothing moves any more: another look for all of the app takes a frame or two.
+   * (Phones get it at once. While the system moves the picture, another style may cost the film its surface.)
+   */
+  const covers = signal(touch);
+  const there = () =>
+    batch(() => {
+      landed.set(true);
+      covers.set(true);
+    });
+  cleanup(afterwards(there, flies ? MS.come : MS.swap));
   /** The film's own picture is there. */
   const seen = () => landed() && session.rolling() && session.pictured() && !session.lacking()?.picture;
   /** The film whose still is in. */
@@ -43,7 +48,7 @@ export function useArrival(session: Session) {
   });
   /** What is seen now is about the next film already: the card that it grows out of, or the countdown after another. */
   const expected = () => !another;
-  return { landed, seen, drawn, expected };
+  return { landed, covers, seen, drawn, expected };
 }
 
 interface Arriving {

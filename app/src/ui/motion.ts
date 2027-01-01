@@ -130,6 +130,19 @@ export const DANCE = [
 ] as const;
 
 /**
+ * Does something once what begins to move now has done so for `ms`. That begins with the next frame, and where much
+ * changes the frame takes a while. Returns what calls it off.
+ */
+export function afterwards(run: () => void, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const first = requestAnimationFrame(() => (timer = setTimeout(run, ms)));
+  return () => {
+    cancelAnimationFrame(first);
+    clearTimeout(timer);
+  };
+}
+
+/**
  * Whether something is there: for as long as it is `wanted`, and then until it is out of sight. What moves for a page
  * that comes does so `after` its first frame: in that, it would jump.
  */
@@ -138,13 +151,7 @@ export function useStay(wanted: () => boolean, after = false) {
   effect(() => {
     const now = wanted();
     if (now && !after) return queueMicrotask(() => there.set(true));
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // It begins to go with the next frame, and where much else changes that takes a while.
-    const first = requestAnimationFrame(() => (timer = setTimeout(() => there.set(now), !now && moves() ? MS.go : 0)));
-    return () => {
-      cancelAnimationFrame(first);
-      clearTimeout(timer);
-    };
+    return afterwards(() => there.set(now), !now && moves() ? MS.go : 0);
   });
   return there;
 }

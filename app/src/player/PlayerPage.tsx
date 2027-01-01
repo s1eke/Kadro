@@ -1,6 +1,8 @@
 // The dark room: the picture on the whole window, the rest over it only while it is needed.
 import { Subtitles } from "kadro-native";
-import { cleanup, computed, effect, keymap, MediaSession, platform, signal, Video, View, windowSize } from "nsh";
+import {
+  cleanup, computed, effect, keymap, MediaSession, platform, setColorScheme, signal, Video, View, windowSize,
+} from "nsh";
 import { NavPage } from "nsh/base";
 import { t } from "nsh/i18n";
 import { roomy, touch } from "../nav";
@@ -66,11 +68,17 @@ export function PlayerPage() {
   useNews();
   const arrival = useArrival(session);
 
+  // The lights go out, but not before the page below is covered: that would be seen in the dark for a moment. What
+  // stands on a film has the same colours in both looks. What says why it does not play has not, and comes at once.
+  effect(() => {
+    if (arrival.covers() || session.failure()) queueMicrotask(() => setColorScheme("dark"));
+  });
+
   // Where it goes on, and the way back to the start: once it does, and as long as it is this film.
   let takeBack: (() => void) | undefined;
   effect(() => {
     const from = session.resumed();
-    if (from === null || !session.rolling()) return;
+    if (from === null || !session.rolling() || !arrival.covers()) return;
     queueMicrotask(() => {
       takeBack = say(t("player.resumed", { time: clock(from, session.duration()) }), {
         action: { text: t("action.restart"), run: commands.run.restart },
@@ -80,7 +88,7 @@ export function PlayerPage() {
   });
 
   // A picture that is missing is told where it would be.
-  const mute = computed(() => (session.failure() ? null : (session.lacking()?.sound ?? null)));
+  const mute = computed(() => (session.failure() || !arrival.covers() ? null : (session.lacking()?.sound ?? null)));
   effect(() => {
     const format = mute();
     if (format) queueMicrotask(() => say(lines(t("player.unheard", { format }), remedy(session)), { bad: true }));

@@ -43,9 +43,10 @@ function App() {
   keepPlace();
   // With the second frame the first one can be seen.
   requestAnimationFrame(() => requestAnimationFrame(windowOpens));
-  // The lights go out for a film.
+  // The player turns the lights out by itself, as soon as it covers the page.
   effect(() => {
-    const scheme = playerShown() || opening() ? "dark" : settings.appearance();
+    if (playerShown()) return;
+    const scheme = opening() ? "dark" : settings.appearance();
     queueMicrotask(() => setColorScheme(scheme));
   });
   // Whoever opens a film with Kadro sees that one first, and not the library for a moment, nor its light.
