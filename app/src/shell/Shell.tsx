@@ -104,7 +104,7 @@ export function Shell() {
         </If>
         <If when={dropping()}>
           <View class="pointer-events-none absolute inset-0 items-center justify-center bg-scrim">
-            <View class={`flex-row items-center gap-3 rounded-panel px-5 py-4 ${SURFACE}`}>
+            <View class={`flex-row items-center gap-3 px-5 py-4 ${SURFACE}`}>
               <Icon name={list() ? "list-plus" : "play"} />
               <Text class="text-heading font-semibold text-popover-foreground">
                 {list() ? t("playlist.drop", { name: list()!.name }) : t("open.drop")}

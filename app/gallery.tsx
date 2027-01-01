@@ -56,6 +56,7 @@ function Gallery() {
   const value = signal(0.4);
   const text = signal("");
   const choice = signal<"a" | "b" | "c">("a");
+  const many = signal(1);
   const { Strip, Buttons } = useStrip(useTable());
   return (
     <Page
@@ -163,6 +164,9 @@ function Gallery() {
             <Line title="滑块">
               <Slider label="滑块" class="w-48" value={value()} min={0} max={1} onChange={(next) => value.set(next)} />
             </Line>
+            <Line title="不能用的滑块">
+              <Slider label="不能用的滑块" disabled class="w-48" value={0.4} min={0} max={1} onChange={() => {}} />
+            </Line>
             <Line title="选择">
               <Choice
                 label="选择"
@@ -171,11 +175,24 @@ function Gallery() {
                 onChange={(next) => choice.set(next)}
               />
             </Line>
+            <Line title="五选一">
+              <Choice
+                label="五选一"
+                value={many()}
+                of={[0.5, 1, 1.5, 2, 4].map((value) => ({ value, text: `${value}×` }))}
+                onChange={(next) => many.set(next)}
+              />
+            </Line>
           </View>
         </Block>
         <Block title="Row">
           <View class="-mx-2.5">
-            <Row title="剧集" icon="folder" onPress={() => {}} />
+            <Row
+              title="有右键菜单的"
+              icon="folder"
+              entries={() => [{ label: "播放", icon: "play", keys: "space" }, "-", { label: "删除", icon: "trash-2", danger: true }]}
+              onPress={() => {}}
+            />
             <Row title="正在播放的" icon="film" current onPress={() => {}}>
               <Cell width="w-16" end>1:05:33</Cell>
             </Row>

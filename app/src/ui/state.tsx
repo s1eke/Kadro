@@ -5,6 +5,7 @@ import { explain } from "../store/words";
 import { Busy } from "./busy";
 import { Button } from "./button";
 import { Icon, type IconName } from "./icon";
+import { FADE } from "./motion";
 import { Viewfinder } from "./viewfinder";
 
 /** A viewfinder with no picture in it yet, and a word about what could be. */
@@ -57,9 +58,7 @@ export function Waiting(props: { text?: string }) {
   cleanup(() => clearTimeout(timer));
   return (
     <View
-      class={`flex-1 flex-row items-center justify-center gap-2.5 py-12 transition-opacity duration-150 ${
-        long() ? "" : "opacity-0"
-      }`}
+      class={`flex-1 flex-row items-center justify-center gap-2.5 py-12 ${FADE} ${long() ? "" : "opacity-0"}`}
     >
       <Busy />
       <Text class="text-body text-muted-foreground">{props.text ?? t("state.loading")}</Text>

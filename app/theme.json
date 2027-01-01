@@ -83,7 +83,8 @@
       "cue-edge": "#000000",
       "seen": "#ffb22e",
       "frame": "#1d1e24",
-      "shade": "color-mix(in srgb, #101014 78%, transparent)"
+      "shade": "color-mix(in srgb, #101014 78%, transparent)",
+      "umbra": "color-mix(in srgb, #14142a 11%, transparent)"
     },
     "dark": {
       "background": "#0b0b0e",
@@ -131,7 +132,8 @@
       "cue-edge": "#000000",
       "seen": "#ffb22e",
       "frame": "#1d1e24",
-      "shade": "color-mix(in srgb, #101014 78%, transparent)"
+      "shade": "color-mix(in srgb, #101014 78%, transparent)",
+      "umbra": "color-mix(in srgb, #000000 42%, transparent)"
     }
   }
 }

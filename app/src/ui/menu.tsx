@@ -1,6 +1,18 @@
 // Menus: the actions of a thing, as data, so that its button and its context
 // menu offer the same. A popup where there is room, a sheet on phones.
-import { type ContextMenuEvent, type JSX, platform, type Point, safeArea, signal, Text, View, type ViewRef } from "nsh";
+import {
+  type Align,
+  type ContextMenuEvent,
+  type JSX,
+  type Placement,
+  platform,
+  type Point,
+  safeArea,
+  signal,
+  Text,
+  View,
+  type ViewRef,
+} from "nsh";
 import {
   ContextMenu as BaseContextMenu,
   Menu as BaseMenu,
@@ -11,6 +23,7 @@ import {
 import { keyboardOn, roomy } from "../nav";
 import { Icon, type IconName } from "./icon";
 import { Keys } from "./keys";
+import { COME, GONE, SMALLER, TINT } from "./motion";
 
 export interface Action {
   label: string;
@@ -29,27 +42,34 @@ export interface Action {
 /** An action, or a line between groups of them. What is false is left out. */
 export type Entry = Action | "-" | false | null | undefined;
 
-const ROW =
-  "group h-(--control) flex-row items-center gap-2.5 rounded-control px-2.5 hover:bg-accent focus:bg-accent active:bg-press aria-expanded:bg-accent disabled:opacity-45";
+const ROW = `group h-(--control) flex-row items-center gap-2.5 rounded-control px-2.5 hover:bg-accent focus:bg-accent active:bg-press aria-expanded:bg-accent disabled:opacity-45 ${TINT}`;
 
-/** What menus, panels and dialogs lie on. */
-export const SURFACE = "border border-border bg-popover shadow-xl";
+/** What menus, panels, dialogs and messages lie on: one ground, one edge and one shadow. */
+export const SURFACE =
+  "rounded-panel border border-border bg-popover shadow-[0_12px_32px_var(--umbra),0_2px_6px_var(--umbra)]";
 
 /** What stands in for them on phones. On a tablet it is no wider than a hand. */
 export const SHEET = "mx-auto w-full max-w-[560px] rounded-t-panel bg-popover";
 
 /** How what pops up at its button comes and goes. */
-export const POPUP = {
-  popupStartingClass: "opacity-0 -translate-y-1",
-  popupEndingClass: "opacity-0 duration-100",
-  margin: 8,
-  offset: 4,
-};
+export const POPUP = { popupStartingClass: SMALLER, popupEndingClass: GONE, margin: 8, offset: 6 };
 
-const menuClass = () =>
-  roomy()
-    ? `min-w-48 max-w-80 rounded-panel ${platform.desktop ? "p-1" : "p-1.5"} ${SURFACE} transition duration-150 ease-settle`
-    : `p-2 ${SHEET}`;
+/** What pops up grows out of its corner at the button, on the other side too where only that one had room. */
+export function useCorner(wanted: () => { placement: Placement; align: Align }) {
+  const went = signal<Placement | null>(null);
+  return {
+    corner: () => {
+      const { placement, align } = wanted();
+      const edge = (went() ?? placement) === "top" ? "origin-bottom" : "origin-top";
+      return `${COME} ${align === "center" ? edge : `${edge}-${align === "start" ? "left" : "right"}`}`;
+    },
+    onPosition: ({ placement }: { placement: Placement }) => went.set(placement),
+  };
+}
+
+/** With room around its entries for its corners to be round along with theirs. */
+const menuClass = (corner: string) =>
+  roomy() ? `min-w-52 max-w-80 ${platform.desktop ? "p-2" : "p-2.5"} ${SURFACE} ${corner}` : `p-2.5 ${SHEET}`;
 
 /** A sheet is outside of any page, so no `env()` tells it what the system keeps for itself at the bottom. */
 export const aboveBar = (least: number) =>
@@ -86,7 +106,7 @@ function Entries(props: { of: Entry[] }) {
     <Each of={kept()} key={(entry) => (entry === "-" ? undefined : entry.label)}>
       {(entry) => {
         const action = entry();
-        if (action === "-") return <MenuSeparator class="mx-2.5 my-1 h-px bg-line" />;
+        if (action === "-") return <MenuSeparator class="mx-2.5 my-1.5 h-px bg-line" />;
         if (action.more) {
           return (
             <Submenu
@@ -136,16 +156,20 @@ export function Menu(props: {
   placement?: "top" | "bottom";
   class?: string;
 }) {
+  const placement = () => props.placement ?? "bottom";
+  const align = () => props.align ?? "start";
+  const { corner, onPosition } = useCorner(() => ({ placement: placement(), align: align() }));
   return (
     <BaseMenu
       {...POPUP}
       presentation={roomy() ? "popover" : "sheet"}
-      popupClass={menuClass()}
+      popupClass={menuClass(corner())}
       popupStyle={aboveBar(12)}
       backdropClass="bg-scrim"
       class={props.class}
-      placement={props.placement ?? "bottom"}
-      align={props.align ?? "start"}
+      placement={placement()}
+      align={align()}
+      onPosition={onPosition}
       trigger={props.trigger}
     >
       <Entries of={props.entries()} />
@@ -169,7 +193,7 @@ export function ContextMenu(props: {
     <BaseContextMenu
       {...POPUP}
       presentation={roomy() ? "popover" : "sheet"}
-      popupClass={menuClass()}
+      popupClass={menuClass(`${COME} origin-top-left`)}
       popupStyle={aboveBar(12)}
       backdropClass="bg-scrim"
       class={props.fill ? "absolute inset-0" : undefined}
@@ -199,9 +223,13 @@ export function ContextMenu(props: {
 function Clicked(props: Parameters<typeof ContextMenu>[0] & { onKey: () => void }) {
   const at = signal<Point | null>(null);
   const open = signal(false);
-  const show = ({ position, pointerType }: ContextMenuEvent) => {
+  /** Where the pointer is in the window, and from there in the menu: it grows out of that point. */
+  let click: Point = { x: 0, y: 0 };
+  const origin = signal<[number, number]>([0, 0]);
+  const show = ({ position, pagePosition, pointerType }: ContextMenuEvent) => {
     if (pointerType === null) return props.onKey();
     if (props.of) keyboardOn(props.of());
+    click = pagePosition;
     at.set(position);
     open.set(true);
   };
@@ -213,7 +241,9 @@ function Clicked(props: Parameters<typeof ContextMenu>[0] & { onKey: () => void 
           <BaseMenu
             {...POPUP}
             presentation="popover"
-            popupClass={menuClass()}
+            popupClass={menuClass(COME)}
+            popupStyle={{ transformOrigin: origin() }}
+            onPosition={({ bounds }) => origin.set([click.x - bounds.origin.x, click.y - bounds.origin.y])}
             class="absolute left-0 top-0"
             placement="right"
             open={open()}

@@ -3,6 +3,7 @@ import { Dialog as Base } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Button, type ButtonKind } from "./button";
 import { SURFACE } from "./menu";
+import { moves, rise } from "./motion";
 
 /** Where a dialog may stand: below the status bar, and above the keyboard while there is one. */
 const room = computed(() => {
@@ -57,52 +58,56 @@ export function Dialog(props: {
       />
     </>
   );
+  /** Made anew each time it comes up. */
+  const Body = () => (
+    <View
+      class={`min-h-0 shrink ${SURFACE}`}
+      style={{ transform: rise() }}
+      onLayout={({ bounds }) => {
+        const now = bounds.size.height;
+        heights.update(({ first }) => ({ first: first || now, now }));
+      }}
+    >
+      <View class={`flex-row items-center gap-2 ${low() ? "pl-5 pr-2 pt-1" : "px-5 pt-5"}`}>
+        <View class="min-w-0 flex-1 gap-1">
+          <Text class={`text-heading font-semibold text-foreground ${low() ? "line-clamp-1" : ""}`}>{props.title}</Text>
+          <If when={!low() && props.message}>
+            {(message) => <Text class="text-body text-muted-foreground">{message()}</Text>}
+          </If>
+        </View>
+        <If when={low()}>{buttons()}</If>
+      </View>
+      <If when={props.children}>
+        <Scroll
+          class="min-h-0 shrink"
+          contentClass={`px-5 ${low() ? "gap-2 pb-1.5" : "gap-4 pt-4"}`}
+          // With the keyboard up, the first tap on a switch turns it.
+          keyboardShouldPersistTaps="handled"
+        >
+          {props.children}
+        </Scroll>
+      </If>
+      <If when={!low()}>
+        <View class="flex-row justify-end gap-2 p-5">{buttons()}</View>
+      </If>
+    </View>
+  );
   return (
     <Base
       open={props.open}
-      animation="fade"
+      animation={moves() ? "fade" : "none"}
       role={props.alert ? "alertdialog" : "dialog"}
       accessibilityLabel={props.title}
       accessibilityDescription={props.message}
       backdropClass="bg-scrim"
-      class={`m-auto w-[440px] max-w-[92%] shrink rounded-panel ${SURFACE}`}
+      class="m-auto w-[440px] max-w-[92%] shrink"
       style={room().style(heights().first, heights().now)}
       android={{ statusBarTranslucent: true }}
       onOpenChange={(event) => {
         if (!event.open) props.onClose();
       }}
     >
-      <View
-        class="min-h-0 shrink"
-        onLayout={({ bounds }) => {
-          // With the lines above and below.
-          const now = bounds.size.height + 2;
-          heights.update(({ first }) => ({ first: first || now, now }));
-        }}
-      >
-        <View class={`flex-row items-center gap-2 ${low() ? "pl-5 pr-2 pt-1" : "px-5 pt-5"}`}>
-          <View class="min-w-0 flex-1 gap-1">
-            <Text class={`text-heading font-semibold text-foreground ${low() ? "line-clamp-1" : ""}`}>{props.title}</Text>
-            <If when={!low() && props.message}>
-              {(message) => <Text class="text-body text-muted-foreground">{message()}</Text>}
-            </If>
-          </View>
-          <If when={low()}>{buttons()}</If>
-        </View>
-        <If when={props.children}>
-          <Scroll
-            class="min-h-0 shrink"
-            contentClass={`px-5 ${low() ? "gap-2 pb-1.5" : "gap-4 pt-4"}`}
-            // With the keyboard up, the first tap on a switch turns it.
-            keyboardShouldPersistTaps="handled"
-          >
-            {props.children}
-          </Scroll>
-        </If>
-        <If when={!low()}>
-          <View class="flex-row justify-end gap-2 p-5">{buttons()}</View>
-        </If>
-      </View>
+      <Body />
     </Base>
   );
 }

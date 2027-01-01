@@ -1,5 +1,5 @@
 // How things move: the table of DESIGN.md (动), as numbers and as classes. No component has a number of its own.
-import { cleanup, createMotion, type Easing, effect, reduceMotion, signal, untracked } from "nsh";
+import { cleanup, createMotion, effect, reduceMotion, signal, untracked } from "nsh";
 
 /** Milliseconds. */
 export const MS = {
@@ -24,8 +24,8 @@ export const MS = {
 } as const;
 
 /** For what comes, and for what goes: nobody waits for that. */
-export const SETTLE: Easing = [0.22, 1, 0.36, 1];
-export const LEAVE: Easing = [0.4, 0, 1, 1];
+export const SETTLE = [0.22, 1, 0.36, 1] as [number, number, number, number];
+export const LEAVE = [0.4, 0, 1, 1] as [number, number, number, number];
 
 /** The viewfinder goes a little too far and comes back. What slides under something chosen hardly does. */
 export const FRAMING = { stiffness: 420, damping: 30, mass: 1 } as const;
@@ -44,8 +44,9 @@ export const GROUP_PRESS = `transition duration-${MS.press} ease-settle motion-s
 export const CLOSER = `transition-transform duration-${MS.scene} ease-settle motion-safe:group-hover:scale-104`;
 export const SWAP = `transition duration-${MS.swap} ease-settle ${still}`;
 export const COME = `transition duration-${MS.come} ease-settle ${still}`;
-/** Over the classes of what came, while it goes. */
-export const GO = `duration-${MS.go} ease-leave`;
+/** What pops up starts a little smaller, and is out of the way before it is small again. */
+export const SMALLER = "scale-96 opacity-0";
+export const GONE = `scale-98 opacity-0 duration-${MS.go} ease-leave`;
 export const SCENE = `transition-opacity duration-${MS.scene} ease-in-out ${still}`;
 export const ON_FRAMING = `transition ease-spring-[${FRAMING.stiffness},${FRAMING.damping}] ${still}`;
 /** A viewfinder closes in on what the `group` around it is, and is gone sooner than it came. */
@@ -66,6 +67,22 @@ export const come = (index = 0) =>
     enter: { keyframes: { opacity: [0, 1], translateY: [18, 0] }, duration: MS.come, easing: SETTLE },
     delay: Math.min(index, 10) * MS.between,
   }).style;
+
+/** A question rises over the page. To be made in what is made when it is asked. */
+export const rise = () =>
+  createMotion({
+    enter: { keyframes: { translateY: [10, 0], scale: [0.96, 1] }, duration: MS.come, easing: SETTLE },
+  }).transform;
+
+/** A message comes up from the lower edge, and leaves the way it came. To be made in the component that shows it. */
+export function fromBelow(leaving: () => boolean) {
+  const motion = createMotion({ enter: { keyframes: { opacity: [0, 1], translateY: [32, 0] }, spring: SEAT } });
+  effect(() => {
+    if (!leaving()) return;
+    motion.play({ keyframes: { opacity: [1, 0], translateY: [0, 12] }, duration: MS.go, easing: LEAVE });
+  });
+  return motion.style;
+}
 
 /** For a list: what is there when it comes rises, one after another. What is scrolled to later is just there. */
 export function useComing() {

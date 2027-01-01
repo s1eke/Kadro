@@ -2,7 +2,7 @@
 import { type JSX, Text, View } from "nsh";
 import { Popover, Sheet } from "nsh/base";
 import { roomy } from "../nav";
-import { aboveBar, POPUP, SHEET, SURFACE } from "./menu";
+import { aboveBar, POPUP, SHEET, SURFACE, useCorner } from "./menu";
 
 export function Panel(props: {
   open: boolean;
@@ -16,6 +16,9 @@ export function Panel(props: {
   class?: string;
   children: JSX.Element;
 }) {
+  const placement = () => props.placement ?? "bottom";
+  const align = () => props.align ?? "center";
+  const { corner, onPosition } = useCorner(() => ({ placement: placement(), align: align() }));
   return (
     <If
       when={roomy()}
@@ -46,13 +49,12 @@ export function Panel(props: {
         open={props.open}
         onOpenChange={(event) => props.onChange(event.open)}
         trigger={props.trigger}
-        placement={props.placement ?? "bottom"}
-        align={props.align ?? "center"}
+        {...POPUP}
+        placement={placement()}
+        align={align()}
         offset={8}
-        margin={8}
-        popupClass={`rounded-panel p-4 ${SURFACE} transition duration-150 ease-settle ${props.class ?? "w-80"}`}
-        popupStartingClass="translate-y-1 opacity-0"
-        popupEndingClass={POPUP.popupEndingClass}
+        popupClass={`p-4 ${SURFACE} ${corner()} ${props.class ?? "w-80"}`}
+        onPosition={onPosition}
       >
         <View role="dialog" accessibilityLabel={props.title}>
           {props.children}

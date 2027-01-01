@@ -2,6 +2,8 @@
 import { type JSX, platform, Text, View } from "nsh";
 import { Radio, RadioGroup, Slider as BaseSlider, Switch as BaseSwitch } from "nsh/base";
 import { RING } from "./button";
+import { SWAP, TINT } from "./motion";
+import { useSeat } from "./seat";
 
 export function Switch(props: { on: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean }) {
   return (
@@ -11,10 +13,10 @@ export function Switch(props: { on: boolean; onChange: (on: boolean) => void; la
       accessibilityLabel={props.label}
       hitSlop={platform.desktop ? 4 : 10}
       class={`rounded-full disabled:opacity-45 ${RING}`}
-      trackClass={`justify-center rounded-full bg-input p-0.5 transition-colors duration-150 checked:bg-foreground ${
+      trackClass={`justify-center rounded-full bg-input p-0.5 checked:bg-foreground ${TINT} ${
         platform.desktop ? "h-5 w-9" : "h-7 w-12"
       }`}
-      thumbClass={`rounded-full bg-white shadow-sm transition duration-150 ease-settle checked:bg-background ${
+      thumbClass={`rounded-full bg-white shadow-sm checked:bg-background ${SWAP} ${
         platform.desktop ? "size-4 checked:translate-x-4" : "size-6 checked:translate-x-5"
       }`}
       onChange={(event) => props.onChange(event.checked)}
@@ -43,10 +45,10 @@ export function Slider(props: {
       accessibilityLabel={props.label}
       class={`disabled:opacity-45 ${props.class ?? ""}`}
       trackClass="h-(--control-sm) justify-center"
-      indicatorClass="h-1 rounded-full bg-input"
+      indicatorClass="h-1 rounded-full bg-track"
       rangeClass="rounded-full bg-foreground"
-      thumbClass={`rounded-full bg-foreground shadow-sm transition-transform duration-100 hover:scale-110 active:scale-110 ${RING} ${
-        platform.desktop ? "size-3" : "size-5"
+      thumbClass={`rounded-full bg-foreground shadow-sm motion-safe:hover:scale-115 motion-safe:active:scale-125 ${SWAP} ${RING} ${
+        platform.desktop ? "size-3.5" : "size-6"
       }`}
       onChange={(event) => props.onChange(event.value as number)}
       onChangeEnd={(event) => props.onEnd?.(event.value as number)}
@@ -54,7 +56,7 @@ export function Slider(props: {
   );
 }
 
-/** One of a few values, side by side. */
+/** One of a few values, side by side. The ground of the one that is chosen slides to the next. */
 export function Choice<T extends string | number>(props: {
   value: T;
   of: { value: T; text: string }[];
@@ -62,20 +64,25 @@ export function Choice<T extends string | number>(props: {
   onChange: (value: T) => void;
   class?: string;
 }) {
+  const { Seat, lay } = useSeat(() => props.value);
   return (
     <RadioGroup
       axis="horizontal"
       accessibilityLabel={props.label}
-      class={`flex-row gap-0.5 rounded-control bg-secondary p-0.5 ${props.class ?? ""}`}
+      class={`flex-row rounded-full bg-secondary p-0.5 ${props.class ?? ""}`}
     >
+      <Seat class="rounded-full bg-chosen shadow-xs" />
       <Each of={props.of} key={(choice) => choice.value}>
         {(choice) => (
           <Radio
             checked={props.value === choice().value}
             onChange={() => props.onChange(choice().value)}
-            class={`group h-[calc(var(--control)-4px)] grow items-center justify-center rounded-[5px] px-3 transition-colors duration-100 hover:bg-hover checked:bg-chosen checked:shadow-xs ${RING}`}
+            onLayout={lay(choice().value)}
+            class={`group h-[calc(var(--control)-4px)] grow items-center justify-center rounded-full px-3.5 ${RING}`}
           >
-            <Text class="line-clamp-1 text-body text-muted-foreground group-checked:font-medium group-checked:text-foreground">
+            <Text
+              class={`line-clamp-1 text-body font-medium text-muted-foreground group-hover:text-foreground group-checked:text-foreground ${TINT}`}
+            >
               {choice().text}
             </Text>
           </Radio>

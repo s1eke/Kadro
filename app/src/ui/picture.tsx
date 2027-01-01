@@ -71,8 +71,8 @@ function StandIn(props: { title: string; loading?: boolean }) {
           cx.fillStyle = oklch(0.85, 0.045, hue(), 0.5);
           cx.font = `700 ${Math.round(height * (mark.length > 2 ? 0.34 : 0.44))}px system-ui`;
           cx.textBaseline = "alphabetic";
-          // Above the bar that tells how much was seen.
-          cx.fillText(mark, height * 0.11, height * 0.78);
+          // Above the bar that tells how much was seen, in a small picture too.
+          cx.fillText(mark, height * 0.11, Math.min(height * 0.78, height - 11));
         }}
       />
       <If when={props.loading && moves()}>

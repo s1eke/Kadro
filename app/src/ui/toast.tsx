@@ -1,10 +1,11 @@
-import { cleanup, computed, effect, Overlay, safeArea, signal, Text, type ViewRef, windowSize } from "nsh";
+import { cleanup, computed, effect, Overlay, safeArea, signal, Text, View, type ViewRef, windowSize } from "nsh";
 import { Toast, type ToastEntry, ToastManager, ToastStack } from "nsh/base";
 import { layout } from "../nav";
 import { playerShown } from "../player/queue";
 import { Button } from "./button";
 import { Icon, type IconName } from "./icon";
 import { SURFACE } from "./menu";
+import { fromBelow, MS, SETTLE } from "./motion";
 
 interface Notice {
   text: string;
@@ -84,7 +85,7 @@ function Stack() {
   let view: ViewRef | undefined;
   effect(() => {
     up();
-    view?.animateLayout({ type: "bezier", bezier: [0.2, 0, 0, 1], duration: 150 });
+    view?.animateLayout({ type: "bezier", bezier: SETTLE, duration: MS.swap });
   });
 
   return (
@@ -116,28 +117,31 @@ function Stack() {
                 accessibilityLabel={notice.text}
                 swipeDirection="down"
                 onDismissRequest={() => dismiss(entry().id)}
-                class={`min-h-11 flex-row items-center gap-3 rounded-panel py-2 pl-4 pr-2 ${SURFACE} transition-all duration-200`}
-                startingClass="translate-y-4 opacity-0"
-                endingClass="translate-y-2 opacity-0"
               >
-                <If when={notice.icon ?? (notice.bad ? "triangle-alert" : null)}>
-                  {(name) => (
-                    <Icon name={name()} class={notice.bad ? "tint-destructive" : "tint-muted-foreground"} />
-                  )}
-                </If>
-                <Text class="min-w-0 flex-1 text-body text-popover-foreground">{notice.text}</Text>
-                <If when={notice.action}>
-                  {(action) => (
-                    <Button
-                      size="sm"
-                      text={action().text}
-                      onPress={() => {
-                        action().run();
-                        dismiss(entry().id);
-                      }}
-                    />
-                  )}
-                </If>
+                {/* It moves within its root, which the finger moves. */}
+                <View
+                  class={`min-h-11 flex-row items-center gap-3 py-2 pl-4 pr-2 ${SURFACE}`}
+                  style={fromBelow(() => entry().status === "ending")}
+                >
+                  <If when={notice.icon ?? (notice.bad ? "triangle-alert" : null)}>
+                    {(name) => (
+                      <Icon name={name()} class={notice.bad ? "tint-destructive" : "tint-muted-foreground"} />
+                    )}
+                  </If>
+                  <Text class="min-w-0 flex-1 text-body text-popover-foreground">{notice.text}</Text>
+                  <If when={notice.action}>
+                    {(action) => (
+                      <Button
+                        size="sm"
+                        text={action().text}
+                        onPress={() => {
+                          action().run();
+                          dismiss(entry().id);
+                        }}
+                      />
+                    )}
+                  </If>
+                </View>
               </Toast>
             );
           }}

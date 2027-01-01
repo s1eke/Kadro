@@ -4,11 +4,11 @@ import { t } from "nsh/i18n";
 import { keyboardOn } from "../nav";
 import { Button } from "./button";
 import { Icon, type IconName } from "./icon";
+import { TINT } from "./motion";
 
-const BOX =
-  "h-(--control) flex-row items-center gap-2 rounded-control border border-input bg-field transition-colors duration-100 focus-within:border-ring";
+const BOX = `h-(--control) flex-row items-center gap-2 rounded-control border border-input bg-field focus-within:border-ring ${TINT}`;
 const TEXT =
-  "h-full min-w-0 flex-1 text-body text-foreground placeholder:text-muted-foreground caret-mark selection:bg-mark-tint";
+  "h-full min-w-0 flex-1 text-body text-foreground placeholder:text-muted-foreground caret-foreground selection:bg-input";
 
 export interface FieldProps {
   label: string;

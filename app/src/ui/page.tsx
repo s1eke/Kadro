@@ -71,7 +71,7 @@ export function Page(props: {
 
 function Title(props: { children: string }) {
   return (
-    <Text role="header" accessibilityLevel={1} class="line-clamp-1 text-title font-semibold text-foreground">
+    <Text role="header" accessibilityLevel={1} class="line-clamp-1 text-title font-bold tracking-tight text-foreground">
       {props.children}
     </Text>
   );

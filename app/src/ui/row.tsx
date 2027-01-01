@@ -4,6 +4,7 @@ import { labelOf } from "../store/format";
 import { RING } from "./button";
 import { Icon, type IconName } from "./icon";
 import { ContextMenu, type Entry } from "./menu";
+import { TINT } from "./motion";
 import { Seen, Shade, Still } from "./picture";
 
 /** How far a row's wash reaches past the page's content line. */
@@ -48,7 +49,7 @@ export function Row(props: {
           keyboardOn(row);
           props.onPress?.();
         }}
-        class={`group min-h-(--row) flex-row items-center gap-3 rounded-control px-2.5 transition-colors duration-75 hover:bg-hover active:bg-press selected:bg-accent ${RING} ${props.class ?? ""}`}
+        class={`group min-h-(--row) flex-row items-center gap-3 rounded-control px-2.5 hover:bg-hover active:bg-press selected:bg-accent ${TINT} ${RING} ${props.class ?? ""}`}
       >
         <If when={props.icon && !props.lead}>
           <Icon name={props.icon!} class="tint-muted-foreground group-selected:tint-foreground" />
