@@ -76,15 +76,19 @@ describe("a server", () => {
 
   test("shows its films side by side, on columns that fill the page", async () => {
     const app = await added(FREE, "Shelf");
-    await app.press("label:Show pictures");
     await app.press("Lighthouse");
     await app.waitFor("Lighthouse E10");
-    const cards = ["E01", "E02", "E03", "E10"].map((mark) => app.layout(`role:button[/${mark}/]`)!);
+    const films = () => ["E01", "E02", "E03", "E10"].map((mark) => app.layout(`role:button[/${mark}/]`)!);
+    const cards = films();
     const end = ({ x, width }: (typeof cards)[number]) => x + width;
     expect(cards.map(({ y }) => y)).toEqual(cards.map(() => cards[0]!.y));
     expect(cards.slice(1).map(({ x }, before) => x - end(cards[before]!))).toEqual([16, 16, 16]);
     // The last of them ends where the tools above them do.
     expect(end(cards[3]!)).toBe(end(app.layout("role:button[Play all]")!));
+    // Or one below the other, for who wants a list.
+    await app.press("label:Show as a list");
+    await app.waitUntil(() => new Set(films().map(({ x }) => x)).size === 1);
+    expect(new Set(films().map(({ y }) => y)).size).toBe(4);
   });
 
   test("opens the addresses of its films, and can be added from one that is locked", async () => {

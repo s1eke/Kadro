@@ -57,7 +57,8 @@ const DEFAULTS: Settings = {
   folders: [],
   hiddenFolders: [],
   serverFolders: [],
-  browseAs: "list",
+  // In a wide window a list shows no pictures. On a phone it does, and more films at once.
+  browseAs: platform.desktop ? "grid" : "list",
   sortBy: "name",
   sortDown: false,
   deviceSortBy: "modified",
