@@ -2,7 +2,7 @@
 import { computed, type JSX, List, type ListRef, Scroll, type ScrollRef, signal, untracked, View, type ViewRef } from "nsh";
 import { layout, touch } from "../nav";
 import { Button } from "./button";
-import { Card, type CardProps, pictureHeight } from "./card";
+import { Card, type CardProps, LargeCard, largeHeight, pictureHeight } from "./card";
 import { FOUND } from "./field";
 import { ContextMenu, type Entry } from "./menu";
 import { moves, ON_FRAMING, RISE, SWAP, useComing } from "./motion";
@@ -36,12 +36,23 @@ function gridOf(whole: number) {
   return { gap, columns, pitch, width: pitch - gap };
 }
 
+/** How much room a large card leaves for the edge of another. */
+const EDGE = 32;
+
+/** Large cards, one at a time. With as much between them as at the page's edge, the one before is just out of sight. */
+function largeOf(whole: number, count: number) {
+  const gap = inset();
+  const width = Math.max(0, whole - 2 * gap - (count > 1 ? EDGE : 0));
+  return { gap, columns: 1, pitch: width + gap, width };
+}
+
 /** A card with its menu, at its place among the others. */
 function Place<T>(props: {
   item: T;
   index: number;
   shotOf: Shots<T>["shotOf"];
   width: number;
+  large?: boolean;
   film: Film;
   coming: ReturnType<typeof useComing>;
   onFocus?: () => void;
@@ -51,13 +62,14 @@ function Place<T>(props: {
   const rising = untracked(() => props.coming(props.index));
   let card: ViewRef | undefined;
   props.film.lay(() => card, () => props.index);
+  const Kind = untracked(() => props.large) ? LargeCard : Card;
   return (
     <View style={rising}>
       <ContextMenu entries={() => shot().entries?.() ?? []} of={() => card}>
-        <Card
+        <Kind
           {...shot()}
           width={props.width}
-          unframed={!!props.onRest}
+          unframed={!!props.onRest && !props.large}
           ref={(view) => (card = view)}
           onFocus={() => props.onFocus?.()}
           onRest={() => props.onRest?.()}
@@ -67,25 +79,33 @@ function Place<T>(props: {
   );
 }
 
-/** One row, to pull sideways, with one viewfinder that slides to the card that was looked at last. */
+/**
+ * One row, to pull sideways, with one viewfinder that slides to the card that was looked at last. With `large` cards it
+ * stops at each of them, and the one it stops at is the one that is looked at.
+ */
 export function Strip<T>(
   props: Shots<T> & {
     table: Table;
-    /** The key of the one that the viewfinder is on. The first has it until then. */
+    large?: boolean;
+    /** The key of the one that was looked at last. The first is it until then. */
     chosen: string | null;
-    /** The pointer rests on a card, or the keyboard came to it. */
+    /** The pointer rests on a card, the keyboard came to it, or the row stands at it. */
     onRest: (item: T) => void;
   },
 ) {
+  const large = untracked(() => props.large);
   const width = signal(0);
   const offset = signal(0);
-  const grid = computed(() => gridOf(width()));
+  const grid = computed(() => (large ? largeOf(width(), props.each.length) : gridOf(width())));
+  const height = () => (large ? largeHeight : pictureHeight)(grid().width);
   const at = () => Math.max(0, props.each.findIndex((item) => props.keyOf(item) === props.chosen));
   const coming = useComing();
   const film = untracked(() => props.table)(() => props.each.length);
   let scroll: ScrollRef | undefined;
 
   const end = () => props.each.length * grid().pitch - grid().gap + 2 * inset() - width();
+  /** The last of the large cards stands at the right, with the edge of the one before it at the left. */
+  const ending = () => (large ? Math.max(0, EDGE - (end() - offset())) : 0);
   const before = computed(() => offset() > 4);
   const after = computed(() => offset() < end() - 4);
   const pullTo = (x: number) => scroll?.scrollTo({ x: Math.min(end(), Math.max(0, x)), animated: moves() });
@@ -109,7 +129,7 @@ export function Strip<T>(
         style={{ left: inset(), top: ABOVE, width: grid().pitch, translate: [`${at() * 100}%`, 0] }}
       >
         <View style={rising}>
-          <View style={{ width: grid().width, height: pictureHeight(grid().width) }}>
+          <View style={{ width: grid().width, height: height() }}>
             <Viewfinder shown />
           </View>
         </View>
@@ -124,8 +144,9 @@ export function Strip<T>(
         class={`absolute justify-center ${SWAP} ${arrow.shown ? "" : "pointer-events-none scale-90 opacity-0"}`}
         style={{
           top: ABOVE,
-          height: pictureHeight(grid().width),
-          ...(arrow.by < 0 ? { left: inset() + 10 } : { right: inset() + 10 }),
+          // On a large card the lower part is for its words.
+          height: height() * (large ? 0.7 : 1),
+          ...(arrow.by < 0 ? { left: inset() + 10 + ending() } : { right: inset() + 10 + (large ? EDGE : 0) }),
         }}
       >
         <View style={rising}>
@@ -152,7 +173,13 @@ export function Strip<T>(
           contentClass="flex-row"
           contentStyle={{ gap: grid().gap, paddingHorizontal: inset(), paddingTop: ABOVE, paddingBottom: RISE }}
           ref={(node) => (scroll = node)}
-          onScroll={(event) => offset.set(event.offset.x)}
+          snapToInterval={large ? grid().pitch : 0}
+          disableIntervalMomentum={large}
+          onScroll={({ offset: { x } }) => {
+            offset.set(x);
+            const item = large ? props.each[Math.round(x / grid().pitch)] : undefined;
+            if (item && props.keyOf(item) !== props.chosen) props.onRest(item);
+          }}
         >
           <Each of={props.each} key={(item) => props.keyOf(item)}>
             {(item, index) => (
@@ -161,6 +188,7 @@ export function Strip<T>(
                 index={index()}
                 shotOf={props.shotOf}
                 width={grid().width}
+                large={large}
                 film={film}
                 coming={coming}
                 onFocus={() => show(index())}
@@ -168,7 +196,9 @@ export function Strip<T>(
               />
             )}
           </Each>
-          <Finder />
+          <If when={!large}>
+            <Finder />
+          </If>
         </Scroll>
         <If when={!touch}>
           <Arrow by={-1} shown={before()} />

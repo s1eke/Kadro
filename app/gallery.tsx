@@ -3,9 +3,10 @@
 import "./assets/fonts/MartianMono-CnMd.ttf";
 import "./assets/fonts/MartianMono-CnRg.ttf";
 import { colorScheme, type JSX, mount, Scroll, setColorScheme, signal, Text, View } from "nsh";
-import { NavStack } from "nsh/base";
+import { NavPage, NavStack, TitleBar } from "nsh/base";
 import { Window } from "nsh/desktop";
-import { nav } from "./src/nav";
+import { t } from "nsh/i18n";
+import { layout, nav } from "./src/nav";
 import { fromMedia } from "./src/player/queue";
 import { cardOf } from "./src/store/actions";
 import { start, unfinished } from "./src/store/library";
@@ -16,9 +17,10 @@ import { confirm, Questions } from "./src/ui/dialog";
 import { Field, Search } from "./src/ui/field";
 import { Card, type CardProps } from "./src/ui/card";
 import { Seen, Still } from "./src/ui/picture";
+import { Hero } from "./src/ui/hero";
 import { Icon } from "./src/ui/icon";
 import { Menu } from "./src/ui/menu";
-import { INSET, Page } from "./src/ui/page";
+import { INSET } from "./src/ui/page";
 import { Panel } from "./src/ui/panel";
 import { Cell, Row, Thumb } from "./src/ui/row";
 import { Empty, Failed, Waiting } from "./src/ui/state";
@@ -50,21 +52,34 @@ function Gallery() {
   const choice = signal<"a" | "b" | "c">("a");
   const many = signal(1);
   const table = useTable();
-  const chosen = signal<string | null>(null);
   const begun = () => [...(unfinished() ?? []).map((media) => cardOf(fromMedia(media))), ...CARDS];
+  const chosen = signal<string | null>(null);
+  const film = () => begun().find(({ title }) => title === chosen()) ?? begun()[0]!;
+  const row = () => ({
+    table,
+    chosen: chosen(),
+    onRest: (card: CardProps) => chosen.set(card.title),
+    each: begun(),
+    keyOf: (card: CardProps) => card.title,
+    shotOf: (card: CardProps) => card,
+  });
   return (
-    <Page
-      title="Components"
-      actions={() => (
-        <Button
-          kind="ghost"
-          icon={colorScheme() === "dark" ? "sun" : "moon"}
-          label="Light or dark"
-          onPress={() => setColorScheme(colorScheme() === "dark" ? "light" : "dark")}
-        />
-      )}
-    >
-      <Scroll class="flex-1" contentClass="gap-8 pb-12">
+    <NavPage headerVisible={false} class="flex-1 bg-background">
+      <TitleBar class="h-13">
+        <View class={`h-full min-w-0 flex-1 flex-row items-center ${INSET}`}>
+          <Text class="flex-1 text-title font-bold tracking-tight">Components</Text>
+          <Button
+            kind="ghost"
+            icon={colorScheme() === "dark" ? "sun" : "moon"}
+            label="Light or dark"
+            onPress={() => setColorScheme(colorScheme() === "dark" ? "light" : "dark")}
+          />
+        </View>
+      </TitleBar>
+      <Scroll class="flex-1" contentClass="gap-8 pb-12 pt-2" fadingEdgeLength={{ start: 14 }}>
+        <If when={layout() === "narrow"} else={<Large film={film()} row={row()} />}>
+          <Strip large {...row()} />
+        </If>
         <Block title="Card">
           <View class="flex-row flex-wrap gap-4">
             <Each of={CARDS}>{(card) => <Card {...card()} width={218} />}</Each>
@@ -74,15 +89,7 @@ function Gallery() {
             <Each of={[0.02, 0.4, 1]}>{(part) => <Seen onPage part={part()} class="w-24" />}</Each>
           </View>
         </Block>
-        <Block title="Strip, Grid" wide>
-          <Strip
-            table={table}
-            chosen={chosen()}
-            onRest={(card) => chosen.set(card.title)}
-            each={begun()}
-            keyOf={(card) => card.title}
-            shotOf={(card) => card}
-          />
+        <Block title="Grid" wide>
           <Grid inPage table={table} each={begun()} keyOf={(card) => card.title} shotOf={(card) => card} />
         </Block>
         <Block title="Button">
@@ -218,7 +225,25 @@ function Gallery() {
           </View>
         </Block>
       </Scroll>
-    </Page>
+    </NavPage>
+  );
+}
+
+/** What was left last, large, and the row it is chosen in. */
+function Large(props: { film: CardProps; row: Omit<Parameters<typeof Strip<CardProps>>[0], "large"> }) {
+  return (
+    <View class="gap-4">
+      <View class={INSET}>
+        <Hero
+          film={{ ...props.film, key: props.film.title }}
+          head={t("library.begun")}
+          action={t("action.resume")}
+          onPlay={() => say(props.film.title, { icon: "play" })}
+          onRestart={() => say(props.film.title, { icon: "rotate-ccw" })}
+        />
+      </View>
+      <Strip {...props.row} />
+    </View>
   );
 }
 

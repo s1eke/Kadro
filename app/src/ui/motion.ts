@@ -47,7 +47,6 @@ export const COME = `transition duration-${MS.come} ease-settle ${still}`;
 /** What pops up starts a little smaller, and is out of the way before it is small again. */
 export const SMALLER = "scale-96 opacity-0";
 export const GONE = `scale-98 opacity-0 duration-${MS.go} ease-leave`;
-export const SCENE = `transition-opacity duration-${MS.scene} ease-in-out ${still}`;
 export const ON_FRAMING = `transition ease-spring-[${FRAMING.stiffness},${FRAMING.damping}] ${still}`;
 /** A viewfinder closes in on what the `group` around it is, and is gone sooner than it came. */
 export const FRAMED = [
@@ -56,7 +55,6 @@ export const FRAMED = [
     (when) => `${when}scale-100 ${when}opacity-100 ${when}ease-spring-[${FRAMING.stiffness},${FRAMING.damping}]`,
   ),
 ].join(" ");
-export const ON_SEAT = `transition ease-spring-[${SEAT.stiffness},${SEAT.damping}] ${still}`;
 
 /** Whether to move at all: some ask their system for less. Motions and `animateLayout` ask by themselves. */
 export const moves = () => !reduceMotion();
@@ -70,6 +68,12 @@ export const come = (index = 0) =>
     enter: { keyframes: { opacity: [0, 1], translateY: [RISE, 0] }, duration: MS.come, easing: SETTLE },
     delay: Math.min(index, 10) * MS.between,
   }).style;
+
+/** One film comes over another, and settles into the frame. */
+export const SCENE_COMES = {
+  from: { opacity: 0, scale: 1.06 },
+  motion: { keyframes: { opacity: [0, 1], scale: [1.06, 1] }, duration: MS.scene, easing: SETTLE },
+};
 
 /** A question rises over the page. To be made in what is made when it is asked. */
 export const rise = () =>
@@ -103,8 +107,11 @@ export interface Turn<T> {
   turn: number;
 }
 
-/** One thing after another in one place. For as long as the change `takes`, in milliseconds, both are there, the new one last. */
-export function useTurns<T>(now: () => T, takes: number): () => readonly Turn<T>[] {
+/**
+ * One thing after another in one place. For as long as the change `takes`, in milliseconds, both are there, the new one
+ * last. Without motion that is no time at all, unless the one before `stays` all the same.
+ */
+export function useTurns<T>(now: () => T, takes: number, stays = moves): () => readonly Turn<T>[] {
   const shown = signal<readonly Turn<T>[]>([{ it: untracked(now), turn: 0 }]);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const change = (it: T) => {
@@ -112,7 +119,7 @@ export function useTurns<T>(now: () => T, takes: number): () => readonly Turn<T>
     if (last.it === it) return;
     const next = { it, turn: last.turn + 1 };
     clearTimeout(timer);
-    if (!moves()) return shown.set([next]);
+    if (!stays()) return shown.set([next]);
     shown.set([...shown(), next]);
     timer = setTimeout(() => shown.set([next]), takes);
   };

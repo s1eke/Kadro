@@ -1,5 +1,5 @@
 // Pictures out of videos, and what stands for one that there is none of (DESIGN.md, 没有画面的影片).
-import { Canvas, cleanup, createAnimatedValue, Image, signal, untracked, View } from "nsh";
+import { Canvas, cleanup, computed, createAnimatedValue, Image, signal, View } from "nsh";
 import { markOf, retake } from "../store/library";
 import { oklch } from "./colour";
 import { CLOSER, moves, MS } from "./motion";
@@ -16,29 +16,45 @@ export function Still(props: {
   shared?: string;
   /** It comes a little closer when the `group` around it is pointed at. */
   lively?: boolean;
+  /** Words lie on it: without a picture there is only the ground, no number or character. */
+  plain?: boolean;
+  /** The picture is in, or cannot be read. Who wants to know has it appear: it does not fade in by itself. */
+  onSettled?: () => void;
   class?: string;
 }) {
-  /** The picture that is there. Until one has come in, what stands for it stays below. */
-  const there = signal(untracked(() => props.src));
+  /** The picture that is in, and the one that cannot be read. */
+  const there = signal<string | null>(null);
+  const lost = signal<string | null>(null);
+  const none = () => !props.src || lost() === props.src;
+  const empty = () => none() || there() !== props.src;
+  /** Until a picture has come in, what stood there for it stays. Where nothing did, nothing comes for that moment. */
+  const standsIn = computed<boolean>((before) => none() || (before === true && there() !== props.src));
   let timer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(timer));
+  const fade = () => (props.onSettled ? 0 : MS.tint);
   return (
-    <View sharedElement={props.shared} class={`overflow-hidden bg-frame ${props.class ?? ""}`}>
+    // No ground under a picture: it would show as a line along the round corners.
+    <View sharedElement={props.shared} class={`overflow-hidden ${empty() ? "bg-frame" : ""} ${props.class ?? ""}`}>
       <View class={`absolute inset-0 ${props.lively ? CLOSER : ""}`}>
-        <If when={!props.src || there() !== props.src}>
-          <StandIn title={props.title} loading={props.loading} />
+        <If when={standsIn()}>
+          <StandIn title={props.title} loading={props.loading} plain={props.plain} />
         </If>
         <If when={props.src}>
           {(src) => (
             <Image
               src={src()}
               class="absolute inset-0 object-cover"
-              fadeDuration={MS.tint}
+              fadeDuration={fade()}
               onLoad={() => {
                 const path = src();
-                timer = setTimeout(() => there.set(path), MS.tint);
+                timer = setTimeout(() => there.set(path), fade());
+                props.onSettled?.();
               }}
-              onError={() => retake(src())}
+              onError={() => {
+                lost.set(src());
+                retake(src());
+                props.onSettled?.();
+              }}
             />
           )}
         </If>
@@ -55,7 +71,7 @@ function hueOf(title: string): number {
 }
 
 /** A dark ground in the quiet colour of its title, with the number of the episode on it, or the first character. */
-function StandIn(props: { title: string; loading?: boolean }) {
+function StandIn(props: { title: string; loading?: boolean; plain?: boolean }) {
   const hue = () => hueOf(props.title);
   return (
     <View
@@ -64,17 +80,19 @@ function StandIn(props: { title: string; loading?: boolean }) {
         backgroundImage: `linear-gradient(215deg, ${oklch(0.38, 0.05, hue())}, ${oklch(0.2, 0.03, hue() + 30)} 85%)`,
       }}
     >
-      <Canvas
-        class="absolute inset-0"
-        draw={(cx, { height }) => {
-          const mark = markOf(props.title);
-          cx.fillStyle = oklch(0.85, 0.045, hue(), 0.5);
-          cx.font = `700 ${Math.round(height * (mark.length > 2 ? 0.34 : 0.44))}px system-ui`;
-          cx.textBaseline = "alphabetic";
-          // Above the bar that tells how much was seen, in a small picture too.
-          cx.fillText(mark, height * 0.11, Math.min(height * 0.78, height - 11));
-        }}
-      />
+      <If when={!props.plain}>
+        <Canvas
+          class="absolute inset-0"
+          draw={(cx, { height }) => {
+            const mark = markOf(props.title);
+            cx.fillStyle = oklch(0.85, 0.045, hue(), 0.5);
+            cx.font = `700 ${Math.round(height * (mark.length > 2 ? 0.34 : 0.44))}px system-ui`;
+            cx.textBaseline = "alphabetic";
+            // Above the bar that tells how much was seen, in a small picture too.
+            cx.fillText(mark, height * 0.11, Math.min(height * 0.78, height - 11));
+          }}
+        />
+      </If>
       <If when={props.loading && moves()}>
         <Sweep />
       </If>
@@ -105,10 +123,12 @@ function Sweep() {
 
 /** How dark it is from the lower edge of a picture upwards: enough for white words on white, or only for a bar. No edge is to be seen. */
 const SHADES = {
+  /** Half of the picture is under words. */
+  title: { height: "100%", stops: "rgba(0,0,0,0.82), rgba(0,0,0,0.62) 40%, rgba(0,0,0,0.16) 72%, rgba(0,0,0,0)" },
   words: { height: 60, stops: "rgba(0,0,0,0.64), rgba(0,0,0,0.56) 24px, rgba(0,0,0,0.32) 36px, rgba(0,0,0,0.1) 48px, rgba(0,0,0,0) 60px" },
   bar: { height: 40, stops: "rgba(0,0,0,0.5), rgba(0,0,0,0.36) 14px, rgba(0,0,0,0.12) 28px, rgba(0,0,0,0) 40px" },
   smallBar: { height: 18, stops: "rgba(0,0,0,0.5), rgba(0,0,0,0.32) 8px, rgba(0,0,0,0)" },
-};
+} as const;
 
 /** Beneath what stands on a picture at its lower edge. */
 export function Shade(props: { of: keyof typeof SHADES }) {

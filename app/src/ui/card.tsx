@@ -1,4 +1,4 @@
-import { cleanup, Text, View, type ViewRef } from "nsh";
+import { cleanup, type JSX, Text, View, type ViewRef } from "nsh";
 import { keyboardOn } from "../nav";
 import { labelOf } from "../store/format";
 import { Icon } from "./icon";
@@ -38,36 +38,48 @@ export interface CardProps {
 
 /** How high the picture is on a card of that width. */
 export const pictureHeight = (width: number) => Math.round((width * 9) / 16);
+/** The same of a large card. Its words lie on the picture, and want some room. */
+export const largeHeight = (width: number) => Math.round(width * 0.68);
+
+/** What every card is: one button, which says when somebody looks at it. */
+function Pressed(props: { card: CardProps; width: number; children: JSX.Element }) {
+  const { card } = props;
+  let view: ViewRef | undefined;
+  let rest: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(rest));
+  return (
+    <View
+      ref={(node) => {
+        view = node;
+        card.ref?.(node);
+      }}
+      class="group outline-none"
+      style={{ width: props.width }}
+      role="button"
+      accessibilityLabel={card.label ?? labelOf(card.title, card.note)}
+      onFocus={() => {
+        keyboardOn(view);
+        card.onFocus?.();
+        card.onRest?.();
+      }}
+      onMouseEnter={() => (rest = setTimeout(() => card.onRest?.(), MS.rest))}
+      onMouseLeave={() => clearTimeout(rest)}
+      onPress={() => {
+        keyboardOn(view);
+        card.onPress?.();
+      }}
+    >
+      {props.children}
+    </View>
+  );
+}
 
 /** A video: its picture, and below it what it is called. */
 export function Card(props: CardProps) {
   const width = () => props.width ?? 228;
   const begun = () => (props.finished ? null : props.seen);
-  let card: ViewRef | undefined;
-  let rest: ReturnType<typeof setTimeout> | undefined;
-  cleanup(() => clearTimeout(rest));
   return (
-    <View
-      ref={(view) => {
-        card = view;
-        props.ref?.(view);
-      }}
-      class="group outline-none"
-      style={{ width: width() }}
-      role="button"
-      accessibilityLabel={props.label ?? labelOf(props.title, props.note)}
-      onFocus={() => {
-        keyboardOn(card);
-        props.onFocus?.();
-        props.onRest?.();
-      }}
-      onMouseEnter={() => (rest = setTimeout(() => props.onRest?.(), MS.rest))}
-      onMouseLeave={() => clearTimeout(rest)}
-      onPress={() => {
-        keyboardOn(card);
-        props.onPress?.();
-      }}
-    >
+    <Pressed card={props} width={width()}>
       <View style={{ height: pictureHeight(width()) }}>
         <View class={`flex-1 ${GROUP_PRESS}`}>
           <Still
@@ -113,6 +125,45 @@ export function Card(props: CardProps) {
       <If when={props.note}>
         <Text class="line-clamp-1 text-label text-muted-foreground">{props.note}</Text>
       </If>
-    </View>
+    </Pressed>
+  );
+}
+
+/** A video on a phone, as wide as the screen has room, with all there is to say on its picture. */
+export function LargeCard(props: CardProps) {
+  const width = () => props.width ?? 336;
+  return (
+    <Pressed card={props} width={width()}>
+      <View style={{ height: largeHeight(width()) }}>
+        <View class={`flex-1 ${GROUP_PRESS}`}>
+          <Still
+            plain
+            src={props.still}
+            title={props.title}
+            loading={props.loading}
+            shared={props.shared}
+            class="flex-1 rounded-hero"
+          />
+          <View class="pointer-events-none absolute inset-0 overflow-hidden rounded-hero">
+            <Shade of="title" />
+            <View class="absolute inset-x-5 bottom-5 flex-row items-end gap-4">
+              <View class="min-w-0 flex-1 gap-2.5">
+                <Text class="line-clamp-2 text-title font-bold tracking-tight text-white">{props.title}</Text>
+                <View class="h-(--text-label--line-height) flex-row items-center gap-2.5">
+                  <If when={props.seen}>{(part) => <Seen part={part()} class="min-w-12 flex-1" />}</If>
+                  <Text class="line-clamp-1 shrink-0 text-label text-white/85">{props.note ?? ""}</Text>
+                </View>
+              </View>
+              <View class="size-(--control-lg) items-center justify-center rounded-full bg-white">
+                <Icon name="play" class="tint-black" />
+              </View>
+            </View>
+          </View>
+        </View>
+        <If when={!props.unframed}>
+          <Viewfinder of="hero" />
+        </If>
+      </View>
+    </Pressed>
   );
 }

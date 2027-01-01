@@ -1,0 +1,159 @@
+// The film that was left last, large, with the way back into it (DESIGN.md, 横幅).
+import { computed, createMotion, effect, signal, Text, untracked, View, windowSize } from "nsh";
+import { t } from "nsh/i18n";
+import { labelOf } from "../store/format";
+import { Button } from "./button";
+import type { CardProps } from "./card";
+import { come, MS, SCENE_COMES, useTurns } from "./motion";
+import { Seen, Still } from "./picture";
+
+export interface HeroFilm extends Pick<CardProps, "still" | "title" | "loading" | "shared" | "note" | "seen"> {
+  key: string;
+}
+
+/** As high as 0.36 of its width, within these, and never more than half of the window. */
+const PART = 0.36;
+const LEAST = 220;
+const MOST = 380;
+
+/** From the left for the words, and from below, where they are. Small ones are covered with words further to the right. */
+const shadeOf = (small: boolean) => {
+  const [dark, half, none] = small ? [52, 78, 100] : [40, 64, 88];
+  return [
+    `linear-gradient(90deg, rgba(0,0,0,0.74), rgba(0,0,0,0.6) ${dark}%, rgba(0,0,0,0.3) ${half}%, rgba(0,0,0,0) ${none}%)`,
+    "linear-gradient(0deg, rgba(0,0,0,0.36), rgba(0,0,0,0) 50%)",
+  ].join(", ");
+};
+
+/** One film after another: each keeps what it was while the next takes its place. */
+function useFilm(now: () => HeroFilm, key: string) {
+  return computed<HeroFilm>((before) => (now().key === key ? now() : (before ?? untracked(now))));
+}
+
+/** The picture of one film. But for the first, it comes over the one before as soon as it is in. */
+function Scene(props: { film: HeroFilm; key_: string; first: boolean }) {
+  const film = useFilm(() => props.film, props.key_);
+  const first = untracked(() => props.first);
+  const motion = createMotion(first ? undefined : { initial: SCENE_COMES.from });
+  let on = first;
+  const show = () => {
+    if (on) return;
+    on = true;
+    motion.play(SCENE_COMES.motion);
+  };
+  // There may be none to wait for.
+  effect(() => void (film().still || show()));
+  return (
+    <View class="absolute inset-0" style={motion.style}>
+      <Still
+        plain
+        src={film().still}
+        title={film().title}
+        loading={film().loading}
+        onSettled={first ? undefined : show}
+        class="absolute inset-0"
+      />
+    </View>
+  );
+}
+
+/** What is said about one film. But for the first, it rises line by line, once the words before it are gone. */
+function Words(props: { film: HeroFilm; key_: string; head: string; first: boolean; last: boolean }) {
+  const film = useFilm(() => props.film, props.key_);
+  const [title, rest] = untracked(() => (props.first ? [] : [come(3), come(4)]));
+  return (
+    <View
+      accessibilityElementsHidden={!props.last}
+      class={`absolute inset-x-0 bottom-0 gap-3 transition-opacity duration-${MS.go} ease-leave ${props.last ? "" : "opacity-0"}`}
+    >
+      <View class="gap-1" style={title}>
+        <Text role="header" accessibilityLevel={2} class="text-label font-medium text-white/80">
+          {props.head}
+        </Text>
+        <Text class="line-clamp-2 text-display font-bold tracking-tight text-white">{film().title}</Text>
+      </View>
+      <View class="h-(--text-label--line-height) flex-row items-center gap-3" style={rest}>
+        <If when={film().seen}>{(part) => <Seen part={part()} class="w-2/5" />}</If>
+        <Text class="line-clamp-1 shrink-0 text-label text-white/85">{film().note ?? ""}</Text>
+      </View>
+    </View>
+  );
+}
+
+export function Hero(props: {
+  film: HeroFilm;
+  /** What part of the library it stands at the head of. */
+  head: string;
+  /** What its button says. */
+  action: string;
+  onPlay: () => void;
+  onRestart?: () => void;
+}) {
+  const key = () => props.film.key;
+  // A picture may take a moment to come in: until then the one before stays.
+  const scenes = useTurns(key, 2 * MS.scene, () => true);
+  const words = useTurns(key, MS.scene);
+  const width = signal(0);
+  const small = () => width() < 700;
+  return (
+    <View
+      class="overflow-hidden rounded-hero shadow-[0_12px_28px_var(--umbra)]"
+      style={{ minHeight: LEAST, maxHeight: Math.max(LEAST, Math.min(MOST, windowSize().height / 2)) }}
+      onLayout={({ bounds }) => width.set(bounds.size.width)}
+    >
+      {/* It gives the height. A limit of its own height would take its width down with it. */}
+      <View style={{ aspectRatio: 1 / PART }} />
+      <View sharedElement={props.film.shared} class="absolute inset-0 overflow-hidden rounded-hero">
+        <Each of={scenes()} key={({ turn }) => turn}>
+          {(scene) => <Scene film={props.film} key_={scene().it} first={scene().turn === 0} />}
+        </Each>
+      </View>
+      {/* The picture is for the mouse. The keyboard and screen readers have the button. */}
+      <View
+        class="absolute inset-0"
+        style={{ backgroundImage: shadeOf(small()) }}
+        focusable={false}
+        accessibilityElementsHidden
+        onPress={() => props.onPlay()}
+      />
+      <View class={`pointer-events-box-none absolute ${small() ? "inset-x-6 bottom-6" : "inset-x-10 bottom-10"}`}>
+        <View class="pointer-events-none w-[56%]">
+          <Each of={words()} key={({ turn }) => turn}>
+            {(one, index) => (
+              <Words
+                film={props.film}
+                key_={one().it}
+                head={props.head}
+                first={one().turn === 0}
+                last={index() === words().length - 1}
+              />
+            )}
+          </Each>
+        </View>
+        <View class="pointer-events-box-none flex-row items-center gap-2 pt-4">
+          <Button
+            leads
+            kind="white"
+            size="lg"
+            icon="play"
+            text={props.action}
+            label={labelOf(props.action, props.film.title)}
+            onPress={() => props.onPlay()}
+          />
+          <If when={props.onRestart}>
+            {(restart) => (
+              <Button
+                leads
+                kind="veil"
+                size="lg"
+                icon="rotate-ccw"
+                label={t("action.restart")}
+                onPress={() => restart()()}
+              />
+            )}
+          </If>
+        </View>
+      </View>
+    </View>
+  );
+}
