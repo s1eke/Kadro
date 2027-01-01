@@ -30,7 +30,9 @@ impl Samba {
     pub fn start() -> Option<Self> {
         let usual = PathBuf::from("/usr/sbin/smbd");
         let program = env::var_os("KADRO_SMBD").map_or(usual, PathBuf::from);
-        if !program.exists() {
+        let users = program.parent().unwrap().join("../bin/pdbedit");
+        // A Mac has an `smbd` of Apple's in the usual place, which is no Samba and comes without the other.
+        if !program.exists() || !users.exists() {
             eprintln!("skipped: there is no Samba on this machine");
             return None;
         }
@@ -78,7 +80,7 @@ impl Samba {
         );
         let file = folder.path().join("smb.conf");
         fs::write(&file, config).unwrap();
-        let mut adding = Command::new(program.parent().unwrap().join("../bin/pdbedit"))
+        let mut adding = Command::new(users)
             .args(["-a", "-t", "-u", &me, "-s"])
             .arg(&file)
             .stdin(Stdio::piped())
