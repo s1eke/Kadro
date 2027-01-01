@@ -48,11 +48,15 @@ export function LibraryPage() {
   const narrow = () => layout() === "narrow";
   const some = () => begun().length > 0;
 
-  /** The one of those begun that was looked at last. Once another is watched it is that one, which comes first then. */
+  /**
+   * The one of those begun that was looked at last. Once another is watched it is that one, which comes first then, and
+   * a row that turns into the other kind begins with the first as well.
+   */
   const chosen = signal<string | null>(null);
   const last = computed(() => begun()[0] && idOf(begun()[0]!));
   effect(() => {
     last();
+    narrow();
     queueMicrotask(() => chosen.set(null));
   });
 
