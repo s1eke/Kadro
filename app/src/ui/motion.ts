@@ -1,0 +1,93 @@
+// How things move: the table of DESIGN.md (动), as numbers and as classes. No component has a number of its own.
+import { cleanup, createMotion, type Easing, effect, reduceMotion, signal, untracked } from "nsh";
+
+/** Milliseconds. */
+export const MS = {
+  /** A ground or a colour changes. */
+  tint: 120,
+  /** Something gives way under a finger. */
+  press: 180,
+  /** Something turns into another thing, or moves aside. */
+  swap: 240,
+  /** Something comes. */
+  come: 360,
+  /** Something small goes. */
+  go: 120,
+  /** One film takes the place of another: the large picture and its light. */
+  scene: 700,
+  /** From one card that rises to the next. */
+  between: 45,
+  /** Light passes once over a picture that is on its way. */
+  sweep: 1400,
+  /** The pointer rests on a card. One that only passes changes nothing. */
+  rest: 160,
+} as const;
+
+/** For what comes, and for what goes: nobody waits for that. */
+export const SETTLE: Easing = [0.22, 1, 0.36, 1];
+export const LEAVE: Easing = [0.4, 0, 1, 1];
+
+/** The viewfinder goes a little too far and comes back. What slides under something chosen hardly does. */
+export const FRAMING = { stiffness: 420, damping: 30, mass: 1 } as const;
+export const SEAT = { stiffness: 420, damping: 36, mass: 1 } as const;
+
+const still = "motion-reduce:transition-none";
+
+export const TINT = `transition-colors duration-${MS.tint} ease-out`;
+export const FADE = `transition-opacity duration-${MS.tint} ease-out ${still}`;
+/** Pills and cards give way a little. Round buttons are small, and do so more. */
+export const PRESS = `transition duration-${MS.press} ease-settle motion-safe:active:scale-97`;
+export const PRESS_ROUND = `transition duration-${MS.press} ease-settle motion-safe:active:scale-94`;
+export const SWAP = `transition duration-${MS.swap} ease-settle ${still}`;
+export const COME = `transition duration-${MS.come} ease-settle ${still}`;
+/** Over the classes of what came, while it goes. */
+export const GO = `duration-${MS.go} ease-leave`;
+export const SCENE = `transition-opacity duration-${MS.scene} ease-in-out ${still}`;
+export const ON_FRAMING = `transition ease-spring-[${FRAMING.stiffness},${FRAMING.damping}] ${still}`;
+export const ON_SEAT = `transition ease-spring-[${SEAT.stiffness},${SEAT.damping}] ${still}`;
+
+/** Whether to move at all: some ask their system for less. Motions and `animateLayout` ask by themselves. */
+export const moves = () => !reduceMotion();
+
+/** Something rises into its place, `index` steps after the first. To be made in the component that shows it. */
+export const come = (index = 0) =>
+  createMotion({
+    enter: { keyframes: { opacity: [0, 1], translateY: [18, 0] }, duration: MS.come, easing: SETTLE },
+    delay: Math.min(index, 10) * MS.between,
+  }).style;
+
+/** For a list: what is there when it comes rises, one after another. What is scrolled to later is just there. */
+export function useComing() {
+  let first: number | undefined;
+  return (index: number) => {
+    const now = performance.now();
+    first ??= now;
+    return now - first < MS.come ? come(index) : undefined;
+  };
+}
+
+export interface Turn<T> {
+  it: T;
+  /** Which of them it is: 0 was there from the start, and takes nobody's place. */
+  turn: number;
+}
+
+/** One thing after another in one place. For as long as the change `takes`, in milliseconds, both are there, the new one last. */
+export function useTurns<T>(now: () => T, takes: number): () => readonly Turn<T>[] {
+  const shown = signal<readonly Turn<T>[]>([{ it: untracked(now), turn: 0 }]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  effect(() => {
+    const it = now();
+    untracked(() => {
+      const last = shown().at(-1)!;
+      if (last.it === it) return;
+      const next = { it, turn: last.turn + 1 };
+      clearTimeout(timer);
+      if (!moves()) return shown.set([next]);
+      shown.set([...shown(), next]);
+      timer = setTimeout(() => shown.set([next]), takes);
+    });
+  });
+  cleanup(() => clearTimeout(timer));
+  return shown;
+}

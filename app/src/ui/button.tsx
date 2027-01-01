@@ -1,10 +1,12 @@
 import { type JSX, Text, View, type ViewRef } from "nsh";
 import { Button as Base, Tooltip } from "nsh/base";
 import { keyboardOn } from "../nav";
-import { Icon, type IconName } from "./icon";
+import { type IconName, TurningIcon } from "./icon";
 import { Keys } from "./keys";
+import { FADE, PRESS, PRESS_ROUND } from "./motion";
 
-export type ButtonKind = "primary" | "secondary" | "ghost" | "danger";
+/** `white` and `veil` stand on a picture, whatever the theme: the one thing to do there, and the rest. */
+export type ButtonKind = "primary" | "secondary" | "ghost" | "danger" | "white" | "veil";
 export type ButtonSize = "sm" | "md" | "lg";
 
 const KINDS: Record<ButtonKind, string> = {
@@ -13,16 +15,20 @@ const KINDS: Record<ButtonKind, string> = {
     "bg-secondary text-secondary-foreground hover:bg-secondary-hover active:bg-secondary-press aria-expanded:bg-secondary-press",
   ghost: "text-foreground hover:bg-hover active:bg-press aria-expanded:bg-press",
   danger: "bg-danger-tint text-destructive hover:bg-danger-press active:bg-danger-press",
+  white: "bg-white text-black hover:bg-white/90 active:bg-white/80",
+  veil: "bg-white/20 text-white hover:bg-white/30 active:bg-white/40 aria-expanded:bg-white/40",
 };
 
 /** A focus ring outside of a control's edge. */
-export const RING = "outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring";
+const ring = (colour: string) => `outline-offset-2 focus-visible:outline-2 ${colour}`;
+export const RING = ring("focus-visible:outline-ring");
+const RING_ON_PICTURE = ring("focus-visible:outline-white");
 
 export interface ButtonLook {
   kind?: ButtonKind;
   size?: ButtonSize;
   icon?: IconName;
-  /** What it says. Without it the button is a square with its icon. */
+  /** What it says. Without it the button is round, with its icon. */
   text?: string;
   /** What an icon does, for its tooltip and screen readers. */
   label?: string;
@@ -34,18 +40,23 @@ export interface ButtonLook {
   testID?: string;
 }
 
-const SIZES: Record<ButtonSize, { box: string; words: string }> = {
-  sm: { box: "size-(--control-sm)", words: "h-(--control-sm) px-2.5 text-label font-medium" },
-  md: { box: "size-(--control)", words: "h-(--control) px-3 text-body font-medium" },
-  lg: { box: "size-10", words: "h-10 px-4 text-heading font-medium" },
+const SIZES: Record<ButtonSize, { round: string; pill: string; icon: string }> = {
+  sm: { round: "size-(--control-sm)", pill: "h-(--control-sm) px-3 text-label font-medium", icon: "" },
+  md: { round: "size-(--control)", pill: "h-(--control) px-[calc(var(--control)*0.45)] text-body font-medium", icon: "" },
+  lg: {
+    round: "size-(--control-lg)",
+    pill: "h-(--control-lg) px-[calc(var(--control-lg)*0.5)] text-body font-semibold",
+    icon: "size-[calc(var(--icon)+2px)]",
+  },
 };
 
 function look(props: ButtonLook): string {
   const size = SIZES[props.size ?? "md"];
+  const onPicture = props.kind === "white" || props.kind === "veil";
   return [
-    "shrink-0 flex-row items-center justify-center gap-1.5 rounded-control transition duration-100 active:scale-97 disabled:opacity-45",
-    RING,
-    props.text ? size.words : size.box,
+    "shrink-0 flex-row items-center justify-center gap-1.5 rounded-full disabled:opacity-45",
+    onPicture ? RING_ON_PICTURE : RING,
+    props.text ? `${size.pill} ${PRESS}` : `${size.round} ${PRESS_ROUND}`,
     KINDS[props.kind ?? "secondary"],
     props.on ? "bg-accent" : "",
     props.class ?? "",
@@ -55,9 +66,7 @@ function look(props: ButtonLook): string {
 function Face(props: ButtonLook) {
   return (
     <>
-      <If when={props.icon}>
-        {(name) => <Icon name={name()} class={props.size === "lg" ? "size-5" : ""} />}
-      </If>
+      <If when={props.icon}>{(name) => <TurningIcon name={name()} class={SIZES[props.size ?? "md"].icon} />}</If>
       <If when={props.text}>
         <Text class="line-clamp-1">{props.text}</Text>
       </If>
@@ -124,7 +133,7 @@ export function Tip(props: { text: string; keys?: string; placement?: "top" | "b
     <Tooltip
       placement={props.placement ?? "bottom"}
       offset={6}
-      class="flex-row items-center gap-2 rounded-control border border-border bg-popover px-2 py-1 shadow-md transition-opacity duration-100"
+      class={`flex-row items-center gap-2 rounded-control border border-border bg-popover px-2.5 py-1.5 shadow-md ${FADE}`}
       startingClass="opacity-0"
       endingClass="opacity-0"
     >

@@ -23,6 +23,7 @@
       "text-edge--line-height": "12px",
       "control": "32px",
       "control-sm": "28px",
+      "control-lg": "40px",
       "row": "40px",
       "icon": "16px",
       "page": "28px",

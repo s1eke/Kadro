@@ -6,7 +6,7 @@ import { colorScheme, type JSX, mount, Scroll, setColorScheme, signal, Text, Vie
 import { NavStack } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { nav } from "./src/nav";
-import { Button, type ButtonKind, Trigger } from "./src/ui/button";
+import { Button, type ButtonKind, type ButtonSize, Trigger } from "./src/ui/button";
 import { Busy } from "./src/ui/busy";
 import { Choice, Line, Slider, Switch } from "./src/ui/control";
 import { confirm, Questions } from "./src/ui/dialog";
@@ -24,6 +24,7 @@ import { Notices, say } from "./src/ui/toast";
 import { useTouchSizes } from "./src/ui/touch";
 
 const KINDS: ButtonKind[] = ["primary", "secondary", "ghost", "danger"];
+const SIZES: ButtonSize[] = ["lg", "md", "sm"];
 
 const FRAMES: (FrameProps & { key: string })[] = [
   { key: "a", still: null, mark: "1", title: "第 1 集", note: "剩余 23 分钟", time: "00:42:10", length: "1:05:33", seen: 0.64 },
@@ -58,7 +59,7 @@ function Gallery() {
           <Strip each={FRAMES} keyOf={(frame) => frame.key} shotOf={(frame) => frame} />
         </Block>
         <Block title="Button">
-          <Each of={["md", "sm"] as const}>
+          <Each of={SIZES}>
             {(size) => (
               <View class="flex-row flex-wrap items-center gap-2">
                 <Each of={KINDS}>{(kind) => <Button kind={kind()} size={size()} text={kind()} />}</Each>
@@ -67,9 +68,24 @@ function Gallery() {
                   {(kind) => <Button kind={kind()} size={size()} icon="gauge" label={kind()} keys="mod+k" />}
                 </Each>
                 <Button size={size()} kind="ghost" icon="repeat" label="on" on />
+                <Turning size={size()} />
               </View>
             )}
           </Each>
+          <View class="flex-row flex-wrap items-center gap-2 self-start rounded-hero bg-linear-to-br from-sky-800 to-amber-700 p-5">
+            <Each of={SIZES}>
+              {(size) => (
+                <>
+                  <Button kind="white" size={size()} icon="play" text="white" />
+                  <Button kind="veil" size={size()} text="veil" />
+                  <Button kind="veil" size={size()} icon="rotate-ccw" label="veil" />
+                  <Turning kind="white" size={size()} />
+                </>
+              )}
+            </Each>
+            <Button kind="white" size="lg" icon="play" text="disabled" disabled />
+            <Button kind="veil" size="lg" icon="rotate-ccw" label="disabled" disabled />
+          </View>
         </Block>
         <Block title="Menu, Panel, Dialog, Toast">
           <View class="flex-row flex-wrap gap-2">
@@ -162,6 +178,12 @@ function Gallery() {
       </Scroll>
     </Page>
   );
+}
+
+/** A button whose icon changes with a press. */
+function Turning(props: { kind?: ButtonKind; size: ButtonSize }) {
+  const on = signal(false);
+  return <Button {...props} icon={on() ? "pause" : "play"} label="changes" onPress={() => on.set(!on())} />;
 }
 
 function Block(props: { title: string; aside?: JSX.Element; wide?: boolean; children: JSX.Element }) {
