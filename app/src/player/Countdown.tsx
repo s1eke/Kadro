@@ -10,8 +10,11 @@ import { bottom, kept, TOP } from "./edges";
 import { current, following, type Item } from "./queue";
 import { COUNTDOWN } from "./session";
 
-/** Points. So much that nothing of the next film is given away but its colours. */
-const BLUR = 28;
+/** In points. So much that nothing of the next film is given away but its colours: more in a larger window. */
+const blur = () => {
+  const { width, height } = windowSize();
+  return Math.min(64, Math.max(28, Math.min(width, height) / 15));
+};
 const SECOND = 1000;
 
 /** Clears as the next film begins. */
@@ -41,7 +44,7 @@ function Next(props: PlayerParts) {
   return (
     <View class={`absolute inset-0 ${FADE_AWAY} ${counts() ? "" : "pointer-events-none opacity-0"}`}>
       <View class="flex-1 overflow-hidden bg-black" style={appear()}>
-        <Still src={film() ? stillOf(film()!) : null} title={title()} plain blur={BLUR} class="absolute inset-0" />
+        <Still src={film() ? stillOf(film()!) : null} title={title()} plain blur={blur()} class="absolute inset-0" />
         <View class="absolute inset-0 bg-black/55" />
         <Grounds {...props} />
         <View
