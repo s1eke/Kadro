@@ -101,6 +101,15 @@ function Gallery() {
             <Each of={[0.02, 0.4, 1]}>{(part) => <Seen onPage part={part()} class="w-24" />}</Each>
           </View>
         </Block>
+        <Block title="Card of a playlist">
+          <View class="flex-row flex-wrap gap-4">
+            <Each of={[3, 2, 1, 0]}>
+              {(count) => (
+                <Card films={(unfinished() ?? []).slice(0, count())} title="Evenings" note={`${count()}`} width={218} />
+              )}
+            </Each>
+          </View>
+        </Block>
         <Block title="Grid" wide>
           <Grid name="grid" inPage table={table} each={begun()} keyOf={(card) => card.title} shotOf={(card) => card} />
         </Block>

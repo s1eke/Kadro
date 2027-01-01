@@ -155,6 +155,23 @@ describe("a playlist", () => {
     await app.waitFor("There is no video to play in there");
   });
 
+  test("lies among the others where no sidebar has room, and opens from there", async () => {
+    const app = await start({ width: 412 });
+    await app.press("role:tab[Playlists]");
+    await app.press("role:button[New playlist…] >> nth=0");
+    await app.type("label:Name", "Evenings");
+    await app.submit("label:Name");
+    await app.waitFor("id:playlist");
+    await app.press("role:button[Back]");
+    await app.press("role:button[Evenings, Empty]");
+    await app.dropFiles("id:playlist", [film("Lighthouse")]);
+    await app.waitUntil(() => titles(app).length === 4);
+    await app.press("role:button[Back]");
+    await app.press("role:button[/^Evenings, 4 videos/]");
+    await app.waitFor("id:playlist");
+    expect(titles(app)).toEqual(EPISODES);
+  });
+
   test("loses a film, its name, and is gone after a question", async () => {
     const app = await filled();
     await choose(app, "Lighthouse E02", "Remove from playlist");

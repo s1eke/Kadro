@@ -49,6 +49,11 @@ export const PRESS_ROUND = `transition duration-${MS.press} ease-settle motion-s
 export const GROUP_PRESS = `transition duration-${MS.press} ease-settle motion-safe:group-active:scale-97 motion-reduce:group-active:opacity-80`;
 /** A picture comes closer within its frame as the `group` around it is pointed at. */
 export const CLOSER = `transition-transform duration-${MS.scene} ease-settle motion-safe:group-hover:scale-104`;
+/** Those behind the first of a stack come out a little further as the `group` around it is looked at, the last one most. */
+export const PEEKS = ["-translate-y-[3px]", "-translate-y-1.5"].map(
+  (out) =>
+    `transition-transform duration-${MS.swap} ease-settle motion-safe:group-hover:${out} motion-safe:group-focus-visible:${out}`,
+);
 /** What is for the pointer alone comes with it, and goes with it. */
 export const WITH_POINTER = `transition duration-${MS.press} ease-settle ${still}`;
 /** For what is taken away once it is out of sight. */

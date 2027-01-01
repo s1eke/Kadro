@@ -1,3 +1,4 @@
+import type { Media } from "kadro-native";
 import { cleanup, type JSX, type MouseEvent, Text, View, type ViewRef } from "nsh";
 import { keyboardOn } from "../nav";
 import { labelOf } from "../store/format";
@@ -5,11 +6,14 @@ import { Icon } from "./icon";
 import { GROUP_PRESS, MS } from "./motion";
 import { bare, Seen, Shade, Still } from "./picture";
 import { broughtTo } from "./pointer";
+import { outOf, Stack } from "./stack";
 import { Viewfinder } from "./viewfinder";
 
 export interface CardProps {
   /** The path of its picture. */
-  still: string | null | undefined;
+  still?: string | null;
+  /** It is a playlist: the first films in it, in place of one picture. */
+  films?: readonly Media[];
   title: string;
   /** The picture is being fetched. */
   loading?: boolean;
@@ -45,6 +49,9 @@ export interface CardProps {
 export const pictureHeight = (width: number) => Math.round((width * 9) / 16);
 /** The same of a large card. Its words lie on the picture, and want some room. */
 export const largeHeight = (width: number) => Math.round(width * 0.68);
+
+/** The room above the first of a stack for those behind it, once they are out as far as they come. */
+const STACKED = 21;
 
 /** What every card is: one button, which says when somebody looks at it. */
 function Pressed(props: { card: CardProps; width: number; children: JSX.Element }) {
@@ -92,19 +99,29 @@ export function Card(props: CardProps) {
   const width = () => props.width ?? 228;
   const begun = () => (props.finished ? null : props.seen);
   const played = () => !!props.finished || !!begun();
+  /** How far others look out above its picture. */
+  const out = () => outOf(props.films ?? []);
   return (
     <Pressed card={props} width={width()}>
-      <View style={{ height: pictureHeight(width()) }}>
+      {/* The pictures of all lists stand in one line, whether there is another behind them or not. */}
+      <View style={{ height: pictureHeight(width()), marginTop: props.films ? STACKED : 0 }}>
         <View class={`flex-1 ${GROUP_PRESS}`}>
-          <Still
-            lively
-            src={props.still}
-            title={props.title}
-            loading={props.loading}
-            shared={props.shared}
-            group={props.group}
-            class="flex-1 rounded-frame"
-          />
+          <If
+            when={props.films}
+            else={
+              <Still
+                lively
+                src={props.still}
+                title={props.title}
+                loading={props.loading}
+                shared={props.shared}
+                group={props.group}
+                class="flex-1 rounded-frame"
+              />
+            }
+          >
+            {(films) => <Stack films={films()} />}
+          </If>
           <View
             class={`pointer-events-none absolute inset-0 overflow-hidden rounded-frame ${bare(props.shared, props.group)}`}
           >
@@ -135,7 +152,9 @@ export function Card(props: CardProps) {
           </View>
         </View>
         <If when={!props.unframed}>
-          <Viewfinder />
+          <View class="pointer-events-none absolute inset-0" style={{ top: out() && -STACKED }}>
+            <Viewfinder />
+          </View>
         </If>
       </View>
       <Text class="line-clamp-1 pt-2.5 text-body font-medium text-foreground">{props.title}</Text>
