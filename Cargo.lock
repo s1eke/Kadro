@@ -2335,7 +2335,7 @@ dependencies = [
 name = "kadro-stream"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "fs4",
  "futures-util",
