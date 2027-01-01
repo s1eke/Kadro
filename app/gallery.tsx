@@ -70,9 +70,13 @@ function Gallery() {
   const scrolled = createAnimatedValue(0);
   useLight(() => film().still ?? null, scrolled);
   return (
-    <NavPage headerVisible={false} class="flex-1 bg-background">
+    <NavPage
+      headerVisible={false}
+      class="flex-1 bg-background"
+      // Beside a cut-out too: a menu keeps clear of it, and would stand beside a button that does not.
+      style={{ paddingTop: safeArea().top, paddingLeft: safeArea().left, paddingRight: safeArea().right }}
+    >
       <Light />
-      <View style={{ height: safeArea().top }} />
       <TitleBar class="h-13">
         <View class={`h-full min-w-0 flex-1 flex-row items-center ${INSET}`}>
           <Text class="flex-1 text-title font-bold tracking-tight">Components</Text>
