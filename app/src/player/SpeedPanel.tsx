@@ -1,16 +1,13 @@
-// How fast it plays: a tape of all speeds that runs under a needle, and the
-// usual ones as buttons.
-import { Canvas, cleanup, keymap, signal, Text, token, View } from "nsh";
+// How fast it plays: as a number, on a tape of all speeds, and the usual ones as buttons.
+import { cleanup, keymap, signal, Text, View } from "nsh";
 import { t } from "nsh/i18n";
 import { speed } from "../store/format";
 import { Button, RING } from "../ui/button";
 import { Icon } from "../ui/icon";
+import { useSeat } from "../ui/seat";
 import { type Commands, SPEEDS } from "./commands";
 import { FASTEST, type Session, SLOWEST } from "./session";
-
-const STEP = 0.05;
-/** Points from one mark to the next. */
-const GAP = 8;
+import { GAP, SpeedTape, STEP } from "./SpeedTape";
 
 const snap = (rate: number) => Math.min(FASTEST, Math.max(SLOWEST, Math.round(rate / STEP) * STEP));
 
@@ -44,12 +41,13 @@ export function SpeedPanel(props: { session: Session; commands: Commands }) {
   };
   const nudge = (steps: number) => session.setRate(snap(session.rate() + steps * STEP));
 
+  const { Seat, lay } = useSeat(() => session.rate());
   let rolled = 0;
   let unbind: (() => void) | undefined;
 
   return (
     <View class="gap-3">
-      <Text class="text-center font-mono text-title font-semibold text-popover-foreground" allowFontScaling={false}>
+      <Text class="text-center font-mono text-display font-medium text-popover-foreground" allowFontScaling={false}>
         {speed(snap(at()), 2)}
       </Text>
       <View
@@ -61,7 +59,7 @@ export function SpeedPanel(props: { session: Session; commands: Commands }) {
         accessibilityValue={{ min: SLOWEST * 100, max: FASTEST * 100, now: Math.round(at() * 100), text: speed(snap(at())) }}
         accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
         onAccessibilityAction={(event) => nudge(event.actionName === "increment" ? 1 : -1)}
-        class={`h-16 cursor-ew-resize overflow-hidden rounded-control bg-film-frame ${RING}`}
+        class={`h-14 cursor-ew-resize rounded-control ${RING}`}
         onFocus={() => {
           unbind?.();
           unbind = keymap.bind(
@@ -94,60 +92,22 @@ export function SpeedPanel(props: { session: Session; commands: Commands }) {
         onResponderRelease={release}
         onResponderTerminate={release}
       >
-        <Canvas
-          class="pointer-events-none absolute inset-0"
-          draw={(cx, { width, height }) => {
-            const middle = width / 2;
-            const x = (rate: number) => middle + ((rate - at()) / STEP) * GAP;
-            const top = 14;
-            const paint = (low: number, high: number, color: string) => {
-              const left = Math.max(0, x(low));
-              const right = Math.min(width, x(high));
-              if (right <= left) return;
-              cx.fillStyle = color;
-              cx.fillRect(left, top, right - left, 3);
-            };
-            paint(SLOWEST, FASTEST, token("track"));
-            const able = fastest();
-            if (able !== null) paint(SLOWEST, Math.min(FASTEST, able), token("cloud"));
-
-            cx.font = '400 11px "Martian Mono"';
-            cx.textAlign = "center";
-            cx.textBaseline = "bottom";
-            for (let n = Math.round(SLOWEST / STEP); n <= Math.round(FASTEST / STEP); n++) {
-              const place = x(n * STEP);
-              if (place < -20 || place > width + 20) continue;
-              const whole = n % 10 === 0;
-              const near = Math.abs(place - middle) < 4;
-              cx.fillStyle = token(whole || near ? "foreground" : "film-ink");
-              cx.globalAlpha = whole ? 1 : 0.7;
-              cx.fillRect(Math.round(place), top + 7, 1, whole ? 12 : n % 5 === 0 ? 9 : 5);
-              if (whole) cx.fillText(speed(n * STEP), place, height - 6);
-            }
-            cx.globalAlpha = 1;
-            // The needle
-            cx.fillStyle = token("foreground");
-            cx.fillRect(middle - 0.5, 0, 2, top + 22);
-            cx.beginPath();
-            cx.moveTo(middle - 5, 0);
-            cx.lineTo(middle + 6, 0);
-            cx.lineTo(middle + 0.5, 7);
-            cx.closePath();
-            cx.fill();
-          }}
-        />
+        <SpeedTape at={at()} held={loose() !== null} able={fastest()} />
       </View>
       <View class="flex-row justify-between">
+        <Seat class="rounded-full bg-accent" />
         <Each of={SPEEDS}>
           {(rate) => (
-            <Button
-              kind="ghost"
-              size="sm"
-              text={speed(rate())}
-              class="px-1.5 font-mono text-code"
-              on={session.rate() === rate()}
-              onPress={() => commands.setRate(rate())}
-            />
+            <View onLayout={lay(rate())}>
+              <Button
+                kind="ghost"
+                size="sm"
+                text={speed(rate())}
+                class="bg-transparent px-1.5 font-mono text-code"
+                on={session.rate() === rate()}
+                onPress={() => commands.setRate(rate())}
+              />
+            </View>
           )}
         </Each>
       </View>

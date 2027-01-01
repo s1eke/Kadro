@@ -204,7 +204,8 @@ export function LowerBand(props: PlayerParts) {
                 text={speed(session.speed())}
                 label={t("keys.speed")}
                 on={session.rate() !== 1}
-                class={`px-2.5 font-mono text-label ${touch ? "" : "h-9 min-w-9"}`}
+                // As wide for every speed, or its panel would move with it.
+                class={`w-14 px-0 font-mono text-label ${touch ? "" : "h-9"}`}
               />
             }
           >
