@@ -1,20 +1,19 @@
 // The dark room: the picture on the whole window, the rest over it only while it is needed.
 import { Subtitles } from "kadro-native";
-import { cleanup, computed, effect, keymap, MediaSession, platform, signal, untracked, Video, View, windowSize } from "nsh";
+import { cleanup, computed, effect, keymap, MediaSession, platform, signal, Video, View, windowSize } from "nsh";
 import { NavPage } from "nsh/base";
 import { t } from "nsh/i18n";
 import { roomy, touch } from "../nav";
 import { clock } from "../store/format";
-import { keyOf, started, stillOf } from "../store/library";
+import { keyOf, started } from "../store/library";
 import { type Dropped, filesOf, playDropped } from "../store/open";
 import { whereOf } from "../store/places";
 import { settings } from "../store/settings";
 import { flying } from "../ui/flight";
 import { ContextMenu } from "../ui/menu";
-import { CLEARS, MS } from "../ui/motion";
-import { Still } from "../ui/picture";
 import { clearInPlayer, say, TALL } from "../ui/toast";
 import { beforeClosing } from "../ui/window";
+import { type Arrival, Backdrop, filmIn, stillIn, Stills, useArrival } from "./Arrival";
 import { Broken } from "./Broken";
 import { Unseen, Waits } from "./Cards";
 import { Grounds, LowerBand, type PlayerParts, ThumbControls, UpperBand } from "./Controls";
@@ -27,7 +26,7 @@ import { KEYS } from "./keys";
 import { lines, remedy } from "./lacks";
 import { around, fitted } from "./picture";
 import { QueuePanel } from "./QueuePanel";
-import { current, leave, origin, playerShown, setsOut, useNews } from "./queue";
+import { leave, origin, playerShown, useNews } from "./queue";
 import { createSession, playerIsOurs, type Session } from "./session";
 import { createSounds } from "./sounds";
 import { createStage } from "./stage";
@@ -174,19 +173,7 @@ export function PlayerPage() {
         <View class="pointer-events-none absolute" style={around(picture(), windowSize())}>
           <Picture session={session} arrival={arrival} />
         </View>
-        <If when={!stillIn(session)}>
-          {/* Nothing tells its shape: the ground has none that would have to change. */}
-          <View class={`pointer-events-none absolute inset-0 ${CLEARS} ${arrival.seen() ? "opacity-0" : ""}`}>
-            <Still
-              src={null}
-              // The one that its card has, or the colour would change when its server tells another.
-              title={filmIn(session)?.title ?? ""}
-              loading={!session.rolling() && !session.failure()}
-              plain
-              class="flex-1"
-            />
-          </View>
-        </If>
+        <Backdrop session={session} arrival={arrival} />
         <Grounds {...parts} />
         <Countdown {...parts} />
         <CueLayer
@@ -216,43 +203,14 @@ export function PlayerPage() {
   );
 }
 
-/** The film that is on. While the page is made, the session has not taken it up yet. */
-const filmIn = (session: Session) => session.item() ?? current();
-
-/** What is known of its picture. */
-function stillIn(session: Session) {
-  const item = filmIn(session);
-  return item ? stillOf({ ...item, media: session.opened()?.media ?? item.media }) : null;
-}
-
-/** When the film takes over from what is known of it. */
-function useArrival(session: Session) {
-  /**
-   * The still is where it belongs. A film that is in before that would be seen beside it: it is put in while the still
-   * grows, so it does not grow with it. Phones move the two as one.
-   */
-  const landed = signal(touch || !untracked(setsOut));
-  let landing: ReturnType<typeof setTimeout> | undefined;
-  // Its way begins with the first frame, and until that is drawn some time may pass.
-  const first = requestAnimationFrame(() => (landing = setTimeout(() => landed.set(true), MS.come)));
-  cleanup(() => {
-    cancelAnimationFrame(first);
-    clearTimeout(landing);
-  });
-  /** The film's own picture is there. */
-  const seen = () => landed() && session.rolling() && session.pictured() && !session.lacking()?.picture;
-  return { landed, seen };
-}
-
 /**
  * The picture, and until there is one what is known of it. While it flies in from a list, NSH has it over what stands
  * beside it, and what it flies out of too, then puts them back, or before that if they get another style. On Android a
  * film that is moved so loses its surface, and often shows nothing after. So nothing stands beside it, what it is in is
  * large enough for the way, and its own style stays as it is.
  */
-function Picture(props: { session: Session; arrival: ReturnType<typeof useArrival> }) {
-  const { session } = props;
-  const { landed, seen } = props.arrival;
+function Picture(props: { session: Session; arrival: Arrival }) {
+  const { session, arrival } = props;
   const still = () => stillIn(session);
   const film = () => filmIn(session);
   return (
@@ -262,7 +220,7 @@ function Picture(props: { session: Session; arrival: ReturnType<typeof useArriva
           <Video
             testID="video"
             ref={session.attach}
-            class={`absolute inset-0 object-contain ${landed() ? "" : "opacity-0"}`}
+            class={`absolute inset-0 object-contain ${arrival.landed() ? "" : "opacity-0"}`}
             src={opened().src}
             // The system's players tell that they play before they show anything: it would be dark for a moment.
             poster={playerIsOurs ? undefined : (still() ?? undefined)}
@@ -280,9 +238,7 @@ function Picture(props: { session: Session; arrival: ReturnType<typeof useArriva
           />
         )}
       </Each>
-      <View class={`absolute inset-0 ${CLEARS} ${seen() ? "opacity-0" : "opacity-100"}`}>
-        <Still leads src={still()} title={film()?.title ?? ""} plain class="flex-1" />
-      </View>
+      <Stills session={session} arrival={arrival} />
     </View>
   );
 }

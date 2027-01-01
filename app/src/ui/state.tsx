@@ -5,7 +5,7 @@ import { explain } from "../store/words";
 import { Busy } from "./busy";
 import { Button } from "./button";
 import { Icon, type IconName } from "./icon";
-import { FADE } from "./motion";
+import { FADE, MS } from "./motion";
 import { Viewfinder } from "./viewfinder";
 
 /** A viewfinder with no picture in it yet, and a word about what could be. */
@@ -48,13 +48,10 @@ export function Failed(props: {
   );
 }
 
-/** Milliseconds. What is there sooner need not be waited for. */
-const MOMENT = 350;
-
 /** It takes a moment. Shown only once it does. */
 export function Waiting(props: { text?: string }) {
   const long = signal(false);
-  const timer = setTimeout(() => long.set(true), MOMENT);
+  const timer = setTimeout(() => long.set(true), MS.moment);
   cleanup(() => clearTimeout(timer));
   return (
     <View

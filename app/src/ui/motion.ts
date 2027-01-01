@@ -26,6 +26,8 @@ export const MS = {
   sweep: 1400,
   /** The pointer rests on a card. One that only passes changes nothing. */
   rest: 160,
+  /** What is there sooner need not be waited for: until then nothing tells that it is on its way. */
+  moment: 350,
 } as const;
 
 /** For what comes, and for what goes: nobody waits for that. */

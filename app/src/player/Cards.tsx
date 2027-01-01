@@ -7,7 +7,7 @@ import { Busy } from "../ui/busy";
 import { Button } from "../ui/button";
 import { Comes } from "../ui/comes";
 import { SHADE } from "../ui/menu";
-import { onFilm } from "../ui/motion";
+import { MS, onFilm } from "../ui/motion";
 import { reach } from "../ui/toast";
 import type { PlayerParts } from "./Controls";
 import { above, low } from "./edges";
@@ -33,8 +33,6 @@ function Card(props: { onCard: OnCard; children: JSX.Element }) {
   );
 }
 
-/** Milliseconds. Most of what a film waits for is there sooner, and nobody need know. */
-const MOMENT = 350;
 /** Phones have the button that plays there: the arc turns around that. */
 const DISC = touch ? { ground: "size-24", arc: "size-[86px]" } : { ground: "size-16", arc: "size-9" };
 /** Where its words are: on a phone on its side above it. */
@@ -46,7 +44,7 @@ export function Waits(props: PlayerParts & { up: number; onCard: OnCard }) {
   const slow = signal(false);
   effect(() => {
     const waiting = session.waiting();
-    const timer = setTimeout(() => slow.set(waiting), waiting ? MOMENT : 0);
+    const timer = setTimeout(() => slow.set(waiting), waiting ? MS.moment : 0);
     return () => clearTimeout(timer);
   });
   const net = () => session.net();

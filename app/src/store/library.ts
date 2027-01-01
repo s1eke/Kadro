@@ -301,6 +301,9 @@ export function stillOf(item: Listed): string | null | undefined {
   return cover.still();
 }
 
+/** The same as far as it is known: nothing is opened for it. */
+export const knownStill = (item: Listed) => item.media?.still ?? covers.get(keyOf(item.place))?.still();
+
 /** A picture cannot be shown. It may be gone: a phone short of room empties what its apps can make again. */
 export function retake(path: string) {
   const lost = [...covers.values()].find(({ still }) => untracked(still) === path);
