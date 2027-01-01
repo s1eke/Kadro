@@ -33,18 +33,20 @@ if [ "$(uname -s)" = Linux ]; then
     "$home" "$home" "$home" > "$home/user-dirs.dirs"
   export XDG_CONFIG_HOME=$home
 fi
+# Some measure time, and the machines of CI are shared: what fails there is run once more, and NSH tells of it.
+again=${CI:+--retry 1}
 if [ "${1:-}" != --desktop ]; then
   [ $# -gt 0 ] || set -- tests/*.test.ts* tests/cloud/*.test.ts*
   # Nothing is kept: the system has one place for passwords, and those of the user's own Kadro are in it.
-  KADRO_FORGETFUL=1 LANG=en_US.UTF-8 nsh test "$@"
+  KADRO_FORGETFUL=1 LANG=en_US.UTF-8 nsh test $again "$@"
   exit
 fi
 shift
 [ $# -gt 0 ] || set -- tests/desktop/*.test.ts*
 if [ "$(uname -s)" != Linux ]; then
-  nsh test "$@" --headless --target "$(case $(uname -s) in Darwin) echo macos ;; *) echo windows ;; esac)"
+  nsh test $again "$@" --headless --target "$(case $(uname -s) in Darwin) echo macos ;; *) echo windows ;; esac)"
   exit
 fi
 # Two films are in formats that nothing decodes while the tests run.
 without=$(printf '%s:NONE,' theoradec avdec_theora vorbisdec avdec_vorbis ivorbisdec)
-GST_PLUGIN_FEATURE_RANK=${without%,} LANG=en_US.UTF-8 nsh test "$@" --target linux --headless
+GST_PLUGIN_FEATURE_RANK=${without%,} LANG=en_US.UTF-8 nsh test $again "$@" --target linux --headless

@@ -1,0 +1,84 @@
+name: Set up the build
+description: >-
+  Rust, NSH and, on Linux, the libraries Kadro is built with. Every job that
+  builds begins with this, so that the versions are written down once.
+
+inputs:
+  targets:
+    description: Systems to build for besides this one, by their names in Rust, with spaces between them
+    default: ""
+  components:
+    description: What NSH needs for other systems, `android` or `ios`
+    default: ""
+  tests:
+    description: Whether to install what the tests need as well
+    default: "false"
+  cache:
+    description: Whether to start from what an earlier run has built
+    default: "true"
+  version:
+    description: The version to write into app/nsh.json, where every package takes it from
+    default: ""
+  build:
+    description: The build number that goes with `version`. Phones only take an update with a higher one
+    default: "1"
+
+runs:
+  using: composite
+  steps:
+    # Android needs them too: to learn what kadro-native offers, NSH first
+    # builds it for the machine it runs on.
+    - name: Install GTK and GStreamer
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        TESTS: ${{ inputs.tests }}
+      run: |
+        packages=(
+          build-essential clang pkg-config dpkg-dev
+          libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libdav1d-dev
+        )
+        if [ "$TESTS" = true ]; then
+          packages+=(
+            gstreamer1.0-plugins-{base,good,bad,ugly} gstreamer1.0-libav gstreamer1.0-gl
+            xvfb xauth dbus-x11 fonts-noto-cjk samba
+          )
+        fi
+        sudo apt-get update -qq
+        sudo apt-get install -y "${packages[@]}"
+
+    - name: Install Rust
+      shell: bash
+      env:
+        TARGETS: ${{ inputs.targets }}
+      run: |
+        rustup toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update
+        rustup default stable
+        for target in $TARGETS; do rustup target add "$target"; done
+        rustc --version
+
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      if: inputs.cache == 'true'
+      with:
+        # A test that fails does not make the build before it worthless.
+        cache-on-failure: true
+        # There is room for 10 GB. Those of pull requests would push out the ones all others start from.
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+
+    - uses: native-shell/setup-nsh@1c198b17b9d7af36855917cf8c1934652c70e54c # v1.0.0
+      with:
+        # As the README says. The `nsh-` crates in Cargo.lock go with it.
+        version: v0.12.0
+        components: ${{ inputs.components }}
+        cache: ${{ inputs.cache }}
+
+    - name: Write down the version
+      if: inputs.version != ''
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        BUILD: ${{ inputs.build }}
+      run: |
+        jq --arg version "$VERSION" --argjson build "$BUILD" '.version = $version | .build = $build' app/nsh.json > nsh.json.new
+        mv nsh.json.new app/nsh.json
+        jq -c '{name, version, build}' app/nsh.json
