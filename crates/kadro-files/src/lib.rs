@@ -2,10 +2,10 @@
 
 mod list;
 mod natural;
+pub mod walk;
 
 use std::{
     cmp::{Ordering, Reverse},
-    collections::HashSet,
     fs, io,
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
@@ -13,6 +13,7 @@ use std::{
 
 use list::list;
 pub use natural::compare;
+use walk::{Found, Walk};
 
 /// What a video's name ends in.
 const VIDEOS: &[&str] = &[
@@ -25,6 +26,9 @@ const DEEPEST: usize = 6;
 
 /// The most videos taken from folders opened whole.
 const MOST: usize = 5000;
+
+/// How many folders are looked into at a time. It may be a drive of the network.
+const AT_ONCE: usize = 32;
 
 /// A file or folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,17 +63,17 @@ pub fn is_litter(name: &str) -> bool {
 
 /// What is in a folder, but for what is not meant to be seen.
 pub fn browse(folder: &Path) -> io::Result<Vec<Entry>> {
-    Ok(listed(folder)?.into_iter().map(|(entry, _)| entry).collect())
+    let found = listed(folder, folder)?;
+    Ok(found.into_iter().map(|found| found.entry).collect())
 }
 
-/// The same, and whether each is a link to something that is elsewhere. The list tells of the link
-/// itself then, so what it leads to is looked at.
-fn listed(folder: &Path) -> io::Result<Vec<(Entry, bool)>> {
+/// The same, with where each is. The folder itself is `at` a place that no links lead to.
+fn listed(folder: &Path, at: &Path) -> io::Result<Vec<Found>> {
     let shown = list(folder)?.into_iter().filter_map(|told| {
         let path = folder.join(&told.name);
         let name = told.name.to_str().filter(|name| !told.hidden && !is_litter(name))?;
         if told.link {
-            return Some((read(&path)?, true));
+            return found(&path);
         }
         let entry = Entry {
             name: name.to_owned(),
@@ -78,88 +82,61 @@ fn listed(folder: &Path) -> io::Result<Vec<(Entry, bool)>> {
             size: told.size,
             modified: told.modified,
         };
-        Some((entry, false))
+        // What is no link is where its folder is: that takes no look at the disk.
+        Some(Found { entry, at: at.join(name) })
     });
-    let mut entries: Vec<_> = shown.collect();
-    entries.sort_by(|(a, _), (b, _)| in_order((&a.name, a.folder), (&b.name, b.folder)));
-    Ok(entries)
+    let mut found: Vec<Found> = shown.collect();
+    found.sort_by(|a, b| in_order((&a.entry.name, a.entry.folder), (&b.entry.name, b.entry.folder)));
+    Ok(found)
+}
+
+/// The file or folder at a path that links may lead to.
+fn found(path: &Path) -> Option<Found> {
+    Some(Found { entry: read(path)?, at: place_of(path) })
+}
+
+fn place_of(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_owned())
 }
 
 /// The videos among files and folders the user opened or dropped, folders
 /// looked through, each video once.
 pub fn videos_in(paths: &[PathBuf]) -> Vec<Entry> {
-    Search { deepest: DEEPEST, most: MOST, ..Search::default() }.through(paths)
+    let walk = Walk::within(DEEPEST, MOST, paths.iter().filter_map(|path| found(path)));
+    finish(&walk);
+    walk.videos().0
 }
 
-/// The newest `count` of all the videos among them, the newest first.
-pub fn newest_in(paths: &[PathBuf], count: usize) -> Vec<Entry> {
-    let mut videos = Search { deepest: DEEPEST, most: usize::MAX, ..Search::default() }.through(paths);
+/// A walk through folders that the user has on a list, for all the videos in them. It is for who
+/// [finishes](finish) it.
+pub fn among(paths: &[PathBuf]) -> Walk {
+    Walk::within(DEEPEST, usize::MAX, paths.iter().filter_map(|path| found(path)))
+}
+
+/// The newest `count` of the videos that a walk found, the newest first.
+pub fn newest(walk: &Walk, count: usize) -> Vec<Entry> {
+    let (mut videos, _) = walk.videos();
     videos.sort_by_key(|video| Reverse(video.modified));
     videos.truncate(count);
     videos
 }
 
-/// All the videos in a folder and in those below it, each once: first its own, then those of one
-/// folder after the other. With them come the folders that were looked into.
-pub fn videos_below(folder: &Path) -> io::Result<(Vec<Entry>, Vec<PathBuf>)> {
-    // Only this one has to let Kadro in.
-    fs::read_dir(folder)?;
-    let mut search = Search { deepest: usize::MAX, most: usize::MAX, ..Search::default() };
-    search.look_into(folder, real(folder), 0);
-    Ok((search.videos, search.folders))
+/// A walk through a folder and those below it, for all the videos there. It has looked into the
+/// folder itself, which has to let Kadro in. The rest is for who [finishes](finish) it.
+pub fn below(folder: &str) -> io::Result<Walk> {
+    let (path, at) = (folder.to_owned(), place_of(Path::new(folder)));
+    let entry = Entry { name: String::new(), path, folder: true, size: None, modified: None };
+    let walk = Walk::through([Found { entry, at }]);
+    if let Some(look) = walk.where_next() {
+        let found = listed(Path::new(folder), &look.at)?;
+        walk.tell(look, Some(found));
+    }
+    Ok(walk)
 }
 
-/// Where something is, whichever links lead there.
-fn real(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_owned())
-}
-
-/// A walk through folders.
-#[derive(Default)]
-struct Search {
-    deepest: usize,
-    most: usize,
-    videos: Vec<Entry>,
-    folders: Vec<PathBuf>,
-    /// Where all of that is. A link may lead back to a folder above it.
-    seen: HashSet<PathBuf>,
-}
-
-impl Search {
-    /// The videos among these files and folders.
-    fn through(mut self, paths: &[PathBuf]) -> Vec<Entry> {
-        for path in paths {
-            if let Some(entry) = read(path) {
-                self.take(entry, real(path), 0);
-            }
-        }
-        self.videos
-    }
-
-    /// Takes in a file or folder that is at `real`.
-    fn take(&mut self, entry: Entry, real: PathBuf, depth: usize) {
-        if entry.folder {
-            self.look_into(Path::new(&entry.path), real, depth);
-        } else if is_video(&entry.name) && self.videos.len() < self.most && self.seen.insert(real) {
-            self.videos.push(entry);
-        }
-    }
-
-    fn look_into(&mut self, folder: &Path, at: PathBuf, depth: usize) {
-        if depth >= self.deepest || self.videos.len() >= self.most || !self.seen.insert(at.clone()) {
-            return;
-        }
-        // It may be closed to the user, or on a drive that is gone. Nobody knows what is in it then.
-        let Ok(mut entries) = listed(folder) else { return };
-        self.folders.push(folder.to_owned());
-        // A season's episodes before its extras.
-        entries.sort_by_key(|(entry, _)| entry.folder);
-        for (entry, is_link) in entries {
-            // What is no link is where its folder is: that takes no look at the disk.
-            let at = if is_link { real(Path::new(&entry.path)) } else { at.join(&entry.name) };
-            self.take(entry, at, depth + 1);
-        }
-    }
+/// Goes through what is left of a walk through folders on this device.
+pub fn finish(walk: &Walk) {
+    walk.go(AT_ONCE, |look| listed(Path::new(&look.path), &look.at).ok());
 }
 
 /// The file or folder at `path`.
@@ -238,6 +215,12 @@ mod tests {
         entries.iter().map(|entry| entry.name.as_str()).collect()
     }
 
+    fn videos_below(folder: &Path) -> io::Result<(Vec<Entry>, Vec<String>)> {
+        let walk = below(folder.to_str().unwrap())?;
+        finish(&walk);
+        Ok(walk.videos())
+    }
+
     #[test]
     fn knows_videos_by_their_names() {
         for name in ["a.mkv", "A.MP4", "第 1 集.rmvb", "a.b.ts"] {
@@ -285,9 +268,10 @@ mod tests {
             let file = fs::File::options().write(true).open(folder.path().join(name)).unwrap();
             file.set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
         }
-        let newest = |count| newest_in(&[folder.path().to_owned()], count);
-        assert_eq!(names(&newest(3)), ["d.mkv", "b.mkv", "c.mkv"]);
-        assert_eq!(newest(9).len(), 4);
+        let walk = among(&[folder.path().to_owned()]);
+        finish(&walk);
+        assert_eq!(names(&newest(&walk, 3)), ["d.mkv", "b.mkv", "c.mkv"]);
+        assert_eq!(newest(&walk, 9).len(), 4);
     }
 
     #[test]
@@ -307,12 +291,8 @@ mod tests {
         assert_eq!((videos[0].size, videos[0].folder), (Some(1), false));
         assert_eq!(Path::new(&videos[2].path), folder.path().join(deep));
         // The folder itself, eight for the deep one, and the show.
-        assert_eq!((folders.len(), &*folders[0]), (10, folder.path()));
-        let gone = folder.path().join("nothing");
-        assert!(videos_below(&gone).is_err());
-        let mut search = Search { deepest: 1, most: 1, ..Search::default() };
-        search.look_into(&gone, gone.clone(), 0);
-        assert!(search.folders.is_empty());
+        assert_eq!((folders.len(), Path::new(&folders[0])), (10, folder.path()));
+        assert!(videos_below(&folder.path().join("nothing")).is_err());
     }
 
     #[cfg(unix)]

@@ -116,7 +116,12 @@ impl Browser {
     /// The newest of the videos in these folders and in those below them, no more than `count`.
     /// Rejects if there is none and one of the folders is gone.
     pub async fn newest(folders: Vec<String>, count: u32) -> Result<Vec<Entry>, JsError> {
-        found(folders, move |paths| kadro_files::newest_in(paths, count as usize)).await
+        let newest = move |paths: &[PathBuf]| {
+            let walk = kadro_files::among(paths);
+            kadro_files::finish(&walk);
+            kadro_files::newest(&walk, count as usize)
+        };
+        found(folders, newest).await
     }
 
     /// Which of these paths are folders.
@@ -299,12 +304,16 @@ fn list_files(place: &Place, all: bool) -> Result<Listing, Failure> {
     let core = core()?;
     let folder = Path::new(&place.path);
     let (files, folders) = match all {
-        true => kadro_files::videos_below(folder)?,
-        false => (kadro_files::browse(folder)?, vec![folder.to_owned()]),
+        true => {
+            let walk = kadro_files::below(&place.path)?;
+            kadro_files::finish(&walk);
+            walk.videos()
+        }
+        false => (kadro_files::browse(folder)?, vec![place.path.clone()]),
     };
     let shown = files.into_iter().filter(|file| file.folder || is_video(&file.name));
     let entries: Vec<Entry> = shown.map(entry_of_file).collect();
-    let folders: Vec<Place> = folders.iter().filter_map(|path| path.to_str()).map(Place::file).collect();
+    let folders: Vec<Place> = folders.into_iter().map(Place::file).collect();
     core.covers.only(&folders, entries.iter().map(|entry| &entry.place));
     Ok(Listing { way: way_to(folder), entries: known(&core, entries)? })
 }
