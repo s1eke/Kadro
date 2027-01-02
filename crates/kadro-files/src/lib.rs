@@ -1,5 +1,6 @@
 //! Folders of videos on this device, in the order people expect.
 
+mod list;
 mod natural;
 
 use std::{
@@ -10,6 +11,7 @@ use std::{
     time::UNIX_EPOCH,
 };
 
+use list::list;
 pub use natural::compare;
 
 /// What a video's name ends in.
@@ -55,51 +57,32 @@ pub fn is_litter(name: &str) -> bool {
     name.starts_with('.') || KNOWN.iter().any(|known| known.eq_ignore_ascii_case(name))
 }
 
-/// Windows marks what it does not show.
-fn is_hidden(entry: &fs::DirEntry) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const HIDDEN: u32 = 0x2;
-        entry.metadata().is_ok_and(|data| data.file_attributes() & HIDDEN != 0)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = entry;
-        false
-    }
-}
-
 /// What is in a folder, but for what is not meant to be seen.
 pub fn browse(folder: &Path) -> io::Result<Vec<Entry>> {
     Ok(listed(folder)?.into_iter().map(|(entry, _)| entry).collect())
 }
 
-/// The same, and whether each is a link to something that is elsewhere.
+/// The same, and whether each is a link to something that is elsewhere. The list tells of the link
+/// itself then, so what it leads to is looked at.
 fn listed(folder: &Path) -> io::Result<Vec<(Entry, bool)>> {
-    let mut entries = Vec::new();
-    for entry in fs::read_dir(folder)? {
-        // One that went away meanwhile, or has a name that is no text.
-        let Some(entry) = entry.ok().filter(|entry| !is_hidden(entry)).and_then(|entry| told(&entry)) else {
-            continue;
-        };
-        if !is_litter(&entry.0.name) {
-            entries.push(entry);
+    let shown = list(folder)?.into_iter().filter_map(|told| {
+        let path = folder.join(&told.name);
+        let name = told.name.to_str().filter(|name| !told.hidden && !is_litter(name))?;
+        if told.link {
+            return Some((read(&path)?, true));
         }
-    }
+        let entry = Entry {
+            name: name.to_owned(),
+            path: path.to_str()?.to_owned(),
+            folder: told.folder,
+            size: told.size,
+            modified: told.modified,
+        };
+        Some((entry, false))
+    });
+    let mut entries: Vec<_> = shown.collect();
     entries.sort_by(|(a, _), (b, _)| in_order((&a.name, a.folder), (&b.name, b.folder)));
     Ok(entries)
-}
-
-/// What the list of a folder tells of something in it. Windows has all of that at hand there, while
-/// to open each file for it takes long, above all on a drive of the network. Of a link it tells of
-/// the link itself.
-fn told(entry: &fs::DirEntry) -> Option<(Entry, bool)> {
-    let data = entry.metadata().ok()?;
-    match data.is_symlink() {
-        true => Some((read(&entry.path())?, true)),
-        false => Some((entry_of(&entry.path(), &data)?, false)),
-    }
 }
 
 /// The videos among files and folders the user opened or dropped, folders
@@ -181,20 +164,21 @@ impl Search {
 
 /// The file or folder at `path`.
 pub fn read(path: &Path) -> Option<Entry> {
-    entry_of(path, &fs::metadata(path).ok()?)
-}
-
-fn entry_of(path: &Path, data: &fs::Metadata) -> Option<Entry> {
-    let modified = data.modified().ok();
-    let modified = modified.and_then(|time| time.duration_since(UNIX_EPOCH).ok());
+    let data = fs::metadata(path).ok()?;
     Some(Entry {
         // A whole drive has no name but its path.
         name: path.file_name().unwrap_or(path.as_os_str()).to_str()?.to_owned(),
         path: path.to_str()?.to_owned(),
         folder: data.is_dir(),
         size: data.is_file().then_some(data.len()),
-        modified: modified.map(|since| since.as_millis() as u64),
+        modified: modified(&data),
     })
+}
+
+/// When a file was written last, in milliseconds since 1970.
+fn modified(data: &fs::Metadata) -> Option<u64> {
+    let since = data.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some(since.as_millis() as u64)
 }
 
 /// What a folder every user has is for.
