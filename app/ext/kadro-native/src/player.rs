@@ -15,7 +15,9 @@ use std::{
 use kadro_library::title_of;
 #[cfg(any(target_os = "linux", windows))]
 use kadro_stream::index::tracks;
-use kadro_stream::{Config, Contents, HttpFile, Playing, Ready, RemoteFile, Session, parse_address};
+use kadro_stream::{
+    Config, Contents, Drive, HttpFile, Playing, Ready, RemoteFile, Session, index::length_of, parse_address,
+};
 use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
 use tokio::time::timeout;
@@ -28,7 +30,7 @@ use crate::android::{
 #[cfg(windows)]
 use crate::films::{self, Wrapped};
 use crate::{
-    core::{Core, core, spot},
+    core::{Core, DECODED, Spot, core, spot},
     covers::{self, Cover},
     facts::{Facts, Lacks},
     glimpses::Glimpses,
@@ -835,7 +837,9 @@ async fn cover_of(
         let (core, place) = (core.clone(), place.clone());
         blocking(move || {
             let version = match place.kind {
-                PlaceKind::File => {
+                // Those of a list are not looked at one by one: on a drive of the network that takes
+                // longer than to list them.
+                PlaceKind::File if told.is_none() => {
                     let file = kadro_files::read(Path::new(&place.path));
                     let file = file.ok_or_else(|| Failure::new("notFound", "it is gone"))?;
                     covers::version(file.size, file.modified)
@@ -849,19 +853,24 @@ async fn cover_of(
     if known.is_some() || !take || !stills::POSSIBLE {
         return Ok(known);
     }
-    let turn = core.decoding.clone().acquire_owned().await;
+    let file = (place.kind == PlaceKind::File).then(|| PathBuf::from(&place.path));
+    let spot = spot(&place).await?;
+    let weight = match &spot {
+        // An address on the web may be good for one player only.
+        None if file.is_none() => return Ok(None),
+        // Each takes connections of its own.
+        Some(Spot { drive: Drive::Dav(_), .. }) => DECODED / 2,
+        _ => 1,
+    };
+    let turn = core.decoding.clone().acquire_many_owned(weight).await;
     let turn = turn.map_err(|error| Failure::new("closed", error))?;
-    let (look, lent) = match place.kind {
-        PlaceKind::File => {
+    let (look, lent) = match spot {
+        None => {
             let path = PathBuf::from(&place.path);
             let address = blocking(move || stills::address_of(&path)).await;
             (vec![joined(address)?], None)
         }
-        _ => {
-            let Some(spot) = spot(&place).await? else {
-                // An address on the web may be good for one player only.
-                return Ok(None);
-            };
+        Some(spot) => {
             let file = spot.drive.file(&spot.path)?;
             let ready = open_stream(&core, file, name_of(&spot.path), Config::for_a_look(), true).await?;
             let lent = Lent::new(&core, ready.id)?;
@@ -874,16 +883,17 @@ async fn cover_of(
         let wrapped = look.first().and_then(|path| Wrapped::of(path));
         #[cfg(windows)]
         let look: Vec<_> = wrapped.iter().filter_map(|film| film.look.clone()).chain(look).collect();
-        look.iter().find_map(|address| {
+        let taken = look.iter().find_map(|address| {
             let taken = Stills::open(address, Some(stills::WIDTH));
             let taken = taken.and_then(|video| video.telling(stills::is_empty));
             taken.inspect_err(|error| log::debug!("no picture of a video: {error}")).ok()
-        })
+        });
+        (taken, file.and_then(|path| length_of(fs::File::open(path).ok()?)))
     });
-    let taken = taken.await.map_err(|error| Failure::new("closed", error))?;
+    let (taken, length) = taken.await.map_err(|error| Failure::new("closed", error))?;
     let length = match &lent {
         Some(lent) => lent.length().await?,
-        None => None,
+        None => length,
     };
     // One that cannot be decoded is tried again when Kadro starts anew: the decoder
     // may have been busy, or missing.

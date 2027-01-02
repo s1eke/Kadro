@@ -30,6 +30,7 @@ import {
 import { root } from "../nav";
 import { isShare, readAddress, tidyPath } from "./address";
 import { restore, settings } from "./settings";
+import { turns } from "./turns";
 import { codeOf } from "./words";
 
 export const started = signal<Started | null>(null);
@@ -242,11 +243,8 @@ interface Cover {
 }
 
 const covers = new Map<string, Cover>();
-/** Those to look for, the last one first: that is the one in view. */
-const asked: Cover[] = [];
 /** Those that were not taken because of a film that plays, or because the user does not want it. */
 const later = new Set<Cover>();
-let looking = 0;
 /** Those taken a second time. */
 const retaken = new Set<string>();
 
@@ -264,31 +262,44 @@ const free = () => {
 const pictureOf = ({ place, size, modified }: Listed, take: boolean) =>
   Player.still(place, size ?? null, modified ?? null, take);
 
-async function look(cover: Cover) {
-  const { place } = cover.of;
-  let take = place.kind === "file" || untracked(free);
-  let found: Picture | null = null;
-  try {
-    found = await pictureOf(cover.of, take);
-  } catch (error) {
-    // A film was opened meanwhile.
-    if (codeOf(error) === "closed") take = false;
-  }
-  if (!found && !take) later.add(cover);
-  if (found?.length) tellLength(place, found.length);
-  cover.still.set(found);
+/** The cover that was taken of it before. */
+const keptOf = (item: Listed) => pictureOf(item, false).catch(() => null);
+
+function found(cover: Cover, picture: Picture | null) {
+  if (picture?.length) tellLength(cover.of.place, picture.length);
+  cover.still.set(picture);
 }
 
-function lookForNext() {
-  while (looking < 2) {
-    const cover = asked.pop();
-    if (!cover) return;
-    looking++;
-    void look(cover).finally(() => {
-      looking--;
-      lookForNext();
-    });
-  }
+function putOff(cover: Cover) {
+  later.add(cover);
+  cover.still.set(null);
+}
+
+const taking = turns<Cover>({
+  many: platform.desktop ? 4 : 2,
+  async known(cover) {
+    const kept = await keptOf(cover.of);
+    if (kept) found(cover, kept);
+    else if (cover.of.place.kind === "file" || untracked(free)) return false;
+    else putOff(cover);
+    return true;
+  },
+  async work(cover) {
+    try {
+      found(cover, await pictureOf(cover.of, true));
+    } catch (error) {
+      // A film was opened meanwhile.
+      if (codeOf(error) === "closed") putOff(cover);
+      else found(cover, null);
+    }
+  },
+  missed: (cover) => drop(covers, cover),
+});
+
+/** Has it asked for again when it is in view the next time. */
+function drop<T extends { of: Listed }>(from: Map<string, T>, one: T) {
+  const key = keyOf(one.of.place);
+  if (from.get(key) === one) from.delete(key);
 }
 
 /** Takes the covers that had to wait as soon as they may be taken. */
@@ -298,10 +309,9 @@ export function useCovers() {
     queueMicrotask(() => {
       for (const cover of later) {
         cover.still.set(undefined);
-        asked.push(cover);
+        taking.ask(cover);
       }
       later.clear();
-      lookForNext();
     });
   });
 }
@@ -314,16 +324,15 @@ export function stillOf(item: Listed): string | null | undefined {
   if (item.media?.still) return item.media.still;
   if (!started()?.stills || !hasCover(item.place)) return null;
   const key = keyFor(item);
-  const before = covers.get(key);
-  if (before) return fileOf(before.still());
-  const cover: Cover = { of: item, still: signal<Picture | null | undefined>(undefined) };
-  covers.set(key, cover);
-  asked.push(cover);
-  // Whoever scrolls through a thousand files wants the last screenful.
-  const passed = asked.length > 80 ? asked.shift() : undefined;
-  if (passed) covers.delete(keyOf(passed.of.place));
-  queueMicrotask(lookForNext);
-  return fileOf(cover.still());
+  let cover = covers.get(key);
+  if (!cover) {
+    cover = { of: item, still: signal<Picture | null | undefined>(undefined) };
+    covers.set(key, cover);
+    taking.ask(cover);
+  }
+  const still = cover.still();
+  if (still === undefined) taking.watch(cover);
+  return fileOf(still);
 }
 
 const fileOf = (still: Picture | null | undefined) => still && still.path;
@@ -342,22 +351,45 @@ export function retake(path: string) {
   // One that is there, and no good, is not taken again and again.
   const again = !retaken.has(path);
   retaken.add(path);
-  for (const { still } of lost) still.set(again ? undefined : null);
-  if (!again) return;
-  asked.push(...lost);
-  lookForNext();
+  for (const cover of lost) {
+    cover.still.set(again ? undefined : null);
+    if (again) taking.ask(cover);
+  }
 }
 
 /** The covers were deleted. Those in view are taken again, others when they come into view. */
 export function forgetCovers() {
   const gone = [...covers.values()];
   covers.clear();
-  asked.length = 0;
   later.clear();
   for (const { still } of gone) still.set(undefined);
 }
 
-const lengths = new Map<string, Signal<number | null>>();
+interface Length {
+  of: Listed;
+  seconds: Signal<number | null>;
+  /** It is still being read. */
+  waits: boolean;
+}
+
+const lengths = new Map<string, Length>();
+
+const reading = turns<Length>({
+  many: 8,
+  async known(length) {
+    const seconds = (await keptOf(length.of))?.length;
+    if (seconds) length.seconds.set(seconds);
+    else if (length.of.place.kind === "file") return false;
+    length.waits = false;
+    return true;
+  },
+  async work(length) {
+    const seconds = await Browser.length(length.of.place).catch(() => null);
+    length.waits = false;
+    if (seconds) length.seconds.set(seconds);
+  },
+  missed: (length) => drop(lengths, length),
+});
 
 /** The files that lists last told of, by the keys of their places. */
 const files = new Map<string, Listed>();
@@ -382,26 +414,25 @@ function keyFor(item: Listed): string {
  */
 export function lengthOf(item: Listed): number | null {
   if (item.duration) return item.duration;
-  return hasCover(item.place) ? lengthAt(item)() : null;
+  return hasCover(item.place) ? lengthAt(item) : null;
 }
 
-function lengthAt(item: Listed): Signal<number | null> {
-  const { place } = item;
+function lengthAt(item: Listed): number | null {
   const key = keyFor(item);
-  const known = lengths.get(key);
-  if (known) return known;
-  const length = signal<number | null>(null);
-  lengths.set(key, length);
-  const found =
-    place.kind === "file" ? Browser.length(place) : pictureOf(item, false).then((picture) => picture?.length ?? null);
-  void found.then((seconds) => seconds && length.set(seconds)).catch(() => {});
-  return length;
+  let length = lengths.get(key);
+  if (!length) {
+    length = { of: item, seconds: signal<number | null>(null), waits: true };
+    lengths.set(key, length);
+    reading.ask(length);
+  }
+  if (length.waits) reading.watch(length);
+  return length.seconds();
 }
 
 function tellLength(place: Place, seconds: number) {
   const known = lengths.get(keyOf(place));
-  if (known) known.set(seconds);
-  else lengths.set(keyOf(place), signal<number | null>(seconds));
+  if (known) known.seconds.set(seconds);
+  else lengths.set(keyOf(place), { of: { place }, seconds: signal<number | null>(seconds), waits: false });
 }
 
 /** How much of it was seen, 0 to 1. `null` before it was played. */

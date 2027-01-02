@@ -26,6 +26,9 @@ use crate::{
 /// the user chooses.
 const BUDGET: u64 = 2_000_000_000;
 
+/// So many pictures are decoded for lists at a time.
+pub const DECODED: u32 = if cfg!(any(target_os = "android", target_os = "ios")) { 2 } else { 4 };
+
 pub struct Core {
     pub library: Library,
     /// The library is not on the disk: what it learns is gone with the app.
@@ -39,7 +42,7 @@ pub struct Core {
     pub open: Mutex<HashMap<u32, Arc<Open>>>,
     /// The streams that are open for covers.
     pub lent: Mutex<HashSet<u32>>,
-    /// Decoding pictures for lists: a few at a time.
+    /// Decoding pictures for lists: [`DECODED`] at a time.
     pub decoding: Arc<Semaphore>,
     /// Passwords asked for since the start, by server.
     passwords: Mutex<HashMap<i64, String>>,
@@ -115,7 +118,7 @@ pub fn start(data: Option<PathBuf>, cache: Option<PathBuf>) -> Result<Arc<Core>,
         walks: Walks::default(),
         open: Mutex::default(),
         lent: Mutex::default(),
-        decoding: Arc::new(Semaphore::new(2)),
+        decoding: Arc::new(Semaphore::new(DECODED as usize)),
         passwords: Mutex::default(),
         drives: Mutex::default(),
         strays: Mutex::default(),
