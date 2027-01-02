@@ -1,7 +1,11 @@
 //! SMB, with a real Samba.
 
-use std::{fs, time::Duration};
+use std::{
+    fs,
+    time::{Duration, Instant},
+};
 
+use futures_util::future::join_all;
 use kadro_origin::made;
 use kadro_stream::{Access, Drive, Error};
 use tokio::time::sleep;
@@ -83,6 +87,35 @@ async fn looks_into_shares_and_plays_from_them() {
     assert_eq!(nas.list("/films/none/").await, Err(Error::NotFound));
     assert_eq!(nas.list("/none/").await, Err(Error::NotFound));
     assert_eq!(nas.file("/films/").err(), Some(Error::NotFound));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn looks_into_many_folders_at_once() {
+    let Some(samba) = Samba::start() else { return };
+    for number in 0..64 {
+        samba.write(&format!("films/{number}/film.mkv"), b"x");
+    }
+    let relay = Relay::to(samba.port, Duration::from_millis(10)).await;
+    let nas = smb(relay.port, "/films");
+    let look = async |number| assert_eq!(nas.list(&format!("/films/{number}/")).await.unwrap().len(), 1);
+    look(0).await;
+    let begun = Instant::now();
+    for number in 0..8 {
+        look(number).await;
+    }
+    let one = begun.elapsed() / 8;
+    let begun = Instant::now();
+    join_all((0..64).map(look)).await;
+    println!("one in {one:?}, 64 in {:?}", begun.elapsed());
+    assert!(begun.elapsed() < one * 16);
+    // All of that goes over one connection. When it ends, they have one new one.
+    assert_eq!(relay.made(), 1);
+    let breaks = async {
+        sleep(Duration::from_millis(30)).await;
+        relay.hang_up();
+    };
+    tokio::join!(join_all((0..64).map(look)), breaks);
+    assert_eq!(relay.made(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]

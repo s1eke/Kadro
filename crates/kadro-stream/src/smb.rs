@@ -15,7 +15,7 @@ use std::{
 
 use futures_util::{FutureExt, StreamExt, future::BoxFuture, stream};
 use smb2::{
-    ClientConfig, DirectoryEntry, ErrorKind, FileAttributes, FileReader, SmbClient, Tree,
+    ClientConfig, DirectoryEntry, ErrorKind, FileAttributes, FileReader, SmbClient, Tree, client::Connection,
     types::status::NtStatus,
 };
 use tokio::sync::{Mutex, MutexGuard};
@@ -87,14 +87,7 @@ impl Smb {
         let Some((share, folders)) = names.split_first() else {
             return self.shares().await;
         };
-        let folder = folders.join("/");
-        let mut turn = self.0.turn(&self.0.folders, None).await;
-        let found = loop {
-            match turn.line().await?.list(share, &folder).await {
-                Ok(found) => break found,
-                Err(error) => turn.failed(error)?,
-            }
-        };
+        let found = self.0.list(share, &folders.join("/")).await?;
         let above: String = names.iter().map(|name| format!("/{}", escape(name))).collect();
         let entries = found.into_iter().filter(|entry| {
             // Windows itself does not show that.
@@ -170,6 +163,46 @@ impl Server {
             *line = None;
         }
         Turn { server: self, kept: line.is_some(), line }
+    }
+
+    /// What is in a folder. Only the way there is taken by one after the other: what many ask goes over
+    /// the same connection at the same time.
+    async fn list(&self, share: &str, folder: &str) -> Result<Vec<DirectoryEntry>> {
+        let mut dead = None;
+        loop {
+            let mut turn = self.turn(&self.folders, dead).await;
+            let kept = turn.kept;
+            let (number, tree, mut line) = loop {
+                let line = turn.line().await?;
+                match line.way_to(share).await {
+                    Ok((tree, way)) => break (line.number, tree, way),
+                    Err(error) => turn.failed(error)?,
+                }
+            };
+            drop(turn);
+            match tree.list_directory(&mut line, folder).await {
+                Ok(found) => return Ok(found),
+                // It is on another server, which the client knows how to find.
+                Err(error) if error.kind() == ErrorKind::DfsReferral => {
+                    return self.list_elsewhere(share, folder).await;
+                }
+                Err(error) if kept && dead.is_none() && is_lost(&error) => {
+                    log::debug!("a connection was dead: {error}");
+                    dead = Some(number);
+                }
+                Err(error) => return Err(self.told(error)),
+            }
+        }
+    }
+
+    async fn list_elsewhere(&self, share: &str, folder: &str) -> Result<Vec<DirectoryEntry>> {
+        let mut turn = self.turn(&self.folders, None).await;
+        loop {
+            match turn.line().await?.list(share, folder).await {
+                Ok(found) => return Ok(found),
+                Err(error) => turn.failed(error)?,
+            }
+        }
     }
 
     async fn connect(&self) -> Result<Line> {
@@ -266,6 +299,13 @@ impl Turn<'_> {
 }
 
 impl Line {
+    /// A share, and the connection to ask for what is in it. Others may ask over that as well.
+    async fn way_to(&mut self, share: &str) -> smb2::Result<(Tree, Connection)> {
+        let tree = Self::open(&mut self.client, &mut self.shares, share).await?.clone();
+        let connection = self.client.connection_for(&tree)?;
+        Ok((tree, connection))
+    }
+
     async fn list(&mut self, share: &str, folder: &str) -> smb2::Result<Vec<DirectoryEntry>> {
         let tree = Self::open(&mut self.client, &mut self.shares, share).await?;
         self.client.list_directory(tree, folder).await
