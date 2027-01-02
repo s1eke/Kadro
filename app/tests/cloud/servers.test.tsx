@@ -7,15 +7,22 @@ const LOCKED = "http://127.0.0.1:18392";
 const SHARED = "127.0.0.1:18394";
 /** With films that have nothing in them. */
 const EMPTY = "http://127.0.0.1:18393";
+/** With such films in 40 folders. It takes its time for each of these. */
+const MANY = "http://127.0.0.1:18396";
 
-async function start() {
-  const app = await open("../../App.tsx", { platform: "linux", width: 1180, height: 760, locale: "en-US" });
+async function start(entry = "../../App.tsx") {
+  const app = await open(entry, { platform: "linux", width: 1180, height: 760, locale: "en-US" });
   await app.waitFor("id:library");
   return app;
 }
 
 async function added(address: string, name: string, login = false, film = "Harbour (2019)") {
   const app = await start();
+  await add(app, address, name, login, film);
+  return app;
+}
+
+async function add(app: App, address: string, name: string, login = false, film = "Harbour (2019)") {
   await app.press("role:button[Add server] >> nth=0");
   await app.type("label:Address", address);
   await app.type("label:Name (optional)", name);
@@ -26,7 +33,6 @@ async function added(address: string, name: string, login = false, film = "Harbo
   await app.press("Connect");
   await app.waitFor(`Added ${name}`, { timeout: 20_000 });
   await app.waitFor(film);
-  return app;
 }
 
 describe("a server", () => {
@@ -50,8 +56,6 @@ describe("a server", () => {
 
   test("shows its folders, and plays one as a queue", async () => {
     const app = await added(LOCKED, "Attic", true);
-    // To show all videos at once it would have to be asked about each of its folders.
-    expect(app.shows("label:Show all videos")).toBe(false);
     await app.press("Lighthouse");
     await app.waitFor("Lighthouse E10");
     expect(app.texts()).not.toContain("notes.txt");
@@ -253,6 +257,65 @@ describe("a folder on a server", () => {
     await app.press("role:menuitem[Remove server]");
     await app.press("role:button[Remove]");
     await app.waitFor(way, { state: "gone" });
+  });
+});
+
+describe("all the videos on a server", () => {
+  const ALL = "label:Show all videos";
+
+  test("are shown like those of a folder here, as long as the server is there", async () => {
+    const app = await added(FREE, "Attic");
+    await app.press(ALL);
+    await app.waitFor("Lighthouse E10");
+    expect(app.shows("Harbour (2019)")).toBe(true);
+    expect(app.texts("id:folder")[0]).toMatch(/Lighthouse E02\s*Lighthouse · [\d.]+\skB/);
+    await app.press("role:link[Library]");
+    await app.press("role:link[Attic]");
+    await app.waitFor("Lighthouse E10");
+    await app.rightClick("role:link[Attic]");
+    await app.press("role:menuitem[Remove server]");
+    await app.press("role:button[Remove]");
+    await app.waitFor("id:library");
+    // Another one in its place has nothing of it.
+    await add(app, LOCKED, "Cellar", true);
+    expect([app.shows(ALL), app.shows("Lighthouse E10")]).toEqual([true, false]);
+  });
+
+  test("are those of all that it shares", async () => {
+    const app = await added(`nfs://${SHARED}`, "Nas", false, "films");
+    await app.press(ALL);
+    await app.waitFor("Lighthouse E10");
+    expect(app.texts("id:folder")[0]).toMatch(/Lighthouse E02\s*films \/ Lighthouse · [\d.]+\skB/);
+  });
+
+  test("come as they are found, and are there at once the next time", async () => {
+    const app = await added(MANY, "Depot", false, "Reel 01, 50%");
+    await app.press(ALL);
+    await app.waitFor("Looking for more videos…");
+    expect(app.texts("id:folder")[0]).toMatch(/Film 01\s*Reel 01, 50% · [\d.]+\sMB/);
+    // The last of them may be too far down to be seen.
+    await app.type("label:Filter", "reel 40, 50%");
+    await app.waitFor("Film 40", { timeout: 20_000 });
+    await app.press("label:Clear");
+    await app.press("Play all");
+    await app.waitFor("1/40");
+    await app.keyboard.press("escape");
+    await app.press("role:link[Library]");
+    await app.press("role:link[Depot]");
+    await app.waitFor("Film 01");
+    await app.type("label:Filter", "reel 40, 50%");
+    expect([app.shows("Film 40"), app.shows("Looking for more videos…")]).toEqual([true, false]);
+  });
+
+  test("stay when the server is lost on the way, and say so below", async () => {
+    const app = await start("../parts/lost.tsx");
+    await add(app, FREE, "Attic");
+    await app.press(ALL);
+    await app.waitFor("role:button[Try again]");
+    expect(app.texts("id:folder")[0]).toMatch(/Harbour \(2019\).*The server cannot be reached/s);
+    await app.press("role:button[Try again]");
+    await app.waitFor("Lighthouse E10");
+    expect(app.shows("role:button[Try again]")).toBe(false);
   });
 });
 

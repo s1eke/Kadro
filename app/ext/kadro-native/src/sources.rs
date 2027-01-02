@@ -132,6 +132,7 @@ impl Sources {
                 None => true,
             };
             core.keep_drive(id, drive)?;
+            core.walks.forget();
             Ok(Added { id, name: new.name, remembered })
         });
         let added = joined(added.await)?;
@@ -146,6 +147,7 @@ impl Sources {
             let source = core.library.source(id)?;
             core.pictures.delete(core.library.delete_source(id)?);
             core.covers.forget(id);
+            core.walks.forget();
             if let Some(source) = source {
                 core.forget_password(&source);
             }

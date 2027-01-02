@@ -89,6 +89,7 @@ folder:
   downloads: Downloads
   empty: Nenhum vídeo aqui
   emptyNote: Só vídeos e pastas são listados. Outros arquivos ficam de fora.
+  finding: Procurando mais vídeos…
   keep: Fixar na barra lateral
   keepInFiles: Fixar em “Arquivos”
   notFound: "“%{search}” não está aqui"

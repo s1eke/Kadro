@@ -29,6 +29,7 @@ mod stills;
 mod subtitles;
 mod system;
 mod values;
+mod whole;
 #[cfg(target_os = "linux")]
 mod window;
 

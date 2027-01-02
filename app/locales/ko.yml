@@ -89,6 +89,7 @@ folder:
   downloads: 다운로드
   empty: 여기에는 동영상이 없습니다
   emptyNote: 동영상과 폴더만 표시됩니다. 다른 파일은 표시되지 않습니다.
+  finding: 동영상을 더 찾는 중…
   keep: 사이드바에 고정
   keepInFiles: ‘파일’에 고정
   notFound: "여기에는 ‘%{search}’이(가) 없습니다"

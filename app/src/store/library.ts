@@ -3,6 +3,7 @@
 import {
   Browser,
   type Changes,
+  type Entry,
   Library,
   type Media,
   type Picture,
@@ -14,7 +15,18 @@ import {
   System,
   type UsualFolder,
 } from "kadro-native";
-import { computed, effect, lifecycle, network, platform, resource, signal, type Signal, untracked } from "nsh";
+import {
+  computed,
+  effect,
+  lifecycle,
+  network,
+  platform,
+  type Resource,
+  resource,
+  signal,
+  type Signal,
+  untracked,
+} from "nsh";
 import { root } from "../nav";
 import { isShare, readAddress, tidyPath } from "./address";
 import { restore, settings } from "./settings";
@@ -127,16 +139,23 @@ export const folders = computed<Folder[]>(() => {
 });
 
 /** The videos in those folders, the newest first. Android has a list of its own. */
-export const arrivals = resource(
+export const arrivals: Resource<Entry[]> = resource(
   () => {
     if (!started()) return null;
     const where = platform.os === "android" ? `${allowed()}` : folders().map((folder) => folder.place.path).join("\n");
     return `${foldersKey()}\n${where}`;
   },
-  async () => {
+  async (_, { signal }) => {
     const most = 60;
     const paths = untracked(() => folders().map((folder) => folder.place.path));
-    if (platform.os !== "android") return Browser.newest(paths, most);
+    if (platform.os !== "android") {
+      return Browser.newest(paths, most, (entries) => {
+        if (signal.aborted) return false;
+        // What was watched meanwhile is known at once, however long it takes to look for others.
+        if (entries) arrivals.mutate(entries);
+        return true;
+      });
+    }
     // Whoever opens the app for the first time is not asked for anything yet.
     const found = await Browser.deviceVideos("never").then(({ entries }) => entries, () => []);
     return found.sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0)).slice(0, most);
@@ -199,6 +218,13 @@ export function addressOf(place: Place): string | null {
 export const isLocal = (place: Place) => place.kind === "file" || place.path.startsWith("content:");
 
 export const keyOf = (place: Place) => `${place.kind}:${place.source ?? ""}:${place.path}`;
+
+/** What a folder goes by in the settings. The one that a server begins with has two paths, and a login is not kept. */
+export function folderKey(place: Place): string {
+  if (place.kind === "file") return place.path;
+  if (place.kind === "url") return comparable(place.path) ?? keyOf(place);
+  return keyOf(isTop(place) ? { ...place, path: "/" } : place);
+}
 
 /** A video in a list, with what the list knows of its file. */
 interface Listed {

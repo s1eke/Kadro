@@ -6,7 +6,7 @@ import { confirm } from "../ui/dialog";
 import type { Entry } from "../ui/menu";
 import { attempt } from "./actions";
 import { serverAsk } from "./asks";
-import { folders, samePlace } from "./library";
+import { folderKey, folders, samePlace, topOf } from "./library";
 import { change, type ServerFolder, settings } from "./settings";
 
 /** The folders on a server that are listed beside it. */
@@ -71,6 +71,8 @@ export async function removeServer(server: Source) {
     open({ name: "library" });
   }
   change("serverFolders", settings.serverFolders().filter((folder) => folder.source !== server.id));
+  const top = folderKey(topOf(server));
+  change("wholeFolders", settings.wholeFolders().filter((folder) => !folder.startsWith(top)));
   await attempt(() => Sources.remove(server.id));
 }
 

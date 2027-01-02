@@ -19,6 +19,7 @@ use crate::{
     stills::Pictures,
     system::joined,
     values::{Failure, Place, PlaceKind},
+    whole::Walks,
 };
 
 /// How much of what was played from the network is kept on the disk, until
@@ -33,6 +34,7 @@ pub struct Core {
     pub streams: Streams,
     pub pictures: Pictures,
     pub covers: Covers,
+    pub walks: Walks,
     /// What is open for playing, by number.
     pub open: Mutex<HashMap<u32, Arc<Open>>>,
     /// The streams that are open for covers.
@@ -110,6 +112,7 @@ pub fn start(data: Option<PathBuf>, cache: Option<PathBuf>) -> Result<Arc<Core>,
         streams: runtime.block_on(streams)?,
         pictures: Pictures::new(data.as_deref(), cache.as_deref()),
         covers: Covers::new(cache.as_deref()),
+        walks: Walks::default(),
         open: Mutex::default(),
         lent: Mutex::default(),
         decoding: Arc::new(Semaphore::new(2)),
@@ -185,6 +188,16 @@ impl Core {
     /// Where Kadro keeps what must not be lost.
     pub fn data(&self) -> Option<&Path> {
         self.data.as_deref()
+    }
+
+    /// Whether a film is open for playing.
+    pub fn plays(&self) -> bool {
+        !self.open.lock().unwrap().is_empty()
+    }
+
+    /// The connections to one server at once, if the user set them.
+    pub fn connections(&self) -> Option<usize> {
+        self.library.setting("connections").ok()??.parse().ok()
     }
 
     /// Deletes pictures the library knows nothing of any more.

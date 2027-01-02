@@ -89,6 +89,7 @@ folder:
   downloads: Téléchargements
   empty: Aucune vidéo ici
   emptyNote: "Seuls les vidéos et les dossiers sont affichés, pas les autres fichiers."
+  finding: Recherche d’autres vidéos…
   keep: Garder dans la barre latérale
   keepInFiles: Garder dans « Fichiers »
   notFound: "Pas de « %{search} » ici"

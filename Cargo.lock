@@ -2284,6 +2284,7 @@ dependencies = [
  "kadro-gst",
  "kadro-library",
  "kadro-mf",
+ "kadro-origin",
  "kadro-stream",
  "kadro-subtitle",
  "kadro-viewer",

@@ -4,18 +4,20 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use kadro_files::{Usual, is_litter, is_video};
 use kadro_library as library;
-use kadro_stream::index::length_of;
+use kadro_stream::{Drive, index::length_of};
 use nsh_core::prelude::*;
 use percent_encoding::percent_decode_str;
 
 use crate::{
-    core::{Core, Spot, core, is_share, spot},
+    core::{Core, Spot, core, is_share},
     system::joined,
     values::{Entry, Failure, Media, Place, PlaceKind},
+    whole::{self, Hears},
 };
 
 /// A step on the way to a folder.
@@ -33,6 +35,8 @@ pub struct Listing {
     /// Folders first, then videos, each in the order people count. Other
     /// files are left out.
     pub entries: Vec<Entry>,
+    /// Others are still being looked for. They come after these.
+    pub more: bool,
 }
 
 /// What a usual folder is for.
@@ -86,14 +90,14 @@ impl Browser {
         Ok(list(place).await?)
     }
 
-    /// All the videos in a folder on this device, those in the folders below it
-    /// too: first its own, then those of one folder after the other. Rejects for
-    /// one on a server, which would have to be asked about every folder there.
-    pub async fn all(place: Place) -> Result<Listing, JsError> {
-        if place.kind != PlaceKind::File {
-            return Err(Failure::new("unavailable", "it is not on this device").into());
-        }
-        Ok(joined(blocking(move || list_files(&place, true)).await)?)
+    /// All the videos in a folder, those in the folders below it too: first its
+    /// own, then those of one folder after the other. Where that takes a while
+    /// `hears` gets those that are there already, and before all that the ones
+    /// that were there the last time. It is called with `null` too: what it
+    /// gives says whether the rest is still waited for. When a server is lost
+    /// on the way, `hears` gets what there is, and then it rejects.
+    pub async fn all(place: Place, #[args(listing)] hears: Hears<Listing>) -> Result<Listing, JsError> {
+        Ok(whole::all(place, hears).await?)
     }
 
     /// The videos in the folder a video is in, in order, itself included: to
@@ -110,18 +114,26 @@ impl Browser {
     /// The videos among files and folders the user opened or dropped, folders
     /// looked through. Rejects if there is none and one of them is gone.
     pub async fn videos(paths: Vec<String>) -> Result<Vec<Entry>, JsError> {
-        found(paths, kadro_files::videos_in).await
+        let found = blocking(move || {
+            let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+            let videos = kadro_files::videos_in(&paths);
+            if videos.is_empty() {
+                paths.iter().try_for_each(|path| path.metadata().map(drop))?;
+            }
+            known(&*core()?, videos.into_iter().map(entry_of_file).collect())
+        });
+        Ok(joined(found.await)?)
     }
 
     /// The newest of the videos in these folders and in those below them, no more than `count`.
-    /// Rejects if there is none and one of the folders is gone.
-    pub async fn newest(folders: Vec<String>, count: u32) -> Result<Vec<Entry>, JsError> {
-        let newest = move |paths: &[PathBuf]| {
-            let walk = kadro_files::among(paths);
-            kadro_files::finish(&walk);
-            kadro_files::newest(&walk, count as usize)
-        };
-        found(folders, newest).await
+    /// Rejects if there is none and one of the folders is gone. `hears` gets those that were it
+    /// the last time, at once, and says whether the others are still waited for, as in `all`.
+    pub async fn newest(
+        folders: Vec<String>,
+        count: u32,
+        #[args(entries)] hears: Hears<Vec<Entry>>,
+    ) -> Result<Vec<Entry>, JsError> {
+        Ok(whole::newest(folders, count as usize, hears).await?)
     }
 
     /// Which of these paths are folders.
@@ -239,23 +251,6 @@ impl Browser {
     }
 }
 
-/// What a `search` finds among these paths. If that is nothing, one of them may be gone.
-async fn found(
-    paths: Vec<String>,
-    search: impl FnOnce(&[PathBuf]) -> Vec<kadro_files::Entry> + Send + 'static,
-) -> Result<Vec<Entry>, JsError> {
-    let found = blocking(move || {
-        let core = core()?;
-        let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
-        let videos = search(&paths);
-        if videos.is_empty() {
-            paths.iter().try_for_each(|path| path.metadata().map(drop))?;
-        }
-        known(&core, videos.into_iter().map(entry_of_file).collect())
-    });
-    Ok(joined(found.await)?)
-}
-
 /// iOS shows the app's Documents folder in Files and in the Finder.
 #[cfg(target_os = "ios")]
 fn own_folders() -> Vec<UsualFolder> {
@@ -290,69 +285,97 @@ pub fn parent(place: &Place) -> Option<Place> {
 }
 
 async fn list(place: Place) -> Result<Listing, Failure> {
+    let core = core()?;
     if place.kind == PlaceKind::File {
-        return joined(blocking(move || list_files(&place, false)).await);
+        return joined(blocking(move || list_files(&core, &place)).await);
     }
-    match spot(&place).await? {
-        Some(folder) => list_server(folder, place.source).await,
-        None => Err(Failure::new("address", "this is no folder")),
-    }
-}
-
-/// What is in a folder on this device: folders and videos, or `all` the videos in it and below it.
-fn list_files(place: &Place, all: bool) -> Result<Listing, Failure> {
-    let core = core()?;
-    let folder = Path::new(&place.path);
-    let (files, folders) = match all {
-        true => {
-            let walk = kadro_files::below(&place.path)?;
-            kadro_files::finish(&walk);
-            walk.videos()
-        }
-        false => (kadro_files::browse(folder)?, vec![place.path.clone()]),
-    };
-    let shown = files.into_iter().filter(|file| file.folder || is_video(&file.name));
-    let entries: Vec<Entry> = shown.map(entry_of_file).collect();
-    let folders: Vec<Place> = folders.into_iter().map(Place::file).collect();
-    core.covers.only(&folders, entries.iter().map(|entry| &entry.place));
-    Ok(Listing { way: way_to(folder), entries: known(&core, entries)? })
-}
-
-/// What is in a folder on a server, `source` if the user added it.
-async fn list_server(folder: Spot, source: Option<i64>) -> Result<Listing, Failure> {
-    let core = core()?;
-    let root = source.map_or("/", |_| folder.drive.root()).to_owned();
-    let path = if folder.path == "/" { root.clone() } else { folder.path.clone() };
-    let listed = {
-        let (drive, path) = (folder.drive.clone(), path.clone());
-        core.runtime.spawn(async move { drive.list(&path).await })
-    };
-    let listed = listed.await.map_err(|error| Failure::new("closed", error))??;
-    let sorted = blocking(move || {
-        let name = source.map(|source| core.library.source(source)).transpose()?;
-        let mut entries: Vec<Entry> = listed
-            .into_iter()
-            .filter(|entry| !is_litter(&entry.name) && (entry.folder || is_video(&entry.name)))
-            .map(|entry| Entry {
-                place: folder.place(&entry.path),
-                name: entry.name,
-                folder: entry.folder,
-                size: entry.size.map(|size| size as f64),
-                modified: entry.modified.map(|time| time as f64),
-                duration: None,
-                media: None,
-            })
-            .collect();
-        entries.sort_by(|a, b| kadro_files::in_order((&a.name, a.folder), (&b.name, b.folder)));
-        core.covers.only(&[folder.place(&path)], entries.iter().map(|entry| &entry.place));
-        let name = name.flatten().map(|source| source.name);
-        let name = name.or_else(|| folder.drive.address().host_str().map(str::to_owned));
-        Ok(Listing {
-            way: way_on_server(name.unwrap_or_default(), &root, &path, |path| folder.place(path)),
-            entries: known(&core, entries)?,
-        })
+    let folder = on_server(&place).await?;
+    let listed = folder.list(&core).await?;
+    let listing = blocking(move || {
+        let entries: Vec<Entry> = shown_of(listed).into_iter().map(|entry| folder.entry(entry)).collect();
+        core.covers.only(&[folder.place(&folder.path)], entries.iter().map(|entry| &entry.place));
+        Ok(Listing { way: folder.way(), entries: known(&core, entries)?, more: false })
     });
-    joined(sorted.await)
+    joined(listing.await)
+}
+
+/// What is in a folder on this device.
+fn list_files(core: &Core, place: &Place) -> Result<Listing, Failure> {
+    let folder = Path::new(&place.path);
+    let files = kadro_files::browse(folder)?.into_iter();
+    let shown = files.filter(|file| file.folder || is_video(&file.name));
+    let entries: Vec<Entry> = shown.map(entry_of_file).collect();
+    core.covers.only(std::slice::from_ref(place), entries.iter().map(|entry| &entry.place));
+    Ok(Listing { way: way_to(folder), entries: known(core, entries)?, more: false })
+}
+
+/// A folder on a server.
+pub struct OnServer {
+    spot: Spot,
+    /// What the server is called.
+    name: String,
+    /// Where its address points.
+    root: String,
+    pub path: String,
+}
+
+/// The folder at `place`, which is not on this device. Its server is not asked yet.
+pub async fn on_server(place: &Place) -> Result<OnServer, Failure> {
+    let (core, place) = (core()?, place.clone());
+    let folder = blocking(move || {
+        let spot = core.spot(&place)?;
+        let spot = spot.ok_or_else(|| Failure::new("address", "this is no folder"))?;
+        let source = place.source.map(|source| core.library.source(source)).transpose()?.flatten();
+        let name = source.map(|source| source.name);
+        let name = name.or_else(|| spot.drive.address().host_str().map(str::to_owned));
+        let root = place.source.map_or("/", |_| spot.drive.root()).to_owned();
+        let path = if spot.path == "/" { root.clone() } else { spot.path.clone() };
+        Ok(OnServer { spot, name: name.unwrap_or_default(), root, path })
+    });
+    joined(folder.await)
+}
+
+impl OnServer {
+    pub fn drive(&self) -> &Drive {
+        &self.spot.drive
+    }
+
+    /// Something else on that server.
+    pub fn place(&self, path: &str) -> Place {
+        self.spot.place(path)
+    }
+
+    pub fn entry(&self, entry: kadro_files::Entry) -> Entry {
+        entry_at(self.place(&entry.path), entry)
+    }
+
+    pub fn way(&self) -> Vec<Crumb> {
+        way_on_server(self.name.clone(), &self.root, &self.path, |path| self.place(path))
+    }
+
+    /// What its server tells of it.
+    pub async fn list(&self, core: &Arc<Core>) -> Result<Vec<kadro_stream::Entry>, Failure> {
+        let (drive, path) = (self.drive().clone(), self.path.clone());
+        let listed = core.runtime.spawn(async move { drive.list(&path).await });
+        Ok(listed.await.map_err(|error| Failure::new("closed", error))??)
+    }
+}
+
+/// The folders and videos in what a server tells of a folder, in order.
+pub fn shown_of(listed: Vec<kadro_stream::Entry>) -> Vec<kadro_files::Entry> {
+    let shown = listed
+        .into_iter()
+        .filter(|entry| !is_litter(&entry.name) && (entry.folder || is_video(&entry.name)))
+        .map(|kadro_stream::Entry { name, path, folder, size, modified }| kadro_files::Entry {
+            name,
+            path,
+            folder,
+            size,
+            modified,
+        });
+    let mut shown: Vec<_> = shown.collect();
+    shown.sort_by(|a, b| kadro_files::in_order((&a.name, a.folder), (&b.name, b.folder)));
+    shown
 }
 
 /// The steps down to a folder on a server, from where its address points.
@@ -370,7 +393,7 @@ fn way_on_server(name: String, root: &str, path: &str, place: impl Fn(&str) -> P
 
 /// The steps down to a folder here, from the user's own folder where it is
 /// below that.
-fn way_to(folder: &Path) -> Vec<Crumb> {
+pub fn way_to(folder: &Path) -> Vec<Crumb> {
     #[cfg(target_os = "android")]
     let home = crate::android::top_of(folder);
     #[cfg(not(target_os = "android"))]
@@ -394,12 +417,16 @@ fn way_to(folder: &Path) -> Vec<Crumb> {
 }
 
 pub fn entry_of_file(file: kadro_files::Entry) -> Entry {
+    entry_at(Place::file(file.path.as_str()), file)
+}
+
+fn entry_at(place: Place, entry: kadro_files::Entry) -> Entry {
     Entry {
-        name: file.name,
-        place: Place::file(file.path),
-        folder: file.folder,
-        size: file.size.map(|size| size as f64),
-        modified: file.modified.map(|time| time as f64),
+        name: entry.name,
+        place,
+        folder: entry.folder,
+        size: entry.size.map(|size| size as f64),
+        modified: entry.modified.map(|time| time as f64),
         duration: None,
         media: None,
     }

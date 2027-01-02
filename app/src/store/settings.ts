@@ -19,7 +19,10 @@ export interface Settings {
   hiddenFolders: string[];
   serverFolders: ServerFolder[];
   browseAs: "list" | "grid";
-  /** Folders of this device that are shown whole: all the videos below them, and not the folders those are in. */
+  /**
+   * Folders that are shown whole: all the videos below them, and not the folders those are in. They go by what
+   * `folderKey` says.
+   */
   wholeFolders: string[];
   sortBy: "name" | "modified" | "size";
   sortDown: boolean;

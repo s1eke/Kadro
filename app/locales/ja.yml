@@ -89,6 +89,7 @@ folder:
   downloads: ダウンロード
   empty: ここに動画はありません
   emptyNote: 動画とフォルダーだけを表示しています。ほかのファイルは表示されません。
+  finding: ほかの動画を探しています…
   keep: サイドバーに固定
   keepInFiles: 「ファイル」に固定
   notFound: "「%{search}」はここにありません"

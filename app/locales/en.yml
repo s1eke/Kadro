@@ -89,6 +89,7 @@ folder:
   downloads: Downloads
   empty: No videos here
   emptyNote: Only videos and folders are listed. Other files are left out.
+  finding: Looking for more videos…
   keep: Keep in the sidebar
   keepInFiles: Keep in Files
   notFound: "No “%{search}” here"

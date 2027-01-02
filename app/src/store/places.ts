@@ -2,7 +2,7 @@
 import type { Place } from "kadro-native";
 import { t } from "nsh/i18n";
 import type { IconName } from "../ui/icon";
-import { nameAt } from "./address";
+import { decoded, nameAt } from "./address";
 import { type Folder, isLocal, samePlace, serverOf, usual } from "./library";
 import { folderName } from "./open";
 
@@ -30,8 +30,11 @@ export function calledAt(place: Place, name: string): string {
   return folder ? nameOf(folder) : name;
 }
 
-/** The path of a video from a folder on that it is below. */
-export const pathBelow = (folder: Place, { path }: Place) => path.slice(folder.path.length).replace(/^[\\/]/, "");
+/** The path of a video from a folder on that it is below, as people read it. */
+export function pathBelow(folder: Place, { kind, path }: Place): string {
+  const below = path.slice(folder.path.length).replace(/^[\\/]/, "");
+  return kind === "file" ? below : below.split("/").map(decoded).join("/");
+}
 
 /** The folders on that path, in words. None for a video that is right in the folder. */
 export const wayBelow = (folder: Place, place: Place) =>

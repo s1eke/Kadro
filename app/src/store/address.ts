@@ -64,7 +64,8 @@ export function serverAt(address: string): string | null {
   return `${url.protocol}//${url.host}${share.exec(url.pathname)?.[0] ?? "/"}`;
 }
 
-const decoded = (name: string) => {
+/** A name as people read it. */
+export const decoded = (name: string) => {
   try {
     return decodeURIComponent(name);
   } catch {

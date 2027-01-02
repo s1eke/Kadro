@@ -3,8 +3,9 @@
 # With --desktop, films play in it too: the system's windows and its player are
 # real then, though nobody sees them.
 # Two servers with the sample films run meanwhile, one of them shares them over
-# NFS as well. Two others have films with nothing in them: one of these is slow,
-# and sends them from their beginning only.
+# NFS as well. Others have films with nothing in them: one of these is slow, and
+# sends them from their beginning only, and one has many folders and takes its
+# time for each.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build --quiet --manifest-path ../Cargo.toml -p kadro-origin
@@ -18,9 +19,15 @@ truncate -s 60M "$empty/First.mp4" "$empty/Second.mp4" "$empty/Third.mp4"
 truncate -s 60M "$empty/Short.mp4" "$empty/Lost.mp4"
 "$origin" --listen 127.0.0.1:18393 "$empty" & long=$!
 "$origin" --listen 127.0.0.1:18395 --no-ranges --total 1M "$empty" & slow=$!
+reels=$(mktemp -d)
+for number in $(seq 101 140); do
+  mkdir "$reels/Reel ${number#1}, 50%"
+  truncate -s 60M "$reels/Reel ${number#1}, 50%/Film ${number#1}.mp4"
+done
+"$origin" --listen 127.0.0.1:18396 --delay 150 "$reels" & many=$!
 stop() {
-  kill $free $locked $long $slow 2>/dev/null || true
-  rm -r "$empty" ${home:+"$home"}
+  kill $free $locked $long $slow $many 2>/dev/null || true
+  rm -r "$empty" "$reels" ${home:+"$home"}
 }
 trap stop EXIT
 if [ "$(uname -s)" = Linux ]; then

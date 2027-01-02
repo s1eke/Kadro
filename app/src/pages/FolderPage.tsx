@@ -1,5 +1,5 @@
-import { Browser, type Crumb, type Entry, type Place } from "kadro-native";
-import { computed, resource, signal, Text, untracked, View } from "nsh";
+import { Browser, type Crumb, type Entry, type Listing, type Place } from "kadro-native";
+import { computed, type JSX, type Resource, resource, signal, Text, untracked, View } from "nsh";
 import { t } from "nsh/i18n";
 import { layout, nav } from "../nav";
 import { fromEntry, play } from "../player/queue";
@@ -7,6 +7,7 @@ import { cardOf, entriesOf, noteOf } from "../store/actions";
 import { serverAsk } from "../store/asks";
 import { bytes, clock, date, labelOf } from "../store/format";
 import {
+  folderKey,
   foldersKey,
   isTop,
   keyOf,
@@ -20,7 +21,8 @@ import {
 import { calledAt, pathBelow, wayBelow } from "../store/places";
 import { change, settings, type Settings } from "../store/settings";
 import { isKept, keepEntry } from "../store/sources";
-import { ofGuest, ofServer } from "../store/words";
+import { explain, ofGuest, ofServer } from "../store/words";
+import { Busy } from "../ui/busy";
 import { Button, RING, Trigger } from "../ui/button";
 import { Search } from "../ui/field";
 import { Icon } from "../ui/icon";
@@ -33,22 +35,33 @@ import { Empty, Failed, Waiting } from "../ui/state";
 import { Grid, Plates } from "../ui/strip";
 import { useTable } from "../ui/table";
 
+/** What is in a folder, or `all` the videos in it and below it. */
+interface Shown extends Listing {
+  all: boolean;
+}
+
 /** The folders and videos at a place, on this device or on a server. */
 export function FolderPage(props: { place: Place; title: string; way?: Crumb[] }) {
   // A server that was changed may let Kadro in now.
   const server = () => (props.place.source ? JSON.stringify(servers().find(({ id }) => id === props.place.source)) : "");
-  const { kind, path } = untracked(() => props.place);
-  /** Not one on a server: that would have to be asked about every folder there is below it. */
-  const whole = () => kind === "file" && settings.wholeFolders().includes(path);
+  const key = () => folderKey(props.place);
+  const whole = () => settings.wholeFolders().includes(key());
   const turn = () => {
-    const others = settings.wholeFolders().filter((folder) => folder !== path);
-    change("wholeFolders", whole() ? others : [...others, path]);
+    const others = settings.wholeFolders().filter((folder) => folder !== key());
+    change("wholeFolders", whole() ? others : [...others, key()]);
   };
-  const listing = resource(
+  const listing: Resource<Shown> = resource(
     () => `${foldersKey()} ${server()} ${whole()}`,
-    async () => {
-      const all = whole();
-      return { all, ...(await (all ? Browser.all(props.place) : Browser.list(props.place))) };
+    async (_, { signal }) => {
+      if (!whole()) return { all: false, ...(await Browser.list(props.place)) };
+      const all = await Browser.all(props.place, (found) => {
+        if (signal.aborted) return false;
+        // Once they were all there they stay until all of them are there anew.
+        const before = listing();
+        if (found && !(found.more && before?.all && !before.more)) listing.mutate({ all: true, ...found });
+        return true;
+      });
+      return { all: true, ...all };
     },
   );
   /** Nothing is read yet, or not as it is wanted by now. */
@@ -67,8 +80,13 @@ export function FolderPage(props: { place: Place; title: string; way?: Crumb[] }
             name={keyOf(props.place)}
             entries={found().entries}
             way={found().way}
-            folder={kind === "file" ? { place: props.place, whole: whole(), turn } : undefined}
+            folder={{ place: found().way.at(-1)?.place ?? props.place, whole: whole(), turn }}
             waits={waits()}
+            rest={
+              <If when={found().more || (found().all && listing.error())}>
+                <Rest error={listing.loading() ? null : listing.error()} retry={() => listing.refetch()} />
+              </If>
+            }
           />
         )}
       </If>
@@ -99,6 +117,27 @@ function NotYet(props: { error: unknown; place: Place; retry: () => void }) {
         </Failed>
       </If>
     </Middle>
+  );
+}
+
+/** Where others will come: that they are looked for, or why they are no longer. */
+function Rest(props: { error: unknown; retry: () => void }) {
+  return (
+    <View class="flex-row flex-wrap items-center justify-center gap-2.5 px-4 py-6">
+      <If
+        when={props.error}
+        else={
+          <>
+            <Busy />
+            <Text class="text-body text-muted-foreground">{t("folder.finding")}</Text>
+          </>
+        }
+      >
+        <Icon name="triangle-alert" class="size-(--icon) tint-muted-foreground" />
+        <Text class="shrink text-body text-muted-foreground">{explain(props.error)}</Text>
+        <Button icon="refresh-cw" text={t("action.retry")} onPress={props.retry} />
+      </If>
+    </View>
   );
 }
 
@@ -180,6 +219,8 @@ export function Videos(props: {
   folder?: { place: Place; whole: boolean; turn: () => void };
   /** The entries are on their way. Only what can be done with them is there. */
   waits?: boolean;
+  /** Below them. */
+  rest?: JSX.Element;
 }) {
   const order = untracked(() => props.order) ?? FOLDERS;
   const whole = () => !!props.folder?.whole;
@@ -312,6 +353,7 @@ export function Videos(props: {
                 keyOf={(entry) => keyOf(entry.place)}
                 rowHeight={layout() === "wide" ? 40 : 60}
                 empty={nothing()}
+                footer={props.rest}
               >
                 {(entry, _index, ref) => (
                   <EntryRow
@@ -335,6 +377,7 @@ export function Videos(props: {
                 <Folders />
               </If>
             }
+            footer={props.rest}
             each={videos()}
             keyOf={(entry) => keyOf(entry.place)}
             shotOf={(entry) => {

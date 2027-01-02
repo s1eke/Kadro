@@ -273,6 +273,7 @@ export function Grid<T>(
     inPage?: boolean;
     header?: JSX.Element;
     empty?: JSX.Element;
+    footer?: JSX.Element;
   },
 ) {
   const width = signal(0);
@@ -305,6 +306,7 @@ export function Grid<T>(
       estimatedItemSize={pictureHeight(BEST) + 70}
       header={props.header}
       empty={props.empty}
+      footer={props.footer}
       onLayout={({ bounds }) => width.set(bounds.size.width)}
       contentStyle={{ paddingTop: ABOVE }}
     >

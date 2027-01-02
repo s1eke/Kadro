@@ -89,6 +89,7 @@ folder:
   downloads: Downloads
   empty: Hier sind keine Videos
   emptyNote: Nur Videos und Ordner stehen hier. Andere Dateien werden ausgelassen.
+  finding: Weitere Videos werden gesucht …
   keep: In der Seitenleiste behalten
   keepInFiles: In „Dateien“ behalten
   notFound: "„%{search}“ gibt es hier nicht"

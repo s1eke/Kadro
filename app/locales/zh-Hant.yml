@@ -89,6 +89,7 @@ folder:
   downloads: 下載項目
   empty: 這裡沒有影片
   emptyNote: 只列出影片和資料夾，其他檔案不顯示。
+  finding: 正在找更多影片…
   keep: 固定到側邊欄
   keepInFiles: 固定到「檔案」
   notFound: "這裡沒有「%{search}」"

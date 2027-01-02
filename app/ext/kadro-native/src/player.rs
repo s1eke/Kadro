@@ -903,7 +903,7 @@ impl Lent {
         core.lent.lock().unwrap().insert(stream);
         let lent = Lent { core: core.clone(), stream };
         // One may have been opened while the server was asked.
-        if !core.open.lock().unwrap().is_empty() {
+        if core.plays() {
             return Err(Failure::new("closed", "a film plays"));
         }
         Ok(lent)
@@ -1015,8 +1015,7 @@ async fn find(core: &Core, place: &Place) -> Result<Found, Failure> {
         return Ok(Found::Direct(joined(address)?, true));
     }
     let mut config = Config { tells_size: !cfg!(windows), ..Config::default() };
-    let connections = core.library.setting("connections")?;
-    if let Some(connections) = connections.and_then(|number| number.parse().ok()) {
+    if let Some(connections) = core.connections() {
         config.connections = connections;
     }
     if let Some(spot) = spot(place).await? {
